@@ -93,7 +93,7 @@ class DownloadAdapter(
 
         // 显示每项进度条
         if (isDownloading) {
-            holder.showProgress(progressInfo!!.state, progressInfo.progress, true)
+            holder.showProgress(progressInfo!!.state, section.planProgress(progressInfo.progress), true)
         } else {
             holder.showProgress(null, -1f, false)
         }

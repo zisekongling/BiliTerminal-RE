@@ -35,6 +35,13 @@ public class DownloadSection {
     public long seasonId;
     /** 所属季的类型（心跳上报的 sub_type） */
     public int seasonType;
+    /** 当前分段下标从 0 开始；段数为 0 表示普通下载（含旧任务）。 */
+    public int partIndex;
+    public int partCount;
+
+    public float planProgress(float currentPage) {
+        return partCount > 0 ? (partIndex + Math.max(0f, Math.min(1f, currentPage))) / partCount : currentPage;
+    }
     
     // 并行下载进度追踪
     public volatile float progress = 0f;
@@ -94,7 +101,14 @@ public class DownloadSection {
         sBuilder.append(title.substring(0, Math.min(8, title.length())));
         sBuilder.append(title.length() > 7 ? "..." : "");
 
-        if (type.equals("video_multi")) {
+        int partColumn = cursor.getColumnIndex("part_count");
+        int indexColumn = cursor.getColumnIndex("part_index");
+        partCount = partColumn >= 0 ? cursor.getInt(partColumn) : 0;
+        partIndex = indexColumn >= 0 ? cursor.getInt(indexColumn) : 0;
+
+        if (partCount > 0) {
+            sBuilder.append(" · ").append(partIndex + 1).append("/").append(partCount);
+        } else if (type.equals("video_multi")) {
             sBuilder.append("-");
             sBuilder.append(child.substring(0, Math.min(8, child.length())));
             sBuilder.append(child.length() > 7 ? "..." : "");

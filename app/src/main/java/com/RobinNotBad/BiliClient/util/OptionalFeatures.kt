@@ -2054,6 +2054,26 @@ object OptionalFeatures {
         }
     }
 
+    /** 真实互动节点的元数据已绑定；可选实现与媒体准备事件配对。fromEdge 仅用于真实选项。 */
+    fun interactionNodeArrived(activity: Activity, fromEdge: Long, accountGeneration: Long) {
+        try {
+            holderMethod("interactionNodeArrived", Activity::class.java, java.lang.Long.TYPE, java.lang.Long.TYPE)
+                ?.invoke(null, activity, fromEdge, accountGeneration)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "interactionNodeArrived failed: " + e.message)
+        }
+    }
+
+    /** 保持媒体实例身份；0=提交准备、1=准备成功、2=失败。公开侧没有实现时是 no-op。 */
+    fun interactionMediaEvent(activity: Activity, player: Any, event: Int) {
+        try {
+            holderMethod("interactionMediaEvent", Activity::class.java, Any::class.java, Integer.TYPE)
+                ?.invoke(null, activity, player, event)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "interactionMediaEvent failed: " + e.message)
+        }
+    }
+
     /**
      * 旧播放器弹出互动选项后调用：让私有实现把原生大选项板换成手表可用的紧凑样式。
      *
