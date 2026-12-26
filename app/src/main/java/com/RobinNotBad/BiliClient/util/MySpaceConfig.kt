@@ -41,7 +41,7 @@ object MySpaceConfig {
 
     /** 内置入口 key，顺序即默认主列表顺序。与 `MySpaceMenu.ITEMS` 一一对应。 */
     val ALL_ITEMS: List<String> = listOf(
-        "follow", "watch_later", "favorite", "bangumi", "history",
+        "follow", "watch_later", "recent_likes", "recent_coins", "favorite", "bangumi", "history",
         "watch_report", "black_list",
         "creative", "vip", "login_record", "coin_log", "exp_log", "edit_profile"
     )
