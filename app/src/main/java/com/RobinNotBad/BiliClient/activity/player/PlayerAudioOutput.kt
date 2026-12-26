@@ -320,11 +320,11 @@ internal fun PlayerActivity.showSpeakerWarnDialog(audioState: AudioOutputDetecto
                 syncVolumePanel()
                 applyVolumeGain()
                 showSilentStartHintIfNeeded()
-                if (isLiveMode || hasDanmaku) danmakuManager?.start(video_now.toLong())
+                if (!isAudioOnlyMode && (isLiveMode || hasDanmaku)) danmakuManager?.start(video_now.toLong())
                 playerResume()
             }
             SpeakerWarnPolicy.Choice.CONTINUE -> {
-                if (isLiveMode || hasDanmaku) danmakuManager?.start(video_now.toLong())
+                if (!isAudioOnlyMode && (isLiveMode || hasDanmaku)) danmakuManager?.start(video_now.toLong())
                 playerResume()
             }
             SpeakerWarnPolicy.Choice.CANCEL -> finish()
@@ -739,87 +739,39 @@ internal fun PlayerActivity.switchAudioOnlyModeInternal(
     persistLastPref: Boolean,
     silent: Boolean
 ) {
-    if (isAudioOnlyMode == targetAudioOnly) return
-    val oldMode = isAudioOnlyMode
+    if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+        runOnUiThread { switchAudioOnlyModeInternal(targetAudioOnly, persistLastPref, silent) }
+        return
+    }
+    if (destroyed || isFinishing || isAudioOnlyMode == targetAudioOnly) return
+    val restart = (isPrepared && ijkPlayer != null) ||
+        listenVideoPreparation.requiresRestart(ijkPlayer, targetAudioOnly)
+    val resume = if (isPrepared) video_now.toLong() else initialPositionMs()
     isAudioOnlyMode = targetAudioOnly
     // 「播放默认值 → 听视频模式 = 沿用上次」的记录位；切换失败会在下面 catch 里回滚
     if (persistLastPref) {
         SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_AUDIO_ONLY, isAudioOnlyMode)
     }
 
-    if (isPrepared && ijkPlayer != null) {
-        // 重建前的续播位置由 video_now 提供（与 retryAfterPlayerError 同一口径），
-        // 不读 ijkPlayer.currentPosition：那是取 native 锁的 JNI 调用，主线程调它有卡死风险
-        val currentPosition = video_now.toLong()
-
-        if (!silent) {
-            MsgUtil.showMsg(if (isAudioOnlyMode) UiText.of("正在切换到听视频模式...") else UiText.of("正在切换到普通模式..."))
-        }
-
-        CenterThreadPool.run {
-            try {
-                runOnUiThread {
-                    if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
-                    danmakuPausedForBackground = false
-                    // 顺序要求：先把状态标志摘掉，再 release，最后置空引用。
-                    // 若反过来（先 release 再摘 isPrepared），release 与下面 Thread.sleep 之间的窗口里，
-                    // 弹幕渲染线程仍会认为播放器可用而 deref 已释放的 native 实例；
-                    // 置空引用则是为了任何后续误用立刻暴露成 NPE / null 判断，而不是 use-after-release。
-                    isPrepared = false
-                    isPlaying = false
-                    isBuffering = false
-                    syncKeepScreenOn()
-                    releaseAudioTrack()
-                    if (ijkPlayer != null) {
-                        ijkPlayer!!.stop()
-                        ijkPlayer!!.release()
-                        ijkPlayer = null
-                    }
-
-                    loading_info.visibility = View.VISIBLE
-                    anim_loading!!.start()
-                    loading_text0.text = if (isAudioOnlyMode) UiText.of("切换到听视频模式") else UiText.of("切换到普通模式")
-
-                    updateAudioOnlyButton()
-                    updateAudioOnlyUI()
-                }
-
-                Thread.sleep(100)
-
-                runOnUiThread {
-                    // 本方法前半段在 CenterThreadPool 线程上 sleep(100ms)，期间用户可能已经退出页面：
-                    // onDestroy 已置 destroyed=true 并 release/置空 ijkPlayer，此处若无守卫就会重建出一个
-                    // 永不释放的 native 播放器（泄漏，且 surface 已销毁时可能直接崩）。
-                    if (destroyed || isFinishing()) return@runOnUiThread
-                    // 原生库不可用时 helper 自己提示并 finish，这里只需停下重建
-                    ijkPlayer = createIjkPlayerOrBail() ?: return@runOnUiThread
-                    pendingInternalResumeMs = currentPosition
-                    progress_history = currentPosition
-                    setDisplay()
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    if (!silent) MsgUtil.showMsg(UiText.of("切换失败，请重试"))
-                    isAudioOnlyMode = oldMode
-                    // 切换失败就不该污染「沿用上次」的记录
-                    if (persistLastPref) {
-                        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_AUDIO_ONLY, oldMode)
-                    }
-                    updateAudioOnlyButton()
-                    updateAudioOnlyUI()
-                    loading_info.visibility = View.GONE
-                    anim_loading!!.stop()
-                }
-            }
-        }
-    } else {
-        updateAudioOnlyButton()
-        updateAudioOnlyUI()
-        if (!silent) {
-            MsgUtil.showMsg(if (isAudioOnlyMode) UiText.of("已切换到听视频模式") else UiText.of("已切换到普通模式"))
-        }
-        audioDiagLog("audio-only")
+    if (restart) {
+        // IJK 在 prepareAsync 前就读取解码选项。尚未 onPrepared 的实例同样必须重新创建。
+        // 复用已有释放等待 + 代次守卫；快速切换时 pending 重建会采用最后一次选择。
+        surfaceBinder?.cancelAwait()
+        dashRouteToken++
+        dashFetchingUrl = null
+        vodRouting.switchToken++
+        // 旧代理只服务被摘走的内核；同步关闭监听端，后续清理由代理自己完成。
+        dashProxy?.close()
+        dashProxy = null
+        danmakuPausedForBackground = false
+        mDanmakuView?.pause()
+        if (!silent) MsgUtil.showMsg(if (targetAudioOnly) UiText.of("正在切换到听视频模式...") else UiText.of("正在切换到普通模式..."))
+        retryAfterPlayerError(resume)
     }
+    updateAudioOnlyButton()
+    updateAudioOnlyUI()
+    updateDanmakuForListenVideo()
+    audioDiagLog("audio-only")
 }
 
 internal fun PlayerActivity.updateAudioOnlyButton() {
@@ -842,7 +794,8 @@ internal fun PlayerActivity.updateAudioOnlyUI() {
             btn_danmaku.visibility = View.VISIBLE
             layout_video.visibility = View.VISIBLE
             layout_audio_only.visibility = View.GONE
-            if (mDanmakuView != null && isDanmakuVisible) mDanmakuView!!.setVisibility(View.VISIBLE)
+            mDanmakuView?.setVisibility(View.VISIBLE)
+            refreshDanmakuDrawing()
         }
         // 卡片出现/消失都要重算音量提示的位置（反馈 #426）
         applyVolumeHintOffset()

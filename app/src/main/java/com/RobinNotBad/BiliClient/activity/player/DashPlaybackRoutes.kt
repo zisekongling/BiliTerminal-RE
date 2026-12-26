@@ -107,6 +107,7 @@ fun PlayerActivity.autoDashWanted(): Boolean =
  */
 fun PlayerActivity.startDashRoute(url: String) {
     dashFetchingUrl = url
+    val owner = ijkPlayer
     val token = ++dashRouteToken
     val id = aid
     val page = cid
@@ -153,7 +154,7 @@ fun PlayerActivity.startDashRoute(url: String) {
             }
         }.onFailure { Logu.w("播放", "DASH>自动选流失败 ${it.javaClass.simpleName}: ${it.message}") }
         runOnUiThread {
-            if (destroyed || isFinishing || token != dashRouteToken || aid != id || cid != page || video_url != url) return@runOnUiThread
+            if (destroyed || isFinishing || isAudioOnlyMode || ijkPlayer !== owner || token != dashRouteToken || aid != id || cid != page || video_url != url) return@runOnUiThread
             dashFetchingUrl = null
             dashRouteUrl = url
             if (supported != null) dashSupportedQn = supported

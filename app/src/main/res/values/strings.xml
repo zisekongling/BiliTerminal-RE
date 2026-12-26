@@ -3793,6 +3793,8 @@
     <string name="setting_player_default_danmaku">弹幕</string>
     <string name="desc_setting_player_default_danmaku">开播时的弹幕开关；「沿用上次」= 上次退出播放器时的实际状态</string>
     <string name="setting_player_default_audio_only">听视频模式</string>
+    <string name="setting_player_listen_video_keep_screen_on">听视频时保持屏幕常亮</string>
+    <string name="desc_player_listen_video_keep_screen_on">仅在前台听视频时防止系统自动熄屏，默认关闭；切到后台不保持亮屏。</string>
     <string name="setting_player_default_loop">循环播放</string>
     <string name="desc_setting_player_default_loop">单集播放结束后循环重播当前视频；收藏夹与缓存合集另有下面的「合集：循环播放」一项，默认跟随这里</string>
     <string name="setting_player_default_autonext">自动连播</string>

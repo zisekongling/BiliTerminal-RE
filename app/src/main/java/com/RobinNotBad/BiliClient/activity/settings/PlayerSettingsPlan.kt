@@ -90,7 +90,8 @@ internal object PlayerSettingsPlan {
         group(Page.HABITS, null,
             K.PLAYER_DEFAULT_SPEED to "speed", K.PLAYER_DEFAULT_SPEED_CUSTOM to "custom",
             K.PLAYER_DEFAULT_AUTONEXT to "next", K.PLAYER_DEFAULT_LOOP to "loop", SKIP to "skip",
-            K.PLAYER_FROM_LAST to "resume", K.PLAYER_DEFAULT_AUDIO_ONLY to "audio")
+            K.PLAYER_FROM_LAST to "resume", K.PLAYER_DEFAULT_AUDIO_ONLY to "audio",
+            K.PLAYER_LISTEN_VIDEO_KEEP_SCREEN_ON to "listenVideoKeepScreenOn")
         group(Page.HABITS, Fold.COLLECTION,
             K.PLAYER_DEFAULT_AUTONEXT_LIST to "listNext", K.PLAYER_DEFAULT_LOOP_LIST to "listLoop")
         group(Page.PICTURE, null,

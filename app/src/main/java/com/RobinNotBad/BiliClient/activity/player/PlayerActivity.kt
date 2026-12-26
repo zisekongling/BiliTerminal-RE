@@ -496,7 +496,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** 锁定期间被拦下的 [finish]，解锁后补执行，避免系统主动的退出请求被永久吞掉。 */
     internal var pendingFinish = false
-    internal var isAudioOnlyMode = false
+    @Volatile internal var isAudioOnlyMode = false
+    internal val listenVideoPreparation = ListenVideoPreparation<IjkMediaPlayer>()
     internal var isLocalAudioFile = false
 
     /**
@@ -1029,7 +1030,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var danmakuGuardHintShown: Boolean = false
 
     /** 弹幕是否正在加载：手动强制加载与自动加载可能撞车，用它避免重复拉同一批分段。 */
-    internal var danmakuLoading: Boolean = false
+    internal val listenVideoDanmakuWork = ListenVideoDanmakuWork()
 
     internal var screen_landscape: Boolean = false
     internal var screen_round: Boolean = false
@@ -1686,7 +1687,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal val danmakuRetryRunnable = Runnable {
         if (destroyed) return@Runnable
         // 换了分P/换了视频，这次重试已经没有意义（新的一轮会自己拉）
-        if (danmakuRetryCid != cid) return@Runnable
+        if (danmakuRetryCid != cid || isAudioOnlyMode) return@Runnable
         Logu.d("弹幕", "第 " + danmakuRetryCount + " 次重试拉取弹幕")
         CenterThreadPool.run { loadDanmakuWithGuard() }
     }

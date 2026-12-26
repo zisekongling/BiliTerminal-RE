@@ -401,6 +401,8 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
         isAudioOnlyMode = true
         audioOnlyForcedByFile = true
     }
+    listenVideoDanmakuWork.setSuspended(isAudioOnlyMode)
+    danmakuStreamLoader?.suspendForAudioOnly(isAudioOnlyMode)
     img_loading.setImageResource(R.drawable.loading_tv_shaking)
     anim_loading = img_loading.drawable as AnimationDrawable
     anim_loading!!.start()
