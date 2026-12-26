@@ -44,6 +44,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioGainController
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricDelayStore
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricProvider
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricResult
+import com.RobinNotBad.BiliClient.player.audio.AudioLyricSession
 import com.RobinNotBad.BiliClient.player.audio.AudioMultiQueueStore
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaybackSnapshot
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
@@ -105,7 +106,7 @@ class AudioPlayerService : Service() {
     private var noisyReceiverRegistered = false
 
     private val playToken = AtomicInteger(0)
-    private val lyricToken = AtomicInteger(0)
+    private val lyricSession = AudioLyricSession { _lyrics.value = it }
     /** 附加跳段（非音乐段等）：实现全在私有侧，公开构建恒为 null。 */
     private var audioSkipper: OptionalFeatures.AudioSegmentSkipper? = null
     private val favPagingToken = AtomicInteger(0)
@@ -268,6 +269,9 @@ class AudioPlayerService : Service() {
     }
 
     override fun onDestroy() {
+        // 直接销毁不一定先经过 stopAndShutdown，旧的取流回调也不能再发起歌词请求。
+        playToken.incrementAndGet()
+        lyricSession.select(null)
         mainHandler.removeCallbacksAndMessages(null)
         try {
             SharedPreferencesUtil.getSharedPreferences()
@@ -289,7 +293,6 @@ class AudioPlayerService : Service() {
         if (runningInstance === this) runningInstance = null
         activeTree = null
         _snapshot.value = AudioPlaybackSnapshot(active = false)
-        _lyrics.value = AudioLyricResult("", emptyList(), LyricSource.NONE)
         super.onDestroy()
     }
 
@@ -504,6 +507,8 @@ class AudioPlayerService : Service() {
         releasePlayer()
 
         currentTrackRef = track
+        // 在发布新曲目快照前撤销旧歌词；取流慢或失败时也不能保留上一首。
+        lyricSession.select(track)
         pendingSeekMs = seekMs.coerceAtLeast(0L)
         currentCandidates = emptyList()
         currentCandidateIndex = 0
@@ -1174,10 +1179,7 @@ class AudioPlayerService : Service() {
 
     /** 应用用户手动绑定的歌词结果并立即刷新（兼容在线曲目解析 cid 前后的两种 stableKey）。 */
     fun applyManualBoundLyric(result: AudioLyricResult) {
-        if (AudioLyricProvider.matchesTrack(currentTrackRef, result.trackKey)) {
-            lyricToken.incrementAndGet()
-            _lyrics.value = result
-        }
+        lyricSession.bind(currentTrackRef, result)
     }
 
     /** 附加跳段的实现入口：公开构建拿不到实现，就当作没有这项功能。 */
@@ -1283,7 +1285,7 @@ class AudioPlayerService : Service() {
             activeTree = null
             currentTrackRef = null
             abLoop = AudioAbLoopPolicy.reset()
-            _lyrics.value = AudioLyricResult("", emptyList(), LyricSource.NONE)
+            lyricSession.select(null)
             updateSnapshot {
                 it.copy(
                     active = true,
@@ -1483,7 +1485,7 @@ class AudioPlayerService : Service() {
                 currentTrackRef = null
                 abLoop = AudioAbLoopPolicy.reset()
                 audioSkipper?.reset()
-                _lyrics.value = AudioLyricResult("", emptyList(), LyricSource.NONE)
+                lyricSession.select(null)
                 updateSnapshot {
                     it.copy(
                         isPlaying = false,
@@ -1584,8 +1586,7 @@ class AudioPlayerService : Service() {
     }
 
     private fun loadLyricsAsync(track: AudioTrack, forceOptional: Boolean = false, bypassCache: Boolean = false) {
-        val token = lyricToken.incrementAndGet()
-        _lyrics.value = AudioLyricResult(track.stableKey(), emptyList(), LyricSource.NONE)
+        val request = lyricSession.begin(track) ?: return
         CenterThreadPool.run {
             val res = AudioLyricProvider.load(
                 context = this@AudioPlayerService,
@@ -1593,14 +1594,13 @@ class AudioPlayerService : Service() {
                 forceOptional = forceOptional,
                 bypassCache = bypassCache
             )
-            if (lyricToken.get() == token) {
-                _lyrics.value = res
-            }
+            mainHandler.post { lyricSession.complete(request, currentTrackRef, res) }
         }
     }
 
     fun stopAndShutdown() {
         playToken.incrementAndGet()
+        lyricSession.select(null)
         favPagingToken.incrementAndGet()
         saveResumeNow()
         releasePlayer()

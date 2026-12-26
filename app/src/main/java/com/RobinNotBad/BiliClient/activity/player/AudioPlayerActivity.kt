@@ -688,8 +688,7 @@ class AudioPlayerActivity : BaseActivity() {
             override fun currentSource(): LyricSource = latestLyrics.source
 
             override fun onBound(result: AudioLyricResult) {
-                latestLyrics = result
-                renderLyrics(result)
+                // 绑定返回时可能已切歌，只展示服务确认属于当前曲目的结果。
                 AudioPlayerService.dispatchApplyManualLyric(result)
             }
 
