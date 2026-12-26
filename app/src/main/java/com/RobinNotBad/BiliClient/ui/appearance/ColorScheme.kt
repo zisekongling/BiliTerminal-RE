@@ -876,6 +876,7 @@ object ColorScheme {
         val isLightNight = nightMode == android.content.res.Configuration.UI_MODE_NIGHT_NO
         val style = UiStyle.current()
         val liquid = UiStyle.isLiquid()
+        if (liquid) LiquidGlassRecovery.onGlassWindow(activity)
         // 液态玻璃是独立开关：开着时严格 M3 也允许背景图与光晕参与折射（交接口径）。
         val strict = style == UiStyle.STRICT && !liquid
         val glowEnabled = !strict && AmbientGlow.isEnabled()
