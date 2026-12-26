@@ -19,6 +19,8 @@ import com.RobinNotBad.BiliClient.player.audio.LyricLine
 import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.model.DmSegMobileReply
 import master.flame.danmaku.danmaku.parser.BaseDanmakuParser
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
 
 /**
  * 可选私有功能的反射门面。
@@ -29,7 +31,7 @@ import master.flame.danmaku.danmaku.parser.BaseDanmakuParser
  *
  * 规则：
  *  - **这里绝不写实现**，只反射转发到 `com.RobinNotBad.BiliClient.feature.FeatureHolder`；
- *  - 所有方法都吞异常：私有代码不在场时返回 null / no-op，公共构建的行为与从前完全一致；
+ *  - 私有代码不在场时返回 null / no-op；有明确失败约定的请求交给调用方处理异常，其他方法保持容错默认值；
  *  - 于是公开仓库能编、能跑、能发版，私有构建才多出这些功能。
  *
  * 私有侧的 FeatureHolder 用 @JvmStatic 暴露同名静态方法，参数只有框架类型。
@@ -233,16 +235,31 @@ object OptionalFeatures {
      *
      * <p>同步阻塞，调用方要在后台线程；抛异常表示请求失败（与「没有译文」区分）。
      */
-    fun translateReply(type: Int, oid: Long, rpid: Long, message: String, isTop: Boolean): String? = runCatching {
-        holderMethod(
-            "translateReply",
-            Integer.TYPE,
-            java.lang.Long.TYPE,
-            java.lang.Long.TYPE,
-            String::class.java,
-            java.lang.Boolean.TYPE
-        )?.invoke(null, type, oid, rpid, message, isTop) as? String
-    }.getOrNull()
+    fun translateReply(type: Int, oid: Long, rpid: Long, message: String, isTop: Boolean): String? =
+        invokeReplyTranslation(
+            holderMethod(
+                "translateReply",
+                Integer.TYPE,
+                java.lang.Long.TYPE,
+                java.lang.Long.TYPE,
+                String::class.java,
+                java.lang.Boolean.TYPE
+            ),
+            type, oid, rpid, message, isTop
+        )
+
+    /**
+     * 可选入口缺失时仍返回 null；已经调用的请求异常不能当作空结果。
+     * 反射会包装目标异常，交回原 Exception 便于调用方按类型处理；目标 Error
+     * 则保留反射包装，让后台请求的 Exception 兜底仍能保护宿主。
+     */
+    internal fun invokeReplyTranslation(
+        method: Method?, type: Int, oid: Long, rpid: Long, message: String, isTop: Boolean
+    ): String? = try {
+        method?.invoke(null, type, oid, rpid, message, isTop) as String?
+    } catch (e: InvocationTargetException) {
+        throw (e.targetException as? Exception ?: e)
+    }
 
     fun translateNoneText(context: Context): String? =
         runCatching {
