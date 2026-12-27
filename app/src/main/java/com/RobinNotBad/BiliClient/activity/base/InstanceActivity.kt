@@ -67,6 +67,8 @@ open class InstanceActivity : BaseActivity() {
     }
 
     override fun onBackPressed() {
+        // 先退出当前列表多选，再交给首页的双击退出策略。
+        if (findViewById<android.view.View>(R.id.video_batch_exit)?.performClick() == true) return
         val backDisabled = SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false)
         val doubleExit = SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DOUBLE_EXIT, false)
         val exitToBg = SharedPreferencesUtil.getBoolean(SettingsKeys.EXIT_TO_BACKGROUND, false)

@@ -1,6 +1,11 @@
 package com.RobinNotBad.BiliClient.adapter.video
 
 import android.app.*
+import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
+import androidx.viewpager.widget.PagerAdapter
+import androidx.viewpager.widget.ViewPager
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import android.os.*
 import android.view.*
 import android.widget.*
@@ -67,20 +72,24 @@ class BatchEntryTest {
     @Test @Config(sdk = [19], shadows = [WheelMotion::class]) fun wheel19() = runEntry(false, true)
     @Test fun entry() = runEntry(false)
     @Test fun roundEntry() = runEntry(true)
+    @Test @Config(sdk = [34], qualifiers = "w180dp-h180dp-mdpi")
+    fun smallRoundEntry() = runEntry(true)
     private fun runEntry(round: Boolean, wheel: Boolean = false) {
         val app = RuntimeEnvironment.getApplication()
         BiliTerminal.context = app
         SharedPreferencesUtil.sharedPreferences = app.getSharedPreferences("fixture", 0)
         SharedPreferencesUtil.sharedPreferences.edit().putBoolean(SettingsKeys.UI_ROUND, round).commit()
-        val c = Robolectric.buildActivity(Activity::class.java)
+        val c = Robolectric.buildActivity(InstanceActivity::class.java)
         val a = c.get()
         a.setTheme(R.style.Theme_BiliClient)
         c.setup()
         val root = FrameLayout(a)
         a.setContentView(root)
-        val cards = (1..3).map { n ->
+        val cards = (1..12).map { n ->
             VideoCard().apply {
                 aid = n.toLong()
+                if (n == 11) favType = 12
+                if (n == 12) type = "media_bangumi"
                 title = "投稿$n"
                 upName = "测试"
                 view = "1"
@@ -90,70 +99,131 @@ class BatchEntryTest {
         val adapter = VideoCardAdapter(a, cards, true)
         var taps = 0
         adapter.onItemClickListener = { _, _ -> taps++ }
-        val h = adapter.onCreateViewHolder(root, adapter.getItemViewType(0))
-        root.addView(h.itemView)
-        adapter.onBindViewHolder(h, 0)
+        val list = RotaryRecyclerView(a)
+        list.layoutManager = LinearLayoutManager(a)
+        list.itemAnimator = null
+        list.adapter = adapter
+        val pager = ViewPager(a)
+        root.addView(pager)
+        pager.adapter = object : PagerAdapter() {
+            override fun getCount() = 2
+            override fun isViewFromObject(view: View, item: Any) = view === item
+            override fun instantiateItem(parent: ViewGroup, position: Int): Any {
+                val page = if (position == 0) list else View(a)
+                parent.addView(page)
+                return page
+            }
+            override fun destroyItem(parent: ViewGroup, position: Int, item: Any) {
+                parent.removeView(item as View)
+            }
+        }
         idle()
-        val v = h.itemView
-        touch(v, MotionEvent.ACTION_DOWN)
-        touch(v, MotionEvent.ACTION_UP)
-        idle()
+
+        fun card(index: Int) = list.findViewHolderForAdapterPosition(index)!!.itemView
+        fun tap(index: Int, long: Boolean = false) {
+            val y = card(index).top + 8f
+            touch(pager, MotionEvent.ACTION_DOWN, 20f, y)
+            if (long) idle(710)
+            touch(pager, MotionEvent.ACTION_UP, 20f, y)
+            idle()
+        }
+        fun action() = a.findViewById<TextView>(R.id.video_batch_apply)
+        fun count(n: Int) = assertEquals(a.getString(R.string.batch_video_actions, n), action().text)
+        tap(0)
         assertEquals(1, taps)
-        touch(v, MotionEvent.ACTION_DOWN)
-        idle(710)
-        touch(v, MotionEvent.ACTION_UP)
-        idle()
+        tap(0, true)
         assertEquals(1, taps)
         click("多选")
-        val scroll = dialog().findViewById<ScrollView>(R.id.terminal_dialog_scroll)
-        assertTrue(scroll.height > 0)
-        if (Build.VERSION.SDK_INT >= 26 || wheel) {
-            val coords = MotionEvent.PointerCoords().apply { setAxisValue(if (Build.VERSION.SDK_INT < 26) MotionEvent.AXIS_VSCROLL else MotionEvent.AXIS_SCROLL, -1f) }
-            val event = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_SCROLL, 1,
-                arrayOf(MotionEvent.PointerProperties().apply { id = 0 }), arrayOf(coords),
-                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0)
-            val handled = dialog().window!!.decorView.dispatchGenericMotionEvent(event)
-            val trace = "handled=$handled src=${event.source} axis=${event.getAxisValue(9)} height=${scroll.height} content=${scroll.getChildAt(0).height}"
-            event.recycle()
+        assertFalse(dialog().isShowing)
+        assertSame(adapter, list.adapter)
+        count(1)
+        tap(1)
+        count(2)
+        tap(1)
+        count(1)
+        val from = card(0).top + 15f
+        val to = card(1).top + 10f
+        for (long in listOf(true, false)) {
+            touch(pager, MotionEvent.ACTION_DOWN, 20f, from)
+            if (long) idle(710)
+            touch(pager, MotionEvent.ACTION_MOVE, 60f, from)
+            touch(pager, MotionEvent.ACTION_MOVE, 60f, to)
+            touch(pager, MotionEvent.ACTION_UP, 60f, to)
             idle()
-            idle(500)
-            scroll.computeScroll()
-            assertTrue("表冠应当滚动弹窗 $trace", scroll.scrollY > 0)
+            count(if (long) 2 else 1)
         }
-        click("投稿2")
-        val r = row("投稿3")
-        touch(r, MotionEvent.ACTION_DOWN)
-        touch(r, MotionEvent.ACTION_MOVE, 45f)
-        touch(r, MotionEvent.ACTION_UP, 45f)
+        a.findViewById<View>(R.id.video_batch_all).performClick()
+        count(10)
         idle()
-        click("选操作")
+        for (id in listOf(R.id.video_batch_exit, R.id.video_batch_all, R.id.video_batch_apply)) {
+            val button = a.findViewById<TextView>(id)
+            assertTrue(button.isShown && button.isClickable && button.height > 0 && button.width > 0)
+            assertEquals(1, button.lineCount)
+            assertEquals(0, button.layout.getEllipsisCount(0))
+        }
+        action().performClick()
+        idle()
         row("批量点赞")
         row("批量收藏")
-        assertTrue(views(dialog().window!!.decorView).filterIsInstance<TextView>().any { it.text.contains("已选 3") })
         click("批量下载")
         click("720P")
         row("确认执行")
         dialog().cancel()
         idle()
-        touch(v, MotionEvent.ACTION_DOWN)
-        touch(v, MotionEvent.ACTION_UP)
+        count(10)
+        if (Build.VERSION.SDK_INT >= 26 || wheel) {
+            val coords = MotionEvent.PointerCoords().apply {
+                setAxisValue(if (wheel) MotionEvent.AXIS_VSCROLL else MotionEvent.AXIS_SCROLL, -1f)
+            }
+            val event = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_SCROLL, 1,
+                arrayOf(MotionEvent.PointerProperties().apply { id = 0 }), arrayOf(coords),
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0)
+            list.dispatchGenericMotionEvent(event)
+            event.recycle()
+            idle(700)
+            assertTrue("表冠应滚动原列表", list.computeVerticalScrollOffset() > 0)
+            list.scrollToPosition(0)
+            idle()
+        }
+        a.onBackPressed()
         idle()
+        assertNull(action())
+        assertEquals(0, list.paddingBottom)
+        tap(0)
         assertEquals(2, taps)
-        // 切换到带系列标题行的 UP 投稿列表，验证索引和新一轮预选。
-        root.removeAllViews()
-        val user = UserVideoAdapter(a, 100L, cards)
-        val second = user.onCreateViewHolder(root, user.getItemViewType(2))
-        root.addView(second.itemView)
-        user.onBindViewHolder(second, 2)
-        idle()
-        touch(second.itemView, MotionEvent.ACTION_DOWN)
-        idle(710)
-        touch(second.itemView, MotionEvent.ACTION_UP)
-        idle()
+        tap(0, true)
         click("多选")
-        click("选操作")
-        assertTrue(views(dialog().window!!.decorView).filterIsInstance<TextView>().any { it.text.contains("已选 1") })
-        dialog().cancel()
+        count(1)
+        pager.setCurrentItem(1, false)
+        idle()
+        assertNull(action())
+        pager.setCurrentItem(0, false)
+        idle()
+        adapter.showTopRow(VideoCardAdapter.TopRowSpec("上一批", true, false, {}, {}))
+        idle()
+        tap(1, true)
+        click("多选")
+        count(1)
+        tap(1)
+        count(0)
+        adapter.notifyDataSetChanged()
+        idle()
+        assertNull(action())
+        tap(1, true)
+        click("多选")
+        // 切换适配器后清空选择，UP 投稿的首行是系列入口。
+        list.adapter = UserVideoAdapter(a, 100L, cards)
+        idle()
+        assertNull(action())
+        tap(1, true)
+        click("多选")
+        count(1)
+        tap(1)
+        count(0)
+        assertFalse(action().isEnabled)
+        a.findViewById<View>(R.id.video_batch_exit).performClick()
+        idle()
+        assertNull(action())
         c.pause().stop().destroy()
     }
 }

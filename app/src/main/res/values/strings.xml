@@ -4940,8 +4940,7 @@
     <string name="recent_interaction_network">连接失败，点此重试</string>
     <string name="recent_interaction_format">未能读取列表，点此重试</string>
     <string name="batch_video_select">多选</string>
-    <string name="batch_video_scope">已加载的普通投稿</string>
-    <string name="batch_video_next">选操作</string>
+    <string name="batch_video_actions">操作(%1$d)</string>
     <string name="batch_video_count">已选 %1$d 个投稿</string>
     <string name="batch_video_like">批量点赞</string>
     <string name="batch_video_save">批量收藏</string>

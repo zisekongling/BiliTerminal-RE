@@ -7,15 +7,12 @@ import com.RobinNotBad.BiliClient.adapter.video.VideoBatch.Action
 import com.RobinNotBad.BiliClient.adapter.video.VideoBatch.Result
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.VideoBatchGateway
-import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
-import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
-import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** 弹窗有独立窗口，页面 DecorView 的表冠兜底收不到这里的事件。 */
@@ -40,22 +37,7 @@ internal class VideoBatchDialog(private val host: Activity) {
         dialog.attachBatchRotary()
     }
 
-    fun select(cards: List<VideoCard>, anchor: VideoCard) {
-        val videos = cards.filter { VideoBatch.eligible(it) && !OptionalFeatures.skipQuickCache(it) }
-            .distinctBy { it.aid }
-        val index = videos.indexOfFirst { it.aid == anchor.aid }
-        if (index < 0) return alert(text(R.string.batch_video_changed))
-        val dialog = TerminalDialog.multiChoice(host, text(R.string.batch_video_scope),
-            videos.map { MultiSelectItem(it.title?.take(40).orEmpty().ifBlank { "av${it.aid}" }, tag = it.aid) },
-            initialChecked = setOf(index), swipeToSelect = true,
-            confirmText = text(R.string.batch_video_next)) { items ->
-            choose(items.map { it.tag as Long })
-        }
-        dialog.show()
-        dialog.attachBatchRotary()
-    }
-
-    private fun choose(ids: List<Long>) {
+    fun choose(ids: List<Long>) {
         val labels = listOf(R.string.batch_video_like, R.string.batch_video_save, R.string.batch_video_download)
             .map { text(it) }
         val title = text(R.string.batch_video_count, ids.size)
