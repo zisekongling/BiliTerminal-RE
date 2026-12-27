@@ -32,10 +32,14 @@ class RotaryNestedScrollView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : NestedScrollView(context, attrs, defStyleAttr), RoundEdgeHost {
     override var roundEdges: RoundEdges? = null
+        set(value) {
+            field = value
+            if (value != null && willNotDraw()) setWillNotDraw(false)
+        }
 
-    override fun dispatchDraw(canvas: Canvas) {
-        val edges = roundEdges ?: return super.dispatchDraw(canvas)
-        edges.draw(this, canvas) { super.dispatchDraw(canvas) }
+    override fun draw(canvas: Canvas) {
+        val edges = roundEdges ?: return super.draw(canvas)
+        edges.draw(this, canvas) { super.draw(canvas) }
     }
 
     // 仅使用方设置时通知，不消费触摸/按键/表冠事件；用于让异步自动定位尊重后续手动操作。
