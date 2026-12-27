@@ -60,7 +60,6 @@ open class RefreshListFragment : BaseFragment() {
         swipeRefreshLayout.isRefreshing = true
         recyclerView = view.findViewById(R.id.recyclerView)
         recyclerView.setHasFixedSize(true)
-        recyclerView.setItemViewCacheSize(com.RobinNotBad.BiliClient.util.PerformanceManager.getRecyclerViewCacheSize().coerceAtMost(10))
         recyclerView.recycledViewPool.setMaxRecycledViews(0, 20)
         recyclerView.layoutManager = getLayoutManager()
         (recyclerView as? com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView)?.let { list ->

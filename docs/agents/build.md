@@ -180,3 +180,21 @@ rm -rf app/build/tmp/kotlin-classes/standardDebugUnitTest     # 丢掉按旧 ABI
 ## 原生库
 
 `app/libs/{arm64-v8a,armeabi-v7a,x86}/` 是已提交的 `.so`，日常别动；重建需 NDK r21e（见 `rebuild_all.sh` 等脚本）。
+
+### 仅重建 ARMv7 播放器核心
+
+26.12.27 起，ARMv7 的 `libijkplayer.so` 基于 IJK k0.8.8 和 [AVC 调度补丁](../../scripts/ijk-armv7/avc.patch)。使用 Python 3.12、Git 和 NDK r21e。按下表从 GitHub 下载对应版本的源码 tar.gz，放到同一个目录。重建脚本校验归档 SHA-256，在临时目录打补丁，链接仓库中同架构的 FFmpeg 和 SDL。
+
+| 归档名 | 上游源码 | 提交 |
+| --- | --- | --- |
+| `ijk.tar.gz` | [IJK k0.8.8](https://github.com/bilibili/ijkplayer/archive/refs/tags/k0.8.8.tar.gz) | `cced91e3ae3730f5c63f3605b00d25eafcf5b97b` |
+| `ff-full.tar.gz` | [FFmpeg ff3.4--ijk0.8.7--20180103--001](https://github.com/Bilibili/FFmpeg/archive/ff3.4--ijk0.8.7--20180103--001.tar.gz) | `2902e33f6e59ed77ddc1b372586c1ab8db1fb096` |
+| `sound.tar.gz` | [SoundTouch ijk-r0.1.2-dev](https://github.com/Bilibili/soundtouch/archive/ijk-r0.1.2-dev.tar.gz) | `6bf39cd3bf6b0c156267d12446b0d6bdcfcd53c2` |
+
+在仓库根目录执行，路径按本机实际位置传入。
+
+```bash
+python scripts/ijk-armv7/build.py --ndk /path/to/android-ndk-r21e --sources /path/to/archives
+```
+
+产物写到 `outputs/ijk-armv7/libijkplayer.so`。Windows x64 重建后与 Z10 实测版本逐字节一致，SHA-256 为 `84983027178c3fd169bd6dd08eb210b2ebd14c2f30c0a3a6a83f33aa655948ca`。更新仓库内的库时，同步保留对应源码补丁和实测记录。

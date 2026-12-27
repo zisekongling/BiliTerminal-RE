@@ -972,7 +972,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **无头部**（直接用 list 构造）：`adapter/video/VideoCardAdapter.kt:103` `getItemCount() = videoCardList.size`、`adapter/article/ArticleCardAdapter.kt:123`、`adapter/LiveCardAdapter.kt:64` → 起点就是 `lastSize`。26.10.04 修掉的 3 个搜索页（`SearchVideoFragment` / `SearchArticleFragment` / `SearchLiveFragment`）原来写成 `lastSize + 1`，是**真越界**（第 2 页起 `IndexOutOfBounds` / `Inconsistency detected`）。
 - **有头部**：`adapter/ReplyAdapter.kt:678-680` `replyList.size + 1`、`adapter/dynamic/UserDynamicAdapter.kt:115-117` `dynamicList.size + 1`、`activity/video/series/SeriesInfoActivity` 的内部 adapter `data.size + 1` → 这些调用点的 `+ 1` 是**对的**（`ReplyFragment.kt:250`、`UserDynamicFragment.kt:89`、`SeriesInfoActivity.kt:86`），已核实、别动。`adapter/user/FollowGroupAdapter.kt:125` 的 `groupPosition + 1` 是分组结构，同理。
 - **通知前必须先改数据，且同在主线程**：`ReplyFragment.kt:238` 的注释就是这个约定。反面教材是 `activity/video/series/UserSeriesActivity.kt`——原来只 `notifyItemRangeInserted(oldSize, seasonList.size)` 却**从没 `addAll` 进 adapter 的 list**，报出的数量和真实条数永远对不上；已改成记住第 1 页的 adapter、第 2 页起先 `seasonList.addAll(...)` 再通知（`adapter/video/SeriesCardAdapter.kt` 的 `seasonList` 因此由 `List` 放宽为 `MutableList`）。
-- 配套：`activity/RefreshListActivity` 的 `getRecyclerViewCacheSize()` / `getRecyclerViewPrefetchCount()` 来自 `PerformanceManager`，与 `notifyItemRangeInserted` 无关，别混为一谈。
+- 配套：`RotaryRecyclerView` 从 `PerformanceManager` 读取离屏位置缓存数，`RefreshListActivity` 另取预取数量。两者各自独立于 `notifyItemRangeInserted`。
 
 ### 7.10 设备档位参数的唯一出口：`PerformanceManager`（26.10.04 批次 3 整理）
 
@@ -1815,12 +1815,23 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.84 播放器 -10000：是「这条线路没给数据」，重试必须重新取流（26.11.30）
 
-- **高清双轨的例外（26.12.20）**。随包 32 位 IJK 可能在读取 MPD 时就报 `-10000/0`，此时音视频请求次数均为零。`DashPlaybackProxy.needsCompat()` 按进程位数选择入口。32 位直接用本地 HLS 清单，64 位先试 MPD，失败或缺轨时用同一对轨道再试一次兼容清单。`DebugPair.compat` 限制重试次数，兼容路径也失败才切回合流。
+- **清单与合流请求（26.12.26）**。投稿和番剧点播通过 `PlayerApi.getNativeVodDash` 直接读取轨道，按 API 原有的回退顺序取流。下载入口仍按原规则补齐候选和进度。`readQualities` 以有效档位为准配对标签，缺名时用档位名。详情页收到合流数据后即可播放，登记历史使用交接前的分 P 和进度。切换虚拟合集条目时重算可进入的合集或分 P。独立音频播放在缺音轨时再请求合流，跳过合流文件的音频预缓存。
+
+- **1080P60 硬解器选择（26.12.26）**。只有实际命中 116、请求硬解且轨道携带尺寸时，Android 10 及以上才在 IJK 的解码器回调里核对当前尺寸的 AVC 或 HEVC 能力。排除软件、别名、要求安全播放或隧道模式的条目。优先沿用默认项，仅在默认缺失、明确不支持或另一硬解器有更高且达到 60 fps 的系统实测下界时改选。导出报告通过 `mediaInfo` 记录 IJK 实际启用的解码器。
+
+- **在线点播请求（26.12.26）**。`VodRequest` 固定稿件、分 P、账号、档位和番剧参数。`DashRequest` 同时固定开关、门槛和编码偏好。跳转页并行请求清单和合流，合流负责进度和兜底。`DashRequests` 最多保留 3 个待接手的请求，60 秒过期。滚动预热也按实际网络档位与当前登录账号匹配，开播只接手已完成的首片。调试选轨和自动选轨使用同一份 `DashCatalog`，按实际交付的编码和清晰度配置解码器。
+- **页面内切换（26.12.26）**。`VodRoutingState` 持有当前轨道、播放器、代理和异步代次。`playUrlOnUi` 统一交接切清晰度、手动切流、重试、听视频和兼容定位，保留全片位置与暂停意图。听视频直接打开已选音轨的回环地址，回到视频时仍可使用原轨道。合流已选定时记录已解析的地址，防止失败后循环进入自动选流。
+- **索引与切分 P（26.12.26）**。每一轨单独维护可用线路、长度和首片。兼容清单首次取 16 KiB 同时读取文件长度，短文件拒绝超长范围时探测长度再重取。两轨各自只发起一次初始竞速，全部请求已返回时直接结束等待。`MediaRange` 统一校验上下游字节区间，续传起点和文件长度须匹配。切听视频和兼容定位只在同一轨道对象内交接已读首片。分 P 和互动分支按播放页代次提交，切换成功时替换候选线路和实际档位。
+- **高清双轨的例外（26.12.20）**。随包 32 位 IJK 可能在读取 MPD 时就报 `-10000/0`，此时音视频请求次数均为零。`DashPlaybackProxy.needsCompat()` 按进程位数选择入口。32 位直接用本地 HLS 清单，64 位先试 MPD，失败或缺轨时用同一对轨道再试一次兼容清单。`DashRoute.compat` 限制重试次数，兼容路径也失败才切回合流。
 - `DashHlsPlaylist` 读取两路分片 MP4 的顶层 `sidx`，按各自时间基和字节范围生成播放列表。索引复用预热首片，按需补读至 256 KiB。清单只写回环相对路径，仍由单个 IJK 维持音视频时钟。定位后提前收到完成回调时，先核对跳转窗口、位置和剩余时长，再决定是否从目标位置切回合流。
 - **DASH 兼容清单的时间轴（26.12.21）**。旧 IJK 对分片 HLS 执行原生定位会立即误报播完。续播和手动跳转按目标所在的视频分片重建清单，音频选择距离视频起点最近的分片边界。跳转可能提前不到一个视频分片。IJK 返回剩余时长和相对位置，`dashStartMs` 加回已跳过时长，进度条、弹幕和历史使用全片时间。MPD 原生定位失败先重试双轨兼容清单。
+- **点播显示面交接（26.12.26）**。兼容清单定位、换片和重试会在同一个 Surface 上换播放器。旧播放器的 `stop` 返回后，MediaCodec 仍可能持有显示面。`PlayerSurfaceHandoff` 在主线程登记后台释放，全部完成后让最后一次播放请求调用 `surfaceBinder.await()`。每次释放最多等待 600 毫秒，完成、超时和销毁相撞时仅交接一次。首次起播直接等显示面，听视频直接准备音轨。
+- **片尾重播（26.12.26）**。播放键、双击和媒体播放键经 `playerResume(fromUser = true)` 处理。点播以完播回调或末尾 250ms 为重播依据，在重建兼容清单之前清除 `finishWatching` 并对齐进度到零。从片尾向前拖动时也要解除完播状态，按用户选的位置恢复进度记录和亮屏。音频焦点恢复与回到前台沿用原位置。
 - **点播缓存（26.12.21）**。随包 32 位 IJK 的 `max-buffer-size` 最大为 15 MiB。回环代理对 DASH 视频轨及合流 MP4 另开 30 MiB 磁盘环形预读窗口，按至多 2 MiB 的 Range 滚动填充，边读边播。缓存出错时按已交付字节续传，关闭代理时释放临时文件。CDN 吞吐只计上游读取时间。
-- **DASH 1080P60 硬解调度（26.12.22）**。自动选流、预热命中和手动切流都把实际档位与编码传给 `DashRoutingPolicy.decoderOptions`。仅对实际档位 116 覆盖默认参数。请求硬解时设 `framedrop=0`，32 位进程的 AVC（7）试用 `mediacodec-sync=0` 分线程送入和取出数据，其他硬解组合沿用 1。用 `DashPlaybackProxy.needsCompat()` 判断进程位数，ARM64 播放失败后切到兼容清单仍走原调度。选软解时设 `framedrop=1`。策略在 `prepareAsync` 前按硬解偏好选定，实际解码器以性能面板为准。验证时同时检查视频输出是否还在更新及音画时钟差趋势。
-- **DASH 音频跟随画面（26.12.23）**。32 位 AVC 1080P60 确认走 MediaCodec 硬解后，在前台 1 倍速播放时复用 250ms 进度轮询。IJK 仍以音频为主时钟，`DashAudioFollower` 用 `avDiff`（视频减音频，秒）反馈给启用 SoundTouch 的 `setSpeed`。视频连续两次落后至少 65ms 才纠偏，内核倍率最低 0.90，连续两次落后不超过 15ms 后恢复 1 倍。暂停、缓冲、定位及后台播放时退出纠偏，长按和手动倍速优先。导出报告的末列记录 IJK 实际倍率，用户选择的倍速单独保存。
+- **DASH 1080P60 硬解调度（26.12.27）**。自动选流、预热命中和手动切流都把实际档位与编码传给 `DashRoutingPolicy.decoderOptions`。仅对实际档位 116 覆盖默认参数。32 位进程请求 AVC（7）硬解时设 `mediacodec-sync=0` 分线程送入和取出数据，旧内核设 `framedrop=3`，ARMv7 开启 `rebili-avc-pace` 后最多连续早丢 1 帧。IJK 在准备阶段读取该选项，因此从 1 倍起播再切倍速也能追帧，1 倍时同样可能跳帧。其他硬解组合设 `mediacodec-sync=1`、`framedrop=0`。用 `DashPlaybackProxy.needsCompat()` 判断进程位数，ARM64 播放失败后切到兼容清单仍走原调度。选软解时设 `framedrop=1`。策略在 `prepareAsync` 前按硬解偏好选定，实际解码器以性能面板为准。验证时同时检查视频输出是否还在更新及音画时钟差趋势。
+- **ARMv7 AVC 倍速追帧（26.12.27）**。硬解实际启用时，显示等待按媒体时长除以播放倍率。AVC 送入 MediaCodec 前检查 NAL 类型，1.9 倍起主动跳过非参考切片，其他倍速在临近显示或已落后时才筛帧。超过 1.05 倍且落后超过 130 毫秒时，若队列中已确认同一段内有可独立解码的 IDR，可跳过它前面一段迟到画面，最多 750 毫秒。遇到参数集变更、附加数据、无法解析的包或新的播放段就停止预检。音频仍驱动主时钟，1 倍继续使用微调。补丁和重建方法见 [构建说明](agents/build.md#原生库)。
+- **DASH 音频跟随画面（26.12.23）**。32 位 AVC 1080P60 确认走 MediaCodec 硬解后，在前台 1 倍速播放时复用 250ms 进度轮询。IJK 仍以音频为主时钟，`DashAudioFollower` 用 `avDiff`（视频减音频，秒）反馈给启用 SoundTouch 的 `setSpeed`。视频连续两次落后至少 65ms 才纠偏，内核倍率最低 0.90，连续两次落后不超过 15ms 后恢复 1 倍。暂停、缓冲、定位及后台播放时退出纠偏，长按和手动倍速优先。
+- **播放性能报告（26.12.26）**。调试包的 `PlayerPerformanceBoard` 在看板展开时按实际解码器、渲染路径和用户倍率分组，记录 IJK 设定倍率、全片位置和单调时间。每秒约一次，保留最近 900 条。`PlayerPerfClock` 只用连续播放段的进度增量和经过时间计算实测倍率，暂停、缓冲、跳转、切倍速及结束均中断计时。PSS 每 5 秒由后台线程采集，导出在后台格式化采样快照。
 
 - **错误码从哪个位传来**：`IjkMediaPlayer` 出错走 `onErrorListener(what, extra)`，实测日志「错误码：-10000 附加：0」——**-10000 在 `what` 位、`extra` 是 0**（老代码把 `what` 当“错误码”打印，用户反馈里那串数字就是这么来的）。IJK 也可能把它塞进 `extra`，所以 `player/PlayerErrorPolicy.kt` 的 `classify` 两个位置都判：`what == -10000 || extra == -10000` 都归 `SOURCE_REJECTED`。判错位置的代价是文案掉进「播放器遇到了错误」，白丢「换条线路通常就能放」这条最有用的信息。
 - **-10000 不等于“没抓到链接”**：反馈里用户说「有时可以通过多次尝试播放解决」，说明地址是有的，只是发出去之后源端不回数据（脏节点 / 过期 / 被拒）。真正“没有地址”是另一回事——那种情况在 `startPrepare(url)` 就拦下了，根本不交给 IJK。
@@ -2032,7 +2043,7 @@ setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别
 | 触发阈值 | `findLastVisibleItemPosition >= itemCount-4`，IDLE 也查 | 完全可见项 `>= itemCount-3` 且 `!canScrollVertically(1)` |
 | 空视图 | 有 `showEmptyView/hideEmptyView` | 有（`emptyView` / `showEmptyView` / `hideEmptyView` / `setOnEmptyRetry`，26.10.10 已补） |
 | 底部状态条 | 共用 `util/view/LoadMoreTipController`（「正在加载…」保持到加载结束；「没有更多了」2 秒自动收起，不是常驻横幅） | 同上（显示策略在 `util/view/LoadMoreTipPolicy`，纯函数带单测） |
-| 性能 | `PerformanceManager` 动态缓存 + 独立 RecycledViewPool | 固定 cacheSize 10、pool max 20 |
+| 性能 | `RotaryRecyclerView` 按性能档保留 0 / 1 / 2 个离屏位置，布局管理器另计预取 | 同左，类型 0 的复用池上限 20 |
 
 ### 8.3 Adapter 写法
 
@@ -2601,6 +2612,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **坑 5：`button_pool` 本身已 `visibility="gone"`，池内动作/缩放按钮不能再写 `android:visibility="gone"`（26.12.08 修）**。`btn_sleep_timer` / `btn_like` / `btn_coin` / `btn_favorite` / `btn_download` / `btn_prev_video` / `btn_next_video` / `btn_zoom` 此前在 `activity_player.xml` 里写了 `gone` 且运行时从未置为 `VISIBLE`，搬进槽位或收纳格后依然不可见，还会导致空组被 `refreshEmptyGroups()` 判成无可见成员而藏掉；现已移除 XML 里的 `gone` 并在 `initActionButtons()` 显式置 `VISIBLE`（`PlayerUiLayoutTest` 有守门用例）；`btn_video_info` 也放宽为在线非直播且 `aid > 0` 时可用。
 - **坑 6：左列显隐与长按倍速提示不能在 `hidecon` 里对单颗按钮硬写 `GONE`（26.12.08 修）**。`left_control` 与 `right_control` 一样随控制栏显隐一起切换；`hidecon` 若直接把 `text_speed` / `lock_btn` 置 `GONE`，当它们被用户放进组/收纳格时会被 `refreshEmptyGroups()` 误藏。现在未锁定态交由各自槽位父容器一起隐藏；长按加速时通过 `parkSpeedHintForLongPress()` / `unparkSpeedHintAfterLongPress()` 把 `text_speed` 临时停靠到 `lock_holder` 显示 `x 3.0`，松手、重排或锁定时还回原父容器，保证无论倍速按钮摆在哪一区或未摆放都能出提示。
 - **坑 7：设置页 `SettingPlayerUiActivity` 的单按钮与分组交互（26.12.08 修）**。① 每区末尾入口「＋ 添加按钮 / 分组」支持直接添加单按钮，或新建空组（收纳格）并直达组管理卡；单成员组也支持「拆成单个按钮」。② 卡片采用返回栈 `cardStack`（`cardTitle` / 返回键可回退上一级，切卡已可见时原地刷新不重播滑入动画）与 `layoutManager` 滚动位置恢复；`onResume` 仅在 `PLAYER_UI_LAYOUT` 存储串实际变化时才重建，避免下拉选值或选清晰度回来把列表重置到顶部。③ 单按钮菜单补齐「设置：%1$s」入口，越界的「往前/往后挪一格」不再露出。④ `PlayerButtonSlots` 的 `mirrorOf`/`moreButton` 统一用 `VectorImageButton` 兼容 pre-21 矢量图，横向展开条固定 `IconAlign.CENTER` 并保留最小 `2dp` 间距，仅在存在可见子项时展示 `stripHost`。
+- **播放器展开条与进度条（26.12.27）**。`PlayerControlLayout` 将左右按钮列边界换算到根布局，`PlayerSideStripPolicy` 从中间宽度扣除 2dp 间隙，单侧可用余下空间，两侧同时展开各用一半。`PlayerActivity.dispatchTouchEvent` 在展开时按下暂停自动隐藏，松开或取消重新计时，`PlayerButtonSlots` 的组按钮点击也会续时。`HighEnergyProgressBar` 有波形时预留底部 14dp 给视频轨道和指示点，触摸仍走整条 `SeekBar`。
 
 ### 7.72 「老是掉登录」：-101 不等于登出，刷新必须互斥且带待确认口令（26.11.22）
 
@@ -2656,9 +2668,17 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ### 7.96 界面风格（Material 3 / 严格 M3 / 能量 / 经典）
 
+- **菜单复用和设置搜索（26.12.26）**。返回 `MenuActivity` 时先解析账号对应的可见项、顺序、折叠区、置顶标签和屏幕布局，值相同就复用按钮，未读数和续播目标各自刷新。设置首页首次搜索时再建索引，连续输入只处理最后一次查询，返回时作废旧批次。严格档的按钮按主题实例复用状态色，旧设备的莫奈色板按主题、明暗和种子色复用，Android 12 及以上系统动态色仍按窗口读取。
+- **设置首页分组（26.12.27）**。`SettingsCards` 和正文同时解析，后台只创建未挂载的卡片，主线程统一绑定。Android 6.0 以下、关闭异步布局或后台解析失败时在主线程处理。返回时重新读取分组及未读提示，内容和动作都相同就复用原卡片。搜索、清空和系统配置变化会让旧批次失效。
+
 - **尺寸和密度（26.12.20）**。`UiScaleInput.resolveDensityDpi` 以绝对 DPI 或系统 DPI 为基准，再乘界面倍率。`BiliTerminal.getFitDisplayContext` 和 `BaseActivity.setDensity` 兜底路径都通过 `applyDisplayDensity` 同步换算配置副本的窗口宽、高与最小宽。严格档按换算后的宽度选用默认、w200dp、w300dp 三组资源，菜单行高依次为 40、44、52dp。自绘控件直接取对应像素尺寸，字号由 sp 换算。`AppearanceManager.setDisplayScale` 统一写入尺寸设置和外观版本，页面返回时按版本刷新。
 
 - **按钮和开关卡片（26.12.18）**。严格档的默认行数与内缩由 `ButtonStyle.Strict` 提供，`AppearanceApplier.applyStrict` 按按钮上下内缩补足可见高度，并沿用具体布局声明的行数、最小宽度与内缩。更新页和用户主页的固定高度按钮用 `CompactActionButton` 单行适配字号。带说明的开关卡片由 `SettingsSwitchContent` 统一提供留白，开关本身用 `Widget.ReBili.SettingsSwitch`。
+
+- **窗口首帧与液态玻璃（26.12.26）**。`BaseActivity.asyncInflate` 先提交正文解析，再显示加载页，回调只接受当前请求。`AppearanceApplier` 对严格档一次遍历完成外观和层级监听，内容替换时只处理加入的子树。`LiquidGlass` 按窗口尺寸、明暗、背景图像素版本、裁剪、遮罩和光晕参数弱引用最近一张底图，每个窗口各自管理着色器。普通容器从本层可见范围逐级累积滚动和裁剪，跳过屏外子树。缩放、位移、复杂裁剪及旧系统回到控件实际坐标，滚动层在绘制时补采样晚到的位移。
+- **列表首滑与正文淡入（26.12.27）**。`RotaryRecyclerView` 集中设置按位置缓存的离屏行数，使同类卡片尽早回到复用池。`AsyncLayoutInflaterX.fadeIn` 读取加载过渡开关，开启时按三帧淡入并以 300 毫秒兜底，关闭时直接显示正文。
+- **列表操作条按需加载（26.12.27）**。`activity_simple_refresh` 的筛选、排序、分组、管理和多选入口，以及 `activity_simple_main_refresh` 的缓存多选条都由 `ViewStub` 占位。需要操作条的页面在首次取用前调用对应的 `inflate()`，条内按钮继续使用原 ID。关注列表按普通和分组模式选一条，粉丝列表跳过两条，聚合收藏页跳过筛选和排序。
+- **横屏单列内容边距（26.12.27）**。`LandscapeContent.applyTo` 在打开横屏模式后按正文容器的实际宽度计算视频详情、动态、图文、评论列表和评论详情的留白，在窗口变宽或收窄时重算。宽度不超过 480dp 时只保留原有内边距，再宽时每侧至多增加到容器宽度的六分之一，至少给正文预留 480dp。视频和动态在创建视图时绑定一次，加载数据前就能确定边距。严格 M3 菜单在方屏使用 `activity_padding_horizontal`，在圆屏按屏宽的 5.2% 留边。
 
 - **菜单行距和液态玻璃随动（26.12.18）**。`MenuActivity` 给相邻行留出 4dp，普通按钮已有的内缩计入间距。`LiquidGlass` 每个窗口共享一张背景纹理，`onPreDraw` 遇到 `ScrollView`、`NestedScrollView`、`HorizontalScrollView` 或 `RecyclerView` 时，把后代控件的透镜交给最近的滚动容器背景绘制。窗口层只画容器外的透镜。行和父布局的缩放计入透镜边界，整层越界拉伸由滚动容器统一处理。
 

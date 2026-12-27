@@ -505,6 +505,14 @@ internal fun PlayerActivity.retryAfterPlayerError(resumePositionMs: Long = video
         return
     }
     if (destroyed || isFinishing) return
+    if (nativeVod()) {
+        val url = video_url.orEmpty()
+        if (url.isNotBlank()) {
+            liveReconnectGeneration++
+            playUrlOnUi(url, null, "手动重试", resume = resumePositionMs, pause = false)
+            return
+        }
+    }
     val generation = ++liveReconnectGeneration
     playerError = false
     cancelVodPrepareWatchdog()
@@ -522,7 +530,6 @@ internal fun PlayerActivity.retryAfterPlayerError(resumePositionMs: Long = video
     releaseAudioTrack()
     val old = ijkPlayer
     ijkPlayer = null
-    pairPlayer = null
     loading_info.visibility = View.VISIBLE
     anim_loading?.start()
     loading_text0.text = UiText.of("重新载入")
@@ -582,11 +589,7 @@ internal fun PlayerActivity.startPrepare(url: String?) {
     markPlayStart()
     if (!PlayerErrorPolicy.isBlankUrl(url)) {
         val u = url!!
-        // 自动选流（26.12.16）：1080P 及以上先取 DASH 音视频轨道再开播；这条地址已经选过就直接开。
-        if (autoDashWanted() && debugPair?.original != u && dashRouteUrl != u) {
-            if (dashFetchingUrl != u) startDashRoute(u)
-            return
-        }
+        if (awaitDash(u)) return
         MPPrepare(u)
         return
     }
@@ -701,49 +704,61 @@ private fun PlayerActivity.autoRetryAfterPlayerError(attempt: Int, kind: PlayerE
     if (failedUrl.isNotEmpty()) videoLineTried.add(failedUrl)
     if (kind == PlayerErrorPolicy.Kind.SOURCE_REJECTED && failedHost.isNotEmpty()) videoDeadHosts.add(failedHost)
 
-    val canSwap = PlayerLineFailoverPolicy.shouldSwitchLine(attempt, videoUrlCandidates, videoLineTried, videoDeadHosts)
+    val token = ++vodRouting.recoveryToken
+    val before = ijkPlayer
+    val source = vodRequest()
+    val candidates = videoUrlCandidates.toList()
+    val tried = videoLineTried.toMutableSet()
+    val deadHosts = videoDeadHosts.toSet()
+    val canSwap = PlayerLineFailoverPolicy.shouldSwitchLine(attempt, candidates, tried, deadHosts)
+    fun valid() = !destroyed && !isFinishing && before === ijkPlayer && token == vodRouting.recoveryToken &&
+        source == vodRequest() && video_url.orEmpty() == failedUrl
     CenterThreadPool.run {
         try {
-            if (canSwap && swapToWorkingLine()) return@run
-            refetchAndPlay(attempt)
-        } catch (e: Exception) {
-            Logu.e("ijk-err", "自动重试取流失败：" + e.message)
+            val alternative = if (canSwap) workingLine(candidates, tried, deadHosts) else null
+            if (alternative != null) {
+                runOnUiThread {
+                    if (!valid()) return@runOnUiThread
+                    videoLineTried.addAll(tried)
+                    MsgUtil.showMsg(UiText.of(getString(R.string.player_port_line_switching)))
+                    playUrlOnUi(alternative, null, "换线")
+                }
+                return@run
+            }
+            Thread.sleep(PlayerErrorPolicy.retryDelayMs(attempt))
+            val data = source.playerData()
+            PlayerApi.getNativeVod(data, false)
+            val fresh = data.videoUrlCandidates.orEmpty()
+            val index = PlayerLineFailoverPolicy.pickAfterRefetch(fresh, deadHosts)
+            val url = fresh.getOrNull(index) ?: data.videoUrl.orEmpty()
             runOnUiThread {
-                if (destroyed) return@runOnUiThread
-                showErrorGuide(PlayerErrorPolicy.Kind.UNKNOWN, 0, 0)
+                if (!valid()) return@runOnUiThread
+                if (PlayerErrorPolicy.isBlankUrl(url)) {
+                    showErrorGuide(PlayerErrorPolicy.Kind.NO_URL, 0, 0)
+                } else {
+                    playUrlOnUi(url, data, "重新取流")
+                }
+            }
+        } catch (e: Exception) {
+            Logu.e("ijk-err", "自动重试取流失败 ${e.javaClass.simpleName}")
+            runOnUiThread {
+                if (valid()) showErrorGuide(PlayerErrorPolicy.Kind.UNKNOWN, 0, 0)
             }
         }
     }
 }
 
-/**
- * 换到另一条候选线路：挑一条探测通过的再切过去。
- *
- * 探测失败**不**判 host 死（可能只是这一条慢），只把这条 URL 记进已试表；
- * 最多探 [PlayerLineFailoverPolicy.MAX_PROBE_COUNT] 条，都探不通就交给调用方重新取流。
- *
- * @return true 表示已经切过去了，调用方不要再重新取流
- */
-private fun PlayerActivity.swapToWorkingLine(): Boolean {
-    var index = PlayerLineFailoverPolicy.pickNext(videoUrlCandidates, videoLineTried, videoDeadHosts)
-    var probed = 0
-    while (index in videoUrlCandidates.indices && probed < PlayerLineFailoverPolicy.MAX_PROBE_COUNT) {
-        val url = videoUrlCandidates[index]
-        videoLineTried.add(url)
-        probed++
-        if (probeLine(url)) {
-            Logu.d("线路换线", "第 " + probed + " 条候选探测通过，换到 " + PlayerLineFailoverPolicy.hostOf(url))
-            runOnUiThread {
-                if (destroyed || isFinishing()) return@runOnUiThread
-                MsgUtil.showMsg(UiText.of(getString(R.string.player_port_line_switching)))
-                playUrlOnUi(url, null, "换线")
-            }
-            return true
-        }
-        Logu.w("线路换线", "候选线路探测失败：" + PlayerLineFailoverPolicy.hostOf(url))
-        index = PlayerLineFailoverPolicy.pickNext(videoUrlCandidates, videoLineTried, videoDeadHosts)
+/** 探测只改本次请求的已试集合，避免分 P 切换后污染新片。 */
+private fun PlayerActivity.workingLine(
+    candidates: List<String>, tried: MutableSet<String>, deadHosts: Set<String>
+): String? {
+    repeat(PlayerLineFailoverPolicy.MAX_PROBE_COUNT) {
+        val index = PlayerLineFailoverPolicy.pickNext(candidates, tried, deadHosts)
+        val url = candidates.getOrNull(index) ?: return null
+        tried.add(url)
+        if (probeLine(url)) return url
     }
-    return false
+    return null
 }
 
 /**
@@ -771,7 +786,7 @@ private fun PlayerActivity.probeLine(url: String): Boolean {
         val code = response!!.code()
         val usable = code == 200 || code == 206
         Logu.d("线路换线", "探测 " + PlayerLineFailoverPolicy.hostOf(url) + " → HTTP " + code)
-        usable
+        usable && response.body()?.source()?.request(1L) == true
     } catch (e: Exception) {
         Logu.w("线路换线", "探测 " + PlayerLineFailoverPolicy.hostOf(url) + " 失败：" + e.message)
         false
@@ -781,99 +796,67 @@ private fun PlayerActivity.probeLine(url: String): Boolean {
     }
 }
 
-/**
- * 重新取流：再调一次 playurl 换一批地址（同一 cid 的 CDN 分配会变），
- * 然后按"避开已判死的 host"挑一条开播。
- */
-private fun PlayerActivity.refetchAndPlay(attempt: Int) {
-    // 退避：立刻重连常常撞上同一个坏节点，等一会儿让调度换个分配
-    Thread.sleep(PlayerErrorPolicy.retryDelayMs(attempt))
-    val playerData = PlayerData()
-    playerData.aid = aid
-    playerData.cid = cid
-    playerData.title = playerTitleRaw
-    playerData.mid = mid
-    playerData.uploaderMid = uploaderMid
-    playerData.qn = vodRouting.quality.requested
-    playerData.pagenames = pagenames
-    playerData.cids = cids
-    playerData.currentPageIndex = currentPageIndex
-    if (isPgcPlayback()) {
-        // 番剧/影视必须走 pgc playurl，x/player 对番剧 aid/cid 只会回 -404。
-        playerData.type = PlayerData.TYPE_BANGUMI
-        playerData.epid = epid
-        playerData.seasonId = seasonId
-        playerData.seasonType = seasonType
+/** 切线、切画质、听视频和重新定位共用一次主线程交接。 */
+internal fun PlayerActivity.playUrlOnUi(
+    url: String,
+    playerData: PlayerData?,
+    note: String,
+    route: DashRoute? = null,
+    resolved: Boolean = route != null,
+    resume: Long? = null,
+    pause: Boolean = if (isPrepared) !isPlaying && !playerError else vodRouting.pauseOnPrepared
+) {
+    if (destroyed || isFinishing) return
+    val position = resume ?: if (isPrepared) video_now.toLong() else null
+    if (route != null && route.tracks === vodRouting.route?.tracks) {
+        route.preload = vodRouting.proxy?.snapshot() ?: route.preload
     }
-    PlayerApi.getNativeVod(playerData, false)
-
-    // 新一批地址：候选表整批换新，"已试"记录作废；死 host 表保留（换批不代表死 host 活了）
-    val fresh = playerData.videoUrlCandidates
-    val freshCandidates = if (fresh != null) ArrayList(fresh) else ArrayList<String>()
-    val pickedIndex = PlayerLineFailoverPolicy.pickAfterRefetch(freshCandidates, videoDeadHosts)
-    val nextUrl = (if (pickedIndex in freshCandidates.indices) freshCandidates[pickedIndex] else playerData.videoUrl).orEmpty()
-    if (PlayerErrorPolicy.isBlankUrl(nextUrl)) {
-        // 重试也拿不到地址：再重试一次是白等，直接把引导交给用户
-        Logu.e("ijk-err", "自动重试拿到空地址，放弃")
-        runOnUiThread {
-            if (destroyed) return@runOnUiThread
-            showErrorGuide(PlayerErrorPolicy.Kind.NO_URL, 0, 0)
-        }
-        return
-    }
-
-    runOnUiThread {
-        if (destroyed || isFinishing()) return@runOnUiThread
-        if (freshCandidates.isNotEmpty()) {
-            videoUrlCandidates = freshCandidates
-            videoLineTried.clear()
-            videoLineTried.add(nextUrl)
-        }
-        playUrlOnUi(nextUrl, playerData, "重新取流")
-    }
-}
-
-/**
- * 用一条地址重建播放器并开播：换线与重新取流两条重试路径共用（必须在主线程调用）。
- */
-internal fun PlayerActivity.playUrlOnUi(url: String, playerData: PlayerData?, note: String, resume: Long = video_now.toLong()) {
-    if (note != "DASH") debugPair = null
-    playerError = false
-    // 换线/重新取流会把播放器整个换掉，回前台续播的出帧看门狗对着新实例没有意义
-    cancelVodResumeWatchdog()
-    // 续播位置取主线程维护的 video_now（理由同 retryAfterPlayerError）
-    val currentPosition = resume
-
-    releaseAudioTrack()
-    audioTrackUrl = null // 在线取流已改变媒体来源，不复用本地旧音轨。
     val oldPlayer = ijkPlayer
     ijkPlayer = null
-    dashProxy?.close()
-    dashProxy = null
-    // 同反馈 #117：release() 的 native 收尾（关 TLS 连接等）可能很慢，
-    // 留在主线程会把「点轨道切流」卡成 ANR。stop 后交后台线程释放。
-    oldPlayer?.stop()
+    vodRouting.invalidate()
+    vodRouting.detach()
+    vodRouting.route = route
+    vodRouting.resolvedUrl = if (resolved) url else null
+    vodRouting.pauseOnPrepared = pause
+    if (playerData != null) {
+        vodRouting.bypassRelayFor = null
+        vodRouting.quality = VodRouteQuality(playerData.qn, playerData.servedMuxedQn)
+        videoUrlCandidates = ArrayList(playerData.videoUrlCandidates.orEmpty())
+        videoLineTried.clear()
+        videoLineTried.add(url)
+        if (playerData.qnStrList != null && playerData.qnValueList != null) {
+            qnStrList = playerData.qnStrList
+            qnValueList = playerData.qnValueList
+        }
+    }
+    currentQuality = route?.tracks?.servedQn ?: vodRouting.quality.muxedDisplay
+    playerError = false
+    cancelVodResumeWatchdog()
+    cancelVodPrepareWatchdog()
+    cancelPausedSurfaceRepaint(restoreVolume = false)
+    loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
+    loadingRunnable = null
+    if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
+    danmakuPausedForBackground = false
+    isPrepared = false
+    isPlaying = false
+    isBuffering = false
+    bufferingAdvanceTicks = 0
+    syncKeepScreenOn()
+    releaseAudioTrack()
+    if (isOnlineVideo) audioTrackUrl = null
+    runCatching { oldPlayer?.stop() }
     releaseIjkPlayerAsync(oldPlayer)
 
     video_url = url
-    if (playerData != null && playerData.qnStrList != null && playerData.qnValueList != null) {
-        qnStrList = playerData.qnStrList
-        qnValueList = playerData.qnValueList
+    if (position != null) {
+        pendingInternalResumeMs = position
+        progress_history = position
     }
-    // 重新取流拿回的是合流 MP4；服务端可能把请求档位降级，按实际 quality 校正当前档位。
-    if (playerData != null) {
-        vodRouting.quality = VodRouteQuality(playerData.qn, playerData.servedMuxedQn)
-        currentQuality = vodRouting.quality.muxedDisplay
-    }
-
     loading_info.visibility = View.VISIBLE
     anim_loading!!.start()
     loading_text0.text = UiText.of(getString(R.string.player_port_reload))
-    isPrepared = false
-    isPlaying = false
-
     ijkPlayer = createIjkPlayerOrBail() ?: return
-    progress_history = currentPosition
     Logu.d("线路换线", "重试开播（" + note + "）：" + PlayerLineFailoverPolicy.hostOf(url))
     setDisplay()
 }

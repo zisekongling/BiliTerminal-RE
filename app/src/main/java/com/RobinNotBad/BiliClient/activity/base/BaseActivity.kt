@@ -1119,14 +1119,15 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     protected fun asyncInflate(id: Int, callBack: InflateCallBack) {
-        setContentView(R.layout.activity_loading)
+        pendingAsyncInflater?.cancel()
         val inflater = AsyncLayoutInflaterX(this)
         pendingAsyncInflater = inflater
         inflater.inflate(id, null) { view, layoutId, _ ->
             // 布局是在后台线程池里解析的，完成时页面可能已经销毁（本基类有 20 个页面在用）。
             // 对已销毁的页面 setContentView 会失败，而且 onDestroy 里已经 cancel 过，
             // 这里再兜一层守卫，保证回调不会跑到宿主上。
-            if (isDestroyed) return@inflate
+            if (isDestroyed || isFinishing || pendingAsyncInflater !== inflater) return@inflate
+            pendingAsyncInflater = null
             setContentView(view)
 
             // 直接 setContentView 是「硬切」：loading 页被内容页瞬间替换，
@@ -1142,6 +1143,8 @@ open class BaseActivity : AppCompatActivity() {
             TopbarIsland.attach(this)
             callBack.finishInflate(view, layoutId)
         }
+        // 回调统一投递到主线程。先提交正文解析，让它与主线程创建加载页重叠。
+        setContentView(R.layout.activity_loading)
     }
 
     protected fun interface InflateCallBack {

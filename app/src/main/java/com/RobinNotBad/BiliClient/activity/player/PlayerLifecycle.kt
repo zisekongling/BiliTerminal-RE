@@ -246,10 +246,8 @@ internal fun PlayerActivity.onStopImpl(callSuper: () -> Unit) {
 
 internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
     board = null
-    pairPlayer = null
-    debugPair = null
-    dashProxy?.close()
-    dashProxy = null
+    surfaceHandoff.clear()
+    resetDashState()
     dismissPrepareTimeout()
     // 无条件清理：系统因内存压力/"不保留活动"销毁本页时 isFinishing == false，
     // 旧代码在此提前 return 会跳过 ijkPlayer/Timer/WebSocket/EventBus 的全部释放，
@@ -350,10 +348,15 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
  *
  * 用独立 Thread 而不是 `CenterThreadPool`：退出时线程池里可能排着一串网络请求，
  * 播放器的 native 资源会迟迟不释放；这里要的是「立刻开始释放」。
- * 线程体内只捕获 `player` 本身，不捕获 `this`，跑完即退。
+ * 切换点播时，新实例最迟在等待上限后接管显示面。退出时直接释放。
  */
 internal fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
     if (player == null) return
+    val handler = mainHandler
+    val done = if (!destroyed && !isLiveMode && handler != null) {
+        surfaceBinder?.cancelAwait()
+        surfaceHandoff.beginRelease().also { handler.postDelayed(it, PlayerSurfaceHandoff.RELEASE_TIMEOUT_MS) }
+    } else null
     Thread({
         try {
             player.release()
@@ -361,6 +364,11 @@ internal fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
         } catch (t: Throwable) {
             // 已销毁的播放器在 native 层抛异常不奇怪，别让线程带着异常死掉、也别外传
             Logu.e("播放器", "后台释放播放器失败：${t.message}")
+        } finally {
+            if (done != null && handler != null) {
+                handler.removeCallbacks(done)
+                handler.post(done)
+            }
         }
     }, "ijk-player-release").start()
 }

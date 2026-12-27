@@ -163,7 +163,6 @@ open class SearchFragment : Fragment() {
         val layoutManager = getLayoutManager()
         recyclerView.layoutManager = layoutManager
         recyclerView.setHasFixedSize(true)
-        recyclerView.setItemViewCacheSize(20)
         recyclerView.isNestedScrollingEnabled = true
 
         // 启用预取优化，提前加载即将进入屏幕的 item，减少滑动时 onBindViewHolder 的等待

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewStub
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -116,6 +117,7 @@ class LocalFolderListActivity : RefreshListActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        findViewById<ViewStub>(R.id.manageBarStub).inflate()
         setPageName(getString(R.string.pagename_localfolderlist))
 
         manageBar = findViewById(R.id.manageBar)

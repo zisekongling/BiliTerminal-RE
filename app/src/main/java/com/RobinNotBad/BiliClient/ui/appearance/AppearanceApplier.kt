@@ -35,9 +35,7 @@ import kotlin.math.roundToInt
  * - **三项都没启用时零开销**：字体未装 + 圆角为默认「方角」+ 描边为默认「跟随主题」→
  *   本对象的入口立即 return，一次遍历都不做。默认状态就是这条路径，绝大多数用户付 0 代价。
  * - 启用后：每次 `Activity.onContentChanged()` 跑**一次**遍历，字体、圆角、描边在同一次里处理。
- * - 列表项由 `RecyclerView` 复用、绑定发生在遍历之后，故对遍历中遇到的每个 `RecyclerView`
- *   挂 `OnChildAttachStateChangeListener`，只处理**新挂上来的** item 视图；复用的视图再次挂载时
- *   因 `!==` / `!=` 判断而几乎零成本。
+ * - 容器挂层级监听，后续替换加载页、动态添加菜单项时只处理新增的子树。
  *
  * 这套代价是**用户主动开启**换来的，不是所有人付。
  */
@@ -57,7 +55,9 @@ object AppearanceApplier {
      * 那是 `setContentView` 之后必被触发的钩子，能同时覆盖普通布局与 `asyncInflate` 的替换布局。
      */
     fun applyToContentView(activity: Activity) {
-        val root = activity.findViewById<View>(android.R.id.content) ?: return
+        val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        // 异步页面第二次 setContentView 仍用同一个内容容器。监听器在 addView 时已处理正文。
+        if (hookedGroups.containsKey(root)) return
         applyToRoot(activity, root)
     }
 
@@ -65,8 +65,6 @@ object AppearanceApplier {
     fun applyToRoot(activity: Activity, root: View) {
         if (UiStyle.isStrict()) {
             applyStrict(root)
-            // 遍历之后才 addView 的行（设置索引页 asyncInflate、RecyclerView 复用项）同样要补齐严格档样式。
-            if (root is ViewGroup) hookStrict(root)
             return
         }
         val typeface = FontStyle.typeface(activity)
@@ -84,79 +82,82 @@ object AppearanceApplier {
         apply(root, typeface, radius, stroke, spacing)
     }
 
+    /** 同一主题里的按钮共用状态色。值只保存颜色，窗口销毁后不会被缓存持有。 */
+    private class ButtonColors(context: android.content.Context) {
+        val theme = java.lang.ref.WeakReference(context.theme)
+        private val primary = ThemeAttrs.color(context, MaterialR.attr.colorPrimary)
+        private val onSurface = ThemeAttrs.color(context, MaterialR.attr.colorOnSurface)
+        private val states = arrayOf(
+            intArrayOf(-android.R.attr.state_enabled),
+            intArrayOf(android.R.attr.state_pressed),
+            intArrayOf()
+        )
+        private fun alpha(color: Int, a: Int) = (a shl 24) or (color and 0x00FFFFFF)
+
+        val label = ColorStateList.valueOf(primary)
+        val ripple = ColorStateList.valueOf(ThemeAttrs.color(context, MaterialR.attr.colorControlHighlight))
+        val fill = ColorStateList(states, intArrayOf(
+            alpha(onSurface, 0x1F), ThemeAttrs.color(context, MaterialR.attr.colorPrimaryContainer),
+            if (UiStyle.isLiquid()) alpha(primary, 0xEA) else primary
+        ))
+        val content = ColorStateList(states, intArrayOf(
+            alpha(onSurface, 0x61), ThemeAttrs.color(context, MaterialR.attr.colorOnPrimaryContainer),
+            ThemeAttrs.color(context, MaterialR.attr.colorOnPrimary)
+        ))
+    }
+
+    // 同一批 addView 通常共享主题。按实例识别主题，避免相同样式资源的不同窗口串色。
+    private var lastButtonColors: ButtonColors? = null
+
+    private fun buttonColors(view: MaterialButton): ButtonColors {
+        val cached = lastButtonColors
+        if (cached != null && cached.theme.get() === view.context.theme) return cached
+        return ButtonColors(view.context).also { lastButtonColors = it }
+    }
+
     /** XML 里显式指定 ButtonStyle 的按钮不会重新读取 materialButtonStyle，需在这里补齐严格档。 */
     private fun applyStrict(view: View) {
         if (view is MaterialButton) {
-            val context = view.context
-            val primary = ThemeAttrs.color(context, MaterialR.attr.colorPrimary)
-            val primaryContainer = ThemeAttrs.color(context, MaterialR.attr.colorPrimaryContainer)
-            val onContainer = ThemeAttrs.color(context, MaterialR.attr.colorOnPrimaryContainer)
-            val onPrimary = ThemeAttrs.color(context, MaterialR.attr.colorOnPrimary)
-            val onSurface = ThemeAttrs.color(context, MaterialR.attr.colorOnSurface)
-            fun alpha(color: Int, a: Int) = (a shl 24) or (color and 0x00FFFFFF)
-            // 亮色主色较深，玻璃按钮也要配同一套前景。按下时同时切换容器和文字角色。
-            val liquid = UiStyle.isLiquid()
-            val states = arrayOf(
-                intArrayOf(-android.R.attr.state_enabled),
-                intArrayOf(android.R.attr.state_pressed),
-                intArrayOf()
-            )
-            val fill = ColorStateList(
-                states, intArrayOf(alpha(onSurface, 0x1F), primaryContainer, if (liquid) alpha(primary, 0xEA) else primary)
-            )
-            val content = ColorStateList(
-                states, intArrayOf(alpha(onSurface, 0x61), onContainer, onPrimary)
-            )
+            val colors = buttonColors(view)
             val isTextButton = view.backgroundTintList?.defaultColor == android.graphics.Color.TRANSPARENT
             // 显式旧样式可能带有更高的默认下限。保留按钮内缩，多行文字由 wrap_content 撑高。
             val height = view.resources.getDimensionPixelSize(
                 if (isTextButton) R.dimen.strict_control_size else R.dimen.strict_button_height
             )
-            view.minHeight = height + view.insetTop + view.insetBottom
-            view.minimumHeight = view.minHeight
+            val minHeight = height + view.insetTop + view.insetBottom
+            if (view.minHeight != minHeight) view.minHeight = minHeight
+            if (view.minimumHeight != minHeight) view.minimumHeight = minHeight
             if (view.icon != null) {
                 view.iconSize = view.resources.getDimensionPixelSize(R.dimen.strict_icon_size)
                 view.iconPadding = view.resources.getDimensionPixelSize(R.dimen.strict_padding_vertical)
             }
             view.cornerRadius = (view.resources.displayMetrics.density * 999f).toInt()
-            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(
+            val size = view.resources.getDimension(
                 if (isTextButton) R.dimen.strict_label_small else R.dimen.strict_label_medium
-            ))
-            view.rippleColor = ColorStateList.valueOf(
-                ThemeAttrs.color(context, MaterialR.attr.colorControlHighlight)
             )
+            if (view.textSize != size) view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+            view.rippleColor = colors.ripple
             if (isTextButton) {
                 view.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
-                view.setTextColor(primary)
-                view.iconTint = ColorStateList.valueOf(primary)
+                view.setTextColor(colors.label)
+                view.iconTint = colors.label
             } else {
-                view.backgroundTintList = fill
-                view.setTextColor(content)
-                view.iconTint = content
+                view.backgroundTintList = colors.fill
+                view.setTextColor(colors.content)
+                view.iconTint = colors.content
             }
         }
         if (view is MaterialCardView) ColorScheme.seedPalette(view.context)?.applyCard(view)
         if (view is ViewGroup) {
+            if (hookedGroups.put(view, true) == null) view.setOnHierarchyChangeListener(strictListener)
             for (index in 0 until view.childCount) applyStrict(view.getChildAt(index))
         }
     }
 
     /** 给严格档的每个容器挂层级监听，覆盖遍历之后动态加进来的按钮与嵌套容器。 */
-    private fun hookStrict(group: ViewGroup) {
-        if (hookedGroups.containsKey(group)) return
-        hookedGroups[group] = true
-        group.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
-            override fun onChildViewAdded(parent: View, child: View) {
-                applyStrict(child)
-                if (child is ViewGroup) hookStrict(child)
-            }
-
-            override fun onChildViewRemoved(parent: View, child: View) = Unit
-        })
-        for (index in 0 until group.childCount) {
-            val child = group.getChildAt(index)
-            if (child is ViewGroup) hookStrict(child)
-        }
+    private val strictListener = object : ViewGroup.OnHierarchyChangeListener {
+        override fun onChildViewAdded(parent: View, child: View) = applyStrict(child)
+        override fun onChildViewRemoved(parent: View, child: View) = Unit
     }
 
     private fun apply(view: View, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {

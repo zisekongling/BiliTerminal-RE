@@ -11,7 +11,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
@@ -19,13 +18,10 @@ import android.text.Spanned
 import android.text.TextPaint
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
-import android.util.DisplayMetrics
-import android.view.Display
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
 import android.widget.ImageView
@@ -90,6 +86,7 @@ import com.RobinNotBad.BiliClient.util.MusicEntryText
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.view.LandscapeContent
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -269,15 +266,7 @@ class VideoInfoFragment : BaseFragment() {
 
     private var videoInfo: VideoInfo? = null
 
-    /**
-     * 当前视频的播放数据（aid / cid / 清晰度 / 续播进度等）。
-     *
-     * 它在 [initView] 里由 [CenterThreadPool] 的**后台线程**赋值，而 [playClick] /
-     * [startDownloadFlow] 在**主线程**读取。没有 @Volatile 时两者之间没有 happens-before 边，
-     * 主线程可能读到非 null 但字段尚未写完的半成品对象（点播放拿到上一个视频 / 空 url）。
-     * 写方是"一次性发布完整对象"、读方只读不写，所以 @Volatile 足够，无需加锁。
-     */
-    @Volatile
+    /** 后台取流后回到当前页面发布，点击播放和更新续播进度都在主线程访问。 */
     private var playerData: PlayerData? = null
 
     /**
@@ -583,7 +572,7 @@ class VideoInfoFragment : BaseFragment() {
                 PlayerApi.getVideo(fresh, false)
                 runOnUiThread {
                     val target = playerData
-                    if (target != null && target.aid == fresh.aid) {
+                    if (target === current && videoInfo === info && target.aid == fresh.aid) {
                         target.cidHistory = fresh.cidHistory
                         target.lastPlayTimeMs = fresh.lastPlayTimeMs
                         target.progress = fresh.progress
@@ -604,6 +593,7 @@ class VideoInfoFragment : BaseFragment() {
 
     override fun onViewCreated(rootview: View, savedInstanceState: Bundle?) {
         super.onViewCreated(rootview, savedInstanceState)
+        LandscapeContent.applyTo(rootview)
         val commentHint = rootview.findViewById<TextView>(R.id.comment_mode_hint)
         (activity as? VideoInfoActivity)?.commentMode?.observe(viewLifecycleOwner) { (oid, mode) ->
             val message = when {
@@ -636,16 +626,6 @@ class VideoInfoFragment : BaseFragment() {
 
     @SuppressLint("SetTextI18n")
     private fun initView(rootview: View) {
-        if (SharedPreferencesUtil.getBoolean("ui_landscape", false)) {
-            val windowManager = rootview.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val display = windowManager.defaultDisplay
-            val metrics = DisplayMetrics()
-            if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics)
-            else display.getMetrics(metrics)
-            val paddings = metrics.widthPixels / 6
-            rootview.setPadding(paddings, 0, paddings, 0)
-        }
-
         val cover = rootview.findViewById<ImageView>(R.id.img_cover)
         val title = rootview.findViewById<TextView>(R.id.text_title)
         titleView = title
@@ -738,31 +718,37 @@ class VideoInfoFragment : BaseFragment() {
         if (videoInfo!!.stats.favoured)
             ThemeTint.setActiveIcon(fav, R.drawable.icon_fav_1)
 
+        val info = videoInfo ?: return
+        playUrlError = null
+        playerData = null
         CenterThreadPool.run {
             try {
-                // 用局部变量完成"装配"，最后再整体发布给 playerData 字段：
-                // 这样主线程读到的 playerData 要么是 null（还显示"加载中"），要么是 aid/cid
-                // 都已经填好、PlayerApi.getVideo 也已经补全 url/qn/续播进度的完整对象，
-                // 不会出现"读到上一个视频的数据"。原来的 `playerData = ...; playerData!!; if (playerData == null)`
-                // 是自相矛盾的死代码，这里一并去掉。
-                val data = videoInfo!!.toPlayerData(0)
+                val data = info.toPlayerData(0)
                 PlayerApi.getVideo(data, false)
-                // 进详情页要"登记"一条观看记录，否则从没看过的视频永远进不了观看记录
-                // （表现就是"点进详情页历史里什么都没有，只有真的播了才出现一条"）。
-                // 但不能无条件上报：cidHistory 指向**别的分P**时，报 0 会把那一P的续播抹掉。
-                // 判据见 shouldReportHistoryOnEnter。
-                if (shouldReportHistoryOnEnter(data.cidHistory, data.cid))
-                    HistoryApi.reportHistory(videoInfo!!.aid, data.cid, (data.progress / 1000).toLong())
-                playUrlError = null
-                playerData = data
+                // 主线程拿到后会改写播放参数，登记历史需要的值在交接前取完。
+                val report = shouldReportHistoryOnEnter(data.cidHistory, data.cid)
+                val cid = data.cid
+                val seconds = (data.progress / 1000).toLong()
+                CenterThreadPool.runOnUiThread {
+                    if (view === rootview && videoInfo === info) playerData = data
+                }
+                // 分 P 的登记规则照旧。弱网下上报耗时或失败都不再阻塞播放按钮。
+                if (report) {
+                    try {
+                        HistoryApi.reportHistory(info.aid, cid, seconds)
+                    } catch (e: Exception) {
+                        Logu.w("VideoInfo", "登记观看记录失败 ${e.javaClass.simpleName}")
+                    }
+                }
             } catch (e: PlayerApi.NoPlayUrlException) {
-                // 反馈 #80：付费/充电专属、地区限制、需登录这类稿件本来就取不到播放地址。
-                // 预取失败只记日志，不弹 "No value for durl" 那种库内部报错；
-                // 用户点播放时 playClick 会把同一句原因再提示一次。
-                playUrlError = e.message
+                CenterThreadPool.runOnUiThread {
+                    if (view === rootview && videoInfo === info) playUrlError = e.message
+                }
                 Logu.e("VideoInfo", "预取播放地址失败：" + e.message)
             } catch (e: Exception) {
-                MsgUtil.err(e)
+                CenterThreadPool.runOnUiThread {
+                    if (view === rootview && videoInfo === info) MsgUtil.err(e)
+                }
             }
             // 注意：这里**不**收起加载遮罩。取流预取是弱网下最慢的一步，而 ViewPager 会
             // 把评论页一并建好（offscreenPageLimit = size），若等它才收起遮罩，用户切到评论
@@ -1434,8 +1420,7 @@ class VideoInfoFragment : BaseFragment() {
             return
         }
 
-        // playerData 由后台线程的历史上报任务赋值，任务未完成时它是 null，原来直接 !! 会 NPE；
-        // 再用 aid 校验一次，确保交给播放器的不是"上一个视频"残留的数据。
+        // 预取尚未结束时为空。再次核对稿件，避免交出上一条视频的地址。
         val data = playerData
         if (data == null || data.aid != videoInfo!!.aid) {
             // 预取失败过的情形要说出具体原因，而不是笼统的「还在加载中」（反馈 #80）

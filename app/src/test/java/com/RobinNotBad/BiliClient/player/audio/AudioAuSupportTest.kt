@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.player.audio
 
+import com.RobinNotBad.BiliClient.model.DashData
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,6 +12,17 @@ import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 
 class AudioAuSupportTest {
+
+    @Test
+    fun 只接受独立音轨和有效备线() {
+        val dash = DashData.fromJson(JSONObject("""{"video":[{"baseUrl":"https://cdn.test/silent"}],
+            "audio":[{"codecs":"mp4a","baseUrl":"http://cdn.test/main",
+            "backup_url":["https://cdn.test/main","https://cdn.test/mirror","file:///local"]}]}"""))
+        assertEquals(listOf("https://cdn.test/main", "https://cdn.test/mirror"), audioCandidates(dash))
+        dash.audioStreams.clear()
+        assertTrue(audioCandidates(dash).isEmpty())
+        assertTrue(audioCandidates(null).isEmpty())
+    }
 
     @Test
     fun `au 曲目优先用 auid 作为身份与缓存键，不被关联稿件带偏`() {

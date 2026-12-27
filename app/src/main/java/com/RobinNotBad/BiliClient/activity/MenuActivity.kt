@@ -161,13 +161,7 @@ class MenuActivity : BaseActivity() {
 
     private var time: Long = 0
 
-    /**
-     * onCreate 里已经建过一次 [buildMenu]，紧随其后的第一次 onResume 不必再建。
-     *
-     * <p>以前是「onCreate 建一遍 + 第一次 onResume 再建一遍」，进菜单这一下把十几枚
-     * MaterialButton、矢量图标、Ripple 底全造两次，慢机上就是一两帧的纯浪费；
-     * 之后每次回到前台照旧无条件重建（菜单编排可能被改过，见 onResume 注释）。
-     */
+    /** 首次创建和恢复共用同一份菜单，设置变化时重新解析实际可见项。 */
     private var skipNextResumeBuild = false
     private val strictMenu by lazy { UiStyle.isStrict() }
 
@@ -279,7 +273,11 @@ class MenuActivity : BaseActivity() {
         val label: TextView?,
         val badge: TextView? = null
     ) {
+        private var lastCount: Int? = null
+
         fun setUnread(count: Int, format: String) {
+            if (lastCount == count) return
+            lastCount = count
             if (badge != null) {
                 if (count > 0) {
                     badge.text = if (count > 99) "99+" else count.toString()
@@ -293,15 +291,20 @@ class MenuActivity : BaseActivity() {
         }
     }
 
-    /**
-     * 按当前配置重建整套按钮：主列表 → 折叠区 → 末尾的「更多」。
-     *
-     * <p>为什么要重建而不是只在 onCreate 建一次：菜单排序页保存后回到菜单，若栈里这个
-     * MenuActivity 实例还活着（长按顶栏回菜单用的是 CLEAR_TOP|SINGLE_TOP，不会重建），
-     * 页面上留着的还是旧顺序/旧显隐——用户改完编排回来一看「没变」，就是反馈 #86 那种现象。
-     * 所以 onResume 里干脆无条件重建一次：十几枚 MaterialButton 的重排开销可以忽略，
-     * 比对指纹那种判据反而容易留缝。
-     */
+    /** 只保存决定布局的值。未读数字和续播目标独立刷新，账号切换按新的可见项重排。 */
+    private data class MenuLayout(
+        val visible: List<String>,
+        val hidden: List<String>,
+        val showMore: Boolean,
+        val style: String,
+        val round: Boolean,
+        val width: Int,
+        val height: Int,
+        val labels: List<String>
+    )
+
+    private var renderedMenu: MenuLayout? = null
+
     private fun buildMenu() {
         val buildStart = System.currentTimeMillis()
         val enabledMenu = SharedPreferencesUtil.loadMenuEnabled()
@@ -356,6 +359,13 @@ class MenuActivity : BaseActivity() {
         val hidden = hiddenCandidates(enabledMenu, loggedIn)
         // 严格档固定用 Wear 图标行，切出后恢复用户原先选的宫格、相切等排版。
         val style = if (strictMenu) MenuStyle.ICON else MenuStyle.resolve()
+        val metrics = resources.displayMetrics
+        val layout = MenuLayout(
+            btnList, hidden, showMore, style, isRoundScreen(), metrics.widthPixels, metrics.heightPixels,
+            btnList.mapNotNull { key -> MySpacePins.sourceKey(key)?.let { MySpaceMenuPins.label(this, it) } }
+        )
+        if (renderedMenu == layout) return
+        renderedMenu = layout
 
         dynamicItem = null
         messageItem = null
@@ -867,8 +877,13 @@ class MenuActivity : BaseActivity() {
         }
         if (strictMenu) {
             // 圆屏给末项留出向上滚动的余地，避免标签和图标落在表盘下沿外。
-            val side = dp((resources.configuration.screenWidthDp * 0.052f + 0.5f).toInt())
-            val bottom = if (isRoundScreen()) dp(26) else dp(4)
+            val round = isRoundScreen()
+            val side = if (round) {
+                dp((resources.configuration.screenWidthDp * 0.052f + 0.5f).toInt())
+            } else {
+                resources.getDimensionPixelSize(R.dimen.activity_padding_horizontal)
+            }
+            val bottom = if (round) dp(26) else dp(4)
             menuLayout.setPadding(side, basePaddingTop, side, basePaddingBottom + bottom)
             return
         }
@@ -1289,10 +1304,7 @@ class MenuActivity : BaseActivity() {
             // 首次进入：onCreate 刚建完，别再建一遍
             skipNextResumeBuild = false
         } else {
-            // 从「菜单设置」改完编排回来：这个实例可能压根没重建过（长按顶栏回菜单走
-            // CLEAR_TOP|SINGLE_TOP，栈里有实例就直接复用），留着旧的按钮顺序就是用户报的
-            // 「拖完回到菜单顺序没变」。所以每次回到前台都无条件按存档重排一次——
-            // 按钮总共十几枚 MaterialButton，重排的开销可以忽略，胜过任何「指纹比对」的判据缺口。
+            // 栈中复用同一页面时也检查菜单编排、账号和续播记录。
             buildMenu()
         }
         // 未读数在 buildMenu 里已经按存档画过一遍；这里补的是「刚从动态页/消息页回来、那边刚清零」

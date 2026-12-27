@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/groupBar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingHorizontal="@dimen/activity_padding_horizontal"
+    android:paddingVertical="2dp"
+    android:orientation="horizontal"
+    android:visibility="gone"
+    tools:visibility="visible">
+
+    <TextView
+        android:id="@+id/groupCreate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:minHeight="@dimen/action_bar_min_height"
+        android:paddingVertical="@dimen/action_bar_padding_v"
+        android:background="?attr/selectableItemBackground"
+        android:text="@string/text_activitysimplerefresh_01"
+        android:textSize="@dimen/action_bar_text"
+        android:textColor="?android:attr/textColorSecondary" />
+
+</LinearLayout>

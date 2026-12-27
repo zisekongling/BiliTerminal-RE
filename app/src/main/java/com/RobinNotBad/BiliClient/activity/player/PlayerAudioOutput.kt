@@ -753,16 +753,21 @@ internal fun PlayerActivity.switchAudioOnlyModeInternal(
         SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_AUDIO_ONLY, isAudioOnlyMode)
     }
 
-    if (restart) {
+    if (nativeVod() && ijkPlayer != null) {
+        val url = video_url ?: return
+        if (!silent) {
+            MsgUtil.showMsg(if (isAudioOnlyMode) UiText.of("正在切换到听视频模式...") else UiText.of("正在切换到普通模式..."))
+        }
+        updateAudioOnlyButton()
+        updateAudioOnlyUI()
+        val route = vodRouting.route
+        playUrlOnUi(url, null, "切换听视频", route, resolved = vodRouting.resolvedUrl == url)
+    } else if (restart) {
         // IJK 在 prepareAsync 前就读取解码选项。尚未 onPrepared 的实例同样必须重新创建。
         // 复用已有释放等待 + 代次守卫；快速切换时 pending 重建会采用最后一次选择。
         surfaceBinder?.cancelAwait()
-        dashRouteToken++
-        dashFetchingUrl = null
-        vodRouting.switchToken++
-        // 旧代理只服务被摘走的内核；同步关闭监听端，后续清理由代理自己完成。
-        dashProxy?.close()
-        dashProxy = null
+        vodRouting.invalidate()
+        vodRouting.detach()
         danmakuPausedForBackground = false
         mDanmakuView?.pause()
         if (!silent) MsgUtil.showMsg(if (targetAudioOnly) UiText.of("正在切换到听视频模式...") else UiText.of("正在切换到普通模式..."))

@@ -2,40 +2,35 @@ package com.RobinNotBad.BiliClient.player
 
 import android.os.Handler
 import android.os.Looper
+import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
+import com.RobinNotBad.BiliClient.util.AccountStateStore
+import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
-/**
- * 列表滚动停顿后的 DASH 预热调度（用户 26.12.16 要求）。
- *
- * 滚动停下 [DashSettings.preloadDelayMs]（默认 300ms）后，对当前条与下一条发起预热；
- * 停顿时长内又滑了就把上一次的待办取消。同一条重复触发由 [DashPreloadManager] 去重，
- * 预热目标清晰度取 [DashSettings.thresholdQn]（低于阈值不预热，与选流规则一致）。
- */
+/** 滚动停顿后只预热当前条和下一条，按实际播放的网络档位和登录账号去重。 */
 object DashPreloadTrigger {
     private val handler = Handler(Looper.getMainLooper())
     private var pending: Runnable? = null
 
-    /** 主线程调用：滚动停在 [index]。 */
     fun onSwipeStopped(items: List<ShortVideoItem>, index: Int) {
-        if (!DashSettings.preloadEnabled()) return
-        pending?.let { handler.removeCallbacks(it) }
-        pending = null
-        val targets = ArrayList<Triple<Long, Long, Long>>()
-        for (i in index..minOf(index + 1, items.size - 1)) {
-            val item = items.getOrNull(i) ?: continue
-            if (item.aid > 0 && item.cid > 0) targets.add(Triple(item.aid, item.cid, item.authorMid))
-        }
-        if (targets.isEmpty()) return
-        val qn = DashSettings.thresholdQn()
+        cancel()
+        if (!DashSettings.preloadEnabled() || index !in items.indices) return
+        val targets = (index..minOf(index + 1, items.lastIndex)).map { items[it].aid to items[it].cid }
         val task = Runnable {
             pending = null
-            for ((aid, cid, mid) in targets) DashPreloadManager.request(aid, cid, mid, qn)
+            if (!DashSettings.preloadEnabled()) return@Runnable
+            val context = BiliTerminal.context ?: return@Runnable
+            val qn = AccountStateStore.clampMediaQuality(NetworkPlaybackQuality.defaultQn(context))
+            val mid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+            for ((aid, cid) in targets) {
+                DashPreloadManager.prepare(DashRequest.current(VodRequest(aid, cid, mid, qn)), warmPrefixes = true)
+            }
         }
         pending = task
         handler.postDelayed(task, DashSettings.preloadDelayMs().toLong())
     }
 
-    /** 页面销毁时调用：取消还没触发的预热。 */
     fun cancel() {
         pending?.let { handler.removeCallbacks(it) }
         pending = null

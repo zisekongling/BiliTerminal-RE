@@ -303,11 +303,12 @@ object PerformanceManager {
         else -> 4
     }
 
-    /** RecyclerView ViewHolder缓存大小 */
+    // 按位置保留的离屏行会推迟同类卡片进入复用池。手表首滑只留少量回看位置，
+    // 滚动预取仍由 RecyclerView 按布局管理器的实际请求额外留位。
     fun getRecyclerViewCacheSize(): Int = when {
-        isLowPerfDevice() -> 4
-        isEffectiveHighPerf() -> 20
-        else -> 10
+        isLowPerfDevice() -> 0
+        isEffectiveHighPerf() -> 2
+        else -> 1
     }
 
     // ----- 图片请求档位（26.10.04 批次 3 / B1+B3 接线）-----

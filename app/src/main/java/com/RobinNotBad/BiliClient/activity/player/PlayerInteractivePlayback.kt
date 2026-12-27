@@ -13,6 +13,8 @@ import com.RobinNotBad.BiliClient.api.InteractionVideoApi
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.model.InteractionVideoData
 import com.RobinNotBad.BiliClient.model.PlayerData
+import com.RobinNotBad.BiliClient.player.DashPreloadManager
+import com.RobinNotBad.BiliClient.player.DashRequest
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -223,11 +225,12 @@ private fun PlayerActivity.handleChoiceSelection(choice: InteractionVideoData.In
     }
 
     val origin = StoryOrigin(this)
+    val token = ++vodRouting.navigationToken
     CenterThreadPool.run {
         try {
             val targetEdgeId = choice.id
             val newData = InteractionVideoApi.getEdgeInfo(origin.aid, null, origin.version, targetEdgeId)
-            if (!origin.accepts(this)) return@run
+            if (!origin.accepts(this) || token != vodRouting.navigationToken) return@run
 
             if (newData == null) {
                 runOnUiThread { MsgUtil.showMsg(UiText.of("获取互动视频数据失败")) }
@@ -237,9 +240,9 @@ private fun PlayerActivity.handleChoiceSelection(choice: InteractionVideoData.In
             val targetCid = choice.cid
             if (targetCid > 0 && targetCid != origin.cid) {
                 // 解析边成功不等于换片成功；新流装入之前不能把新边配到旧片段上。
-                installStoryPage(targetCid, newData, origin, origin.edge)
+                installStoryPage(targetCid, newData, origin, origin.edge, token)
             } else runOnUiThread {
-                if (!origin.accepts(this)) return@runOnUiThread
+                if (!origin.accepts(this) || token != vodRouting.navigationToken) return@runOnUiThread
                 interactionData = newData
                 currentEdgeId = newData.edgeId
                 OptionalFeatures.interactionNodeArrived(this, origin.edge, origin.generation)
@@ -261,13 +264,17 @@ private fun PlayerActivity.hideInteractionChoices() {
 }
 
 internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: InteractionVideoData, origin: StoryOrigin) =
-    installStoryPage(targetCid, newData, origin, 0L)
+    installStoryPage(targetCid, newData, origin, 0L, ++vodRouting.navigationToken)
 
-private fun PlayerActivity.installStoryPage(targetCid: Long, newData: InteractionVideoData, origin: StoryOrigin, fromEdge: Long) {
+private fun PlayerActivity.installStoryPage(
+    targetCid: Long, newData: InteractionVideoData, origin: StoryOrigin, fromEdge: Long, token: Int
+) {
+    val source = vodRequest(getTargetQuality()).copy(cid = targetCid)
+    DashPreloadManager.prepare(DashRequest.current(source))
     CenterThreadPool.run {
         try {
             val playerData = PlayerData()
-            if (!origin.accepts(this)) return@run
+            if (!origin.accepts(this) || token != vodRouting.navigationToken) return@run
             playerData.aid = origin.aid
             playerData.cid = targetCid
             playerData.title = newData.title
@@ -291,13 +298,22 @@ private fun PlayerActivity.installStoryPage(targetCid: Long, newData: Interactio
             }
 
             runOnUiThread {
-                if (!origin.accepts(this)) return@runOnUiThread
+                if (!origin.accepts(this) || token != vodRouting.navigationToken) return@runOnUiThread
                 cids?.indexOf(targetCid)?.takeIf { it >= 0 }?.let { currentPageIndex = it }
+                isPrepared = false
+                isPlaying = false
+                pendingExplicitSeekMs = 0L
+                pendingInternalResumeMs = -1L
+                restoredFromSaveState = false
+                video_now = 0
+                video_all = 0
 
                 releaseAudioTrack()
                 audioTrackUrl = null
-                ijkPlayer?.stop()
-                ijkPlayer?.release()
+                val oldPlayer = ijkPlayer
+                ijkPlayer = null
+                runCatching { oldPlayer?.stop() }
+                releaseIjkPlayerAsync(oldPlayer)
                 releaseDanmaku()
 
                 resetDashState()
@@ -316,18 +332,14 @@ private fun PlayerActivity.installStoryPage(targetCid: Long, newData: Interactio
                 // （loadSeekThumbIfNeeded 内部按 cid 去重，同一集重复调用不会多发请求）
                 loadSeekThumbIfNeeded()
 
-                if (playerData.qnStrList != null && playerData.qnValueList != null) {
-                    qnStrList = playerData.qnStrList
-                    qnValueList = playerData.qnValueList
-                }
+                qnStrList = playerData.qnStrList
+                qnValueList = playerData.qnValueList
                 vodRouting.quality = VodRouteQuality(playerData.qn, playerData.servedMuxedQn)
                 currentQuality = vodRouting.quality.muxedDisplay
 
                 loading_info.visibility = View.VISIBLE
                 anim_loading!!.start()
                 loading_text0.text = UiText.of("加载互动分P")
-                isPrepared = false
-                isPlaying = false
                 isBuffering = false
                 danmakuPausedForBackground = false
                 finishWatching = false
@@ -354,11 +366,14 @@ private fun PlayerActivity.installStoryPage(targetCid: Long, newData: Interactio
                 OptionalFeatures.interactionNodeArrived(this, fromEdge, origin.generation)
                 setDisplay()
 
+                val sourceGeneration = vodRouting.navigationToken
                 layout_control.postDelayed({
+                    if (destroyed || sourceGeneration != vodRouting.navigationToken) return@postDelayed
                     CenterThreadPool.run {
-                        if (destroyed) return@run
+                        if (destroyed || sourceGeneration != vodRouting.navigationToken) return@run
 
                         runOnUiThread {
+                            if (destroyed || sourceGeneration != vodRouting.navigationToken) return@runOnUiThread
                             loading_text0.text = UiText.of("装填弹幕中")
                             loading_text1.text = "(≧∇≦)"
                         }

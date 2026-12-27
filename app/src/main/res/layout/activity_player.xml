@@ -402,16 +402,13 @@
                             android:orientation="horizontal" />
 
                         <!--
-                            32dp × 37dp、无内边距，与 26.11.02 完全一致（图标 fitCenter 铺满格子，
-                            圆形底盘直径 ≈ 32dp）。26.11.07 把格子放大到 44dp 时加了 6/3 内边距让图标
-                            保持原尺寸，26.11.08 回退格子尺寸却漏删了内边距 —— 图标只剩 20×31dp，
-                            用户报「暂停按钮变小了」。**别再往里加内边距**，要放大热区就连格子一起改。
+                            普通档播放键与底栏槽位同宽高。图标用 fitCenter 铺满，避免内边距再次缩小图标。
                         -->
                         <com.RobinNotBad.BiliClient.player.PlayerPlayButton
                             android:contentDescription="@string/setting_player_ui_label_play"
                             android:id="@+id/button_video"
-                            android:layout_width="32dp"
-                            android:layout_height="37dp"
+                            android:layout_width="30dp"
+                            android:layout_height="35dp"
                             android:layout_marginStart="3dp"
                             android:layout_marginEnd="3dp"
                             android:adjustViewBounds="true"

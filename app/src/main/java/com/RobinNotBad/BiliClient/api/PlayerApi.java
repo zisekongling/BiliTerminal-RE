@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.model.Subtitle;
 import com.RobinNotBad.BiliClient.model.SubtitleLink;
 import com.RobinNotBad.BiliClient.model.VideoInfo;
 import com.RobinNotBad.BiliClient.player.BangumiProgressStore;
+import com.RobinNotBad.BiliClient.player.DashRoutingPolicy;
 import com.RobinNotBad.BiliClient.player.MultiPageProgress;
 import com.RobinNotBad.BiliClient.player.MultiPageProgressCodec;
 import com.RobinNotBad.BiliClient.player.MultiPageProgressStore;
@@ -213,6 +214,80 @@ public class PlayerApi {
         return segments;
     }
 
+    /** 在线点播只请求轨道。清晰度菜单和续播进度由独立的合流请求提供。 */
+    public static DashData getNativeVodDash(PlayerData playerData) throws JSONException, IOException {
+        boolean pgc = playerData.isBangumi() || playerData.epid > 0;
+        JSONObject response = pgc ? requestBangumiDashBody(playerData) : requestVideoDashData(playerData);
+        return parseNativeVodDash(response, pgc);
+    }
+
+    static DashData parseNativeVodDash(JSONObject response, boolean pgc) throws JSONException {
+        if (response == null) return null;
+        JSONObject dash = pgc ? PlayUrlFallbackPolicy.bangumiDashJson(response) : response.optJSONObject("dash");
+        return dash == null ? null : DashData.fromJson(dash);
+    }
+
+    private static JSONObject requestVideoDashData(PlayerData playerData) throws JSONException, IOException {
+        String query = "?avid=" + playerData.aid
+                + "&cid=" + playerData.cid
+                + "&qn=" + playerData.qn
+                + "&fnval=4048&fnver=0" // 4048: DASH|HDR|4K|杜比全景声|杜比视界|8K|AV1
+                + "&platform=pc"
+                + "&fourk=1"
+                + "&voice_balance=1"
+                + "&gaia_source=pre-load"
+                + "&isGaiaAvoided=true";
+        return requestVideoPlayData(query, true);
+    }
+
+    private static JSONObject requestBangumiDashBody(PlayerData playerData) throws JSONException, IOException {
+        int seasonType = playerData.seasonType != 0 ? playerData.seasonType : 1;
+        NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
+                .setUrlParam(true)
+                .put("aid", playerData.aid)
+                .put("cid", playerData.cid)
+                .put("fnval", 4048)
+                .put("fnver", 0)
+                .put("qn", playerData.qn)
+                .put("season_type", seasonType)
+                .put("fourk", 1)
+                .put("session",
+                        ToolsUtil.md5(
+                                String.valueOf(System.currentTimeMillis() - SystemClock.currentThreadTimeMillis())))
+                .put("platform", "pc");
+        if (playerData.epid > 0) reqData.put("ep_id", playerData.epid);
+        if (playerData.seasonId > 0) reqData.put("season_id", playerData.seasonId);
+        return requestBangumiDashPlayData(reqData.toString());
+    }
+
+    /** 清晰度列表是可选元数据。番剧优先读 result，缺失时再读 video_info。 */
+    static void readQualities(PlayerData playerData, JSONObject meta, JSONObject fallback) {
+        JSONArray values = meta == null ? null : meta.optJSONArray("accept_quality");
+        if ((values == null || values.length() == 0) && fallback != null) {
+            meta = fallback;
+            values = fallback.optJSONArray("accept_quality");
+        }
+        playerData.qnStrList = null;
+        playerData.qnValueList = null;
+        if (values == null || values.length() == 0) return;
+
+        JSONArray names = meta.optJSONArray("accept_description");
+        int[] qualities = new int[values.length()];
+        String[] labels = new String[values.length()];
+        int count = 0;
+        for (int i = 0; i < values.length(); i++) {
+            int qn = values.optInt(i);
+            if (qn <= 0) continue;
+            String label = names == null || names.isNull(i) ? "" : names.optString(i).trim();
+            qualities[count] = qn;
+            labels[count] = label.isEmpty() ? DashRoutingPolicy.INSTANCE.qnName(qn, 0) : label;
+            count++;
+        }
+        if (count == 0) return;
+        playerData.qnStrList = count == labels.length ? labels : Arrays.copyOf(labels, count);
+        playerData.qnValueList = count == qualities.length ? qualities : Arrays.copyOf(qualities, count);
+    }
+
     /**
      * 解析视频（DASH格式）
      *
@@ -239,18 +314,7 @@ public class PlayerApi {
         }
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
 
-        String query = "?avid=" + playerData.aid
-                + "&cid=" + playerData.cid
-                + "&qn=" + playerData.qn
-                + "&fnval=4048&fnver=0" // 4048: DASH|HDR|4K|杜比全景声|杜比视界|8K|AV1
-                + "&platform=pc"
-                + "&fourk=1"
-                + "&voice_balance=1"
-                + "&gaia_source=pre-load"
-                + "&isGaiaAvoided=true";
-
-        // WBI 不可用时自动回退旧接口（判据见 PlayUrlFallbackPolicy）；两次都只回 durl 时降级到合一 MP4。
-        JSONObject data = requestVideoPlayData(query, true);
+        JSONObject data = requestVideoDashData(playerData);
 
         // 解析DASH数据
         if (data != null && data.has("dash")) {
@@ -297,18 +361,7 @@ public class PlayerApi {
             resolvePageProgressByCid(playerData, data.optLong("timelength", 0), rawLastPlayCid, rawLastPlayTime);
         }
 
-        JSONArray accept_description = data.getJSONArray("accept_description");
-        JSONArray accept_quality = data.getJSONArray("accept_quality");
-        String[] qnStrList = new String[accept_description.length()];
-        int[] qnValueList = new int[accept_description.length()];
-        for (int i = 0; i < qnStrList.length; i++) {
-            qnStrList[i] = accept_description.optString(i);
-            qnValueList[i] = accept_quality.optInt(i);
-        }
-        Logu.d("qn_str", Arrays.toString(qnStrList));
-        Logu.d("qn_val", Arrays.toString(qnValueList));
-        playerData.qnStrList = qnStrList;
-        playerData.qnValueList = qnValueList;
+        readQualities(playerData, data, null);
     }
 
     /**
@@ -323,24 +376,7 @@ public class PlayerApi {
      */
     public static void getBangumiDash(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
-        int seasonType = playerData.seasonType != 0 ? playerData.seasonType : 1;
-        NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
-                .setUrlParam(true)
-                .put("aid", playerData.aid)
-                .put("cid", playerData.cid)
-                .put("fnval", 4048)
-                .put("fnver", 0)
-                .put("qn", playerData.qn)
-                .put("season_type", seasonType)
-                .put("fourk", 1)
-                .put("session",
-                        ToolsUtil.md5(
-                                String.valueOf(System.currentTimeMillis() - SystemClock.currentThreadTimeMillis())))
-                .put("platform", "pc");
-        if (playerData.epid > 0) reqData.put("ep_id", playerData.epid);
-        if (playerData.seasonId > 0) reqData.put("season_id", playerData.seasonId);
-
-        JSONObject body = requestBangumiDashPlayData(reqData.toString());
+        JSONObject body = requestBangumiDashBody(playerData);
         JSONObject dashJson = PlayUrlFallbackPolicy.bangumiDashJson(body);
         if (dashJson == null) {
             String detail = describePlayUrlFailure(body);
@@ -365,27 +401,7 @@ public class PlayerApi {
                 audioStream == null ? null : audioStream.backupUrl);
         playerData.lastPlayTimeMs = 0;
 
-        // 清晰度列表：v2 的 accept_* 可能在 result 顶层，也可能在 result.video_info 里；两处都找。
-        JSONObject meta = body.optJSONObject("result");
-        JSONObject payload = PlayUrlFallbackPolicy.bangumiPayload(body);
-        JSONArray accept_description = meta == null ? null : meta.optJSONArray("accept_description");
-        JSONArray accept_quality = meta == null ? null : meta.optJSONArray("accept_quality");
-        if ((accept_description == null || accept_quality == null) && payload != null) {
-            accept_description = payload.optJSONArray("accept_description");
-            accept_quality = payload.optJSONArray("accept_quality");
-        }
-        if (accept_description != null && accept_quality != null && accept_description.length() > 0) {
-            String[] qnStrList = new String[accept_description.length()];
-            int[] qnValueList = new int[accept_description.length()];
-            for (int i = 0; i < qnStrList.length; i++) {
-                qnStrList[i] = accept_description.optString(i);
-                qnValueList[i] = accept_quality.optInt(i);
-            }
-            playerData.qnStrList = qnStrList;
-            playerData.qnValueList = qnValueList;
-            Logu.d("qn_str", Arrays.toString(qnStrList));
-            Logu.d("qn_val", Arrays.toString(qnValueList));
-        }
+        readQualities(playerData, body.optJSONObject("result"), PlayUrlFallbackPolicy.bangumiPayload(body));
     }
 
     /**
@@ -531,9 +547,9 @@ public class PlayerApi {
         getVideo(playerData, download, resolvePageProgress, playerData.qn);
     }
 
-    /** Native VOD keeps a playable durl separately from the desired DASH quality, including for PGC. */
+    /** 投稿和番剧共用实际可取的合流档位，保留独立的 DASH 请求档位。 */
     public static void getNativeVod(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
-        int muxedQn = com.RobinNotBad.BiliClient.player.DashRoutingPolicy.muxedRequestQn(playerData.qn);
+        int muxedQn = DashRoutingPolicy.muxedRequestQn(playerData.qn);
         if (playerData.isBangumi() || playerData.epid > 0) getBangumi(playerData, false, muxedQn);
         else getVideo(playerData, false, resolvePageProgress, muxedQn);
     }
@@ -613,19 +629,7 @@ public class PlayerApi {
             resolvePageProgressByCid(playerData, data.optLong("timelength", 0), rawLastPlayCid, rawLastPlayTime);
         }
 
-        JSONArray accept_description = data.getJSONArray("accept_description");
-        JSONArray accept_quality = data.getJSONArray("accept_quality");
-        String[] qnStrList = new String[accept_description.length()];
-        int[] qnValueList = new int[accept_description.length()];
-        for (int i = 0; i < qnStrList.length; i++) {
-            qnStrList[i] = accept_description.optString(i);
-            qnValueList[i] = accept_quality.optInt(i);
-        }
-        Logu.d("qn_str", Arrays.toString(qnStrList));
-        Logu.d("qn_val", Arrays.toString(qnValueList));
-        playerData.qnStrList = qnStrList;
-        playerData.qnValueList = qnValueList;
-
+        readQualities(playerData, data, null);
     }
 
     /**
@@ -776,28 +780,7 @@ public class PlayerApi {
                 + " 季级/兜底=" + lastProgress + " 本地=" + localEpidProgress
                 + " 时长=" + timelength + " epid=" + playerData.epid + "）");
 
-        // v2 的清晰度列表可能在 result 顶层、播放数据在 result.video_info；两处都找一遍。
-        // 找不到时只让清晰度按钮空着，不抛异常把整次播放弄挂（v1 从未缺过，v2 不能保证）。
-        JSONObject meta = body.optJSONObject("result");
-        if (meta == null || !meta.has("accept_description") || !meta.has("accept_quality")) {
-            meta = data;
-        }
-        JSONArray accept_description = meta.optJSONArray("accept_description");
-        JSONArray accept_quality = meta.optJSONArray("accept_quality");
-        if (accept_description != null && accept_quality != null && accept_description.length() > 0) {
-            String[] qnStrList = new String[accept_description.length()];
-            int[] qnValueList = new int[accept_description.length()];
-            for (int i = 0; i < qnStrList.length; i++) {
-                qnStrList[i] = accept_description.optString(i);
-                qnValueList[i] = accept_quality.optInt(i);
-            }
-            playerData.qnStrList = qnStrList;
-            playerData.qnValueList = qnValueList;
-        } else {
-            Logu.w("PlayerApi", "番剧响应缺少清晰度列表，清晰度选择暂不可用；aid=" + playerData.aid);
-            playerData.qnStrList = null;
-            playerData.qnValueList = null;
-        }
+        readQualities(playerData, body.optJSONObject("result"), data);
     }
 
     /**

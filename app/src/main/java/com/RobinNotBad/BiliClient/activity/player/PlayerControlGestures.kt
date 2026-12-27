@@ -301,7 +301,7 @@ internal fun PlayerActivity.setVideoGestures() {
 
 internal fun PlayerActivity.autohideReset() {
     layout_control.removeCallbacks(hidecon)
-    layout_control.postDelayed(hidecon, 4000)
+    if (!touchingOpenGroup) layout_control.postDelayed(hidecon, 4000)
 }
 
 /**
@@ -339,7 +339,7 @@ private fun PlayerActivity.handleDoubleTapAction() {
         }
         PlayerDoubleTapPolicy.Action.TOGGLE_PLAYBACK -> {
             if (isPlaying) playerPause()
-            else playerResume()
+            else playerResume(fromUser = true)
             showconImpl()
         }
         PlayerDoubleTapPolicy.Action.IGNORE -> Unit

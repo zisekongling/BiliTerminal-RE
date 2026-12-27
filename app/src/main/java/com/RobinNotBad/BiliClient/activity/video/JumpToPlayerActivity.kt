@@ -17,6 +17,9 @@ import com.RobinNotBad.BiliClient.api.HistoryApi
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
+import com.RobinNotBad.BiliClient.player.DashPreloadManager
+import com.RobinNotBad.BiliClient.player.DashRequest
+import com.RobinNotBad.BiliClient.player.VodRequest
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.AccountStateStore
@@ -153,7 +156,10 @@ class JumpToPlayerActivity : BaseActivity() {
         CenterThreadPool.run {
             try {
                 if (download == 0 && SharedPreferencesUtil.getString(SettingsKeys.PLAYER, "null") == "terminalPlayer") {
-                    PlayerApi.getNativeVod(playerData!!, true)
+                    val data = playerData!!
+                    // 合流负责进度和兜底，清单独立请求，播放页按相同请求接手。
+                    DashPreloadManager.prepare(DashRequest.current(VodRequest.from(data)))
+                    PlayerApi.getNativeVod(data, true)
                 } else if (playerData!!.isBangumi) PlayerApi.getBangumi(playerData!!)
                 // 第三个参数：只有真正起播（download == 0）才按「本次请求的 cid」补续播进度兜底
                 // （多P 投稿反馈 #517）；下载取流、详情页预取、播放器内切 P 都不传，不新增请求。

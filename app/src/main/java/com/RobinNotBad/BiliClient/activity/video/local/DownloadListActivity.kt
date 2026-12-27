@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewStub
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -106,6 +107,8 @@ class DownloadListActivity : RefreshListActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        findViewById<ViewStub>(R.id.manageBarStub).inflate()
+        findViewById<ViewStub>(R.id.multiEntryBarStub).inflate()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setPageName(UiText.of("下载列表"))
         setRefreshing(false)

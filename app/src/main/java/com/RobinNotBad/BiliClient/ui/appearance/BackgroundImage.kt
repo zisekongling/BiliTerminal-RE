@@ -570,6 +570,11 @@ object BackgroundImage {
         return (scrimAlpha(percent) shl 24) or rgb
     }
 
+    /** 缓存玻璃底图时只保留像素版本和绘制参数，避免跨窗口引用 Drawable 及其回调。 */
+    internal data class TextureKey(val generation: Int, val scrim: Int, val contain: Boolean, val background: Int)
+
+    internal fun textureKey(drawable: Drawable?): TextureKey? = (drawable as? BackgroundDrawable)?.textureKey
+
     /**
      * 背景 Drawable：bitmap 按适配方式铺在 bounds 上，再盖一层 [scrim] 让前景文字可读。
      *
@@ -585,6 +590,7 @@ object BackgroundImage {
 
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         private val dst = RectF()
+        val textureKey get() = TextureKey(bitmap.generationId, scrim, contain, backgroundColor)
 
         override fun draw(canvas: Canvas) {
             if (bitmap.isRecycled) return

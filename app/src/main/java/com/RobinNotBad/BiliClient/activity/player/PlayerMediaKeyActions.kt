@@ -4,7 +4,7 @@ import android.view.KeyEvent
 
 // API19 前台按键兜底和 API21+ 系统媒体会话共用同一组明确动作；只有组合键才翻转。
 internal fun PlayerActivity.playFromMediaKey() {
-    if (!isPlaying) playerResume()
+    if (!isPlaying) playerResume(fromUser = true)
 }
 
 internal fun PlayerActivity.pauseFromMediaKey() {

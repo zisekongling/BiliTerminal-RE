@@ -799,6 +799,13 @@ class PlayerSurfaceRebindPolicyTest {
     // --- shouldReplayFromStartOnResume ---
 
     @Test
+    fun completedVodReplaysEvenWhenLastProgressTickIsBehind() {
+        assertTrue(PlayerSurfaceRebindPolicy.shouldReplayFromStartOnResume(false, 9300, 10_000, true))
+        assertFalse(PlayerSurfaceRebindPolicy.shouldReplayFromStartOnResume(false, 9300, 10_000, false))
+        assertFalse(PlayerSurfaceRebindPolicy.shouldReplayFromStartOnResume(true, 9300, 10_000, true))
+    }
+
+    @Test
     fun shouldReplayFromStartOnResume_neverTriggersForLiveOrUnknownDuration() {
         assertFalse(PlayerSurfaceRebindPolicy.shouldReplayFromStartOnResume(true, 0, 0))
         assertFalse(PlayerSurfaceRebindPolicy.shouldReplayFromStartOnResume(true, 5000, 0))

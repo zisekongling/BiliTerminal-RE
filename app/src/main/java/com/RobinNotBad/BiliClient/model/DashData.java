@@ -41,8 +41,7 @@ public class DashData {
         JSONObject dolbyObj = json.optJSONObject("dolby");
         if (dolbyObj != null && dolbyObj.optInt("type", 0) > 0) {
             JSONObject dolbyAudioObj = dolbyObj.optJSONObject("audio");
-            if (dolbyAudioObj == null && dolbyObj.has("audio") && !dolbyObj.isNull("audio")) {
-                // audio可能是数组，取第一个
+            if (dolbyAudioObj == null && dolbyObj.optJSONArray("audio") != null) {
                 dolbyAudioObj = dolbyObj.optJSONArray("audio").optJSONObject(0);
             }
             if (dolbyAudioObj != null) {

@@ -247,9 +247,12 @@ object PlayerSurfaceRebindPolicy {
     fun shouldReplayFromStartOnResume(
         isLiveMode: Boolean,
         currentPosMs: Int,
-        durationMs: Int
+        durationMs: Int,
+        finishWatching: Boolean = false
     ): Boolean {
         if (isLiveMode) return false
+        // 完播回调有时早于最后一次进度采样，尤其是高倍速下。
+        if (finishWatching) return true
         if (durationMs <= 0) return false
         return currentPosMs >= durationMs - 250
     }

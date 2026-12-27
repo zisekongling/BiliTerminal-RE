@@ -11,6 +11,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
@@ -135,6 +136,12 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
         readOnly = intent.getBooleanExtra("readOnly", mediaId > 0) || aggregateMode
         writable = !readOnly && mediaId > 0
 
+        findViewById<ViewStub>(R.id.manageBarStub).inflate()
+        findViewById<ViewStub>(R.id.multiEntryBarStub).inflate()
+        if (!aggregateMode) {
+            findViewById<ViewStub>(R.id.filterBarStub).inflate()
+            findViewById<ViewStub>(R.id.sortBarStub).inflate()
+        }
         setupMultiEntryBar()
         // 多选（全选整夹 / 批量删除 / 移动 / 加队列 / 下载）是可选私有功能，是否接入由门面决定
         OptionalFeatures.favoriteSelectionAttach(this)

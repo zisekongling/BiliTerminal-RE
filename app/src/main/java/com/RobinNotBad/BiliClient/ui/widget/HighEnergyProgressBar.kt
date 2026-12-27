@@ -60,7 +60,7 @@ class HighEnergyProgressBar @JvmOverloads constructor(
     private var drawProbe = 0
 
     /** 供 [customRenderer] 读取的高能波形（null = 没有数据，别画波形）。 */
-    val highEnergyWave: FloatArray? get() = highEnergyData
+    val highEnergyWave: FloatArray? get() = if (showHighEnergy) highEnergyData else null
 
     /** 供 [customRenderer] 读取的高能波形步长（秒）。 */
     val highEnergyStepSeconds: Int get() = stepSec
@@ -120,7 +120,7 @@ class HighEnergyProgressBar @JvmOverloads constructor(
         // 解析不了 <vector> 会直接崩（Resources$NotFoundException: invalid drawable tag vector）。
         // 所以布局不再声明 thumb，改在这里按 SDK 取：>=21 直接加载 selector；<21 手搭
         // StateListDrawable——AppCompatResources 能解矢量，但解不了「含矢量的 selector」。
-        thumb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        val icon = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             ResourcesCompat.getDrawable(
                 context.resources, R.drawable.player_selector_progress, context.theme
             )
@@ -131,6 +131,15 @@ class HighEnergyProgressBar @JvmOverloads constructor(
             addState(intArrayOf(android.R.attr.state_focused), pressed)
             addState(intArrayOf(), normal)
         }
+        // 只收小图标本身，保持 SeekBar 原有的高度和横向拖动范围。
+        val unit = resources.displayMetrics.density
+        val iconWidth = (10f * unit + 0.5f).toInt()
+        val iconHeight = (9f * unit + 0.5f).toInt()
+        thumb = object : StateListDrawable() {
+            override fun getIntrinsicWidth() = iconWidth
+            override fun getIntrinsicHeight() = iconHeight
+        }.apply { addState(intArrayOf(), icon) }
+        thumbOffset = iconWidth / 2
     }
 
     fun setHighEnergyData(data: FloatArray?, stepSec: Int) {
@@ -210,11 +219,19 @@ class HighEnergyProgressBar @JvmOverloads constructor(
             return
         }
 
-        if (showHighEnergy && highEnergyData != null && highEnergyData!!.isNotEmpty()) {
-            drawHighEnergy(canvas)
+        // 有波形时，底部 14dp 留给轨道、指示点和片段标记。只移动绘制位置，触摸坐标仍由原控件处理。
+        val data = highEnergyWave
+        val available = height - paddingTop - paddingBottom
+        val waveHeight = available - (14f * resources.displayMetrics.density + 0.5f).toInt()
+        if (data != null && data.isNotEmpty() && waveHeight > 0) {
+            drawHighEnergy(canvas, data, waveHeight)
+            val saved = canvas.save()
+            canvas.translate(0f, waveHeight / 2f)
+            super.onDraw(canvas)
+            canvas.restoreToCount(saved)
+        } else {
+            super.onDraw(canvas)
         }
-
-        super.onDraw(canvas)
 
         if (marks.isNotEmpty()) {
             drawMarks(canvas)
@@ -307,10 +324,8 @@ class HighEnergyProgressBar @JvmOverloads constructor(
     /** 保留颜色 RGB、只换透明度（0~0xFF）。 */
     private fun withAlpha(color: Int, alpha: Int): Int = (alpha shl 24) or (color and 0x00FFFFFF)
 
-    private fun drawHighEnergy(canvas: Canvas) {
-        val data = highEnergyData ?: return
+    private fun drawHighEnergy(canvas: Canvas, data: FloatArray, usableHeight: Int) {
         val usableWidth = width - paddingLeft - paddingRight
-        val usableHeight = height - paddingTop - paddingBottom
         val total = max
 
         if (total <= 0 || usableWidth <= 0 || usableHeight <= 0) {
@@ -333,8 +348,8 @@ class HighEnergyProgressBar @JvmOverloads constructor(
             }
 
             val startX = paddingLeft.toFloat()
-            val baselineY = (paddingTop + usableHeight).toFloat()
-            val maxWaveHeight = usableHeight * 0.8f
+            val baselineY = paddingTop + usableHeight - linePaint.strokeWidth / 2f
+            val maxWaveHeight = (usableHeight - linePaint.strokeWidth).coerceAtLeast(0f)
             var pathStarted = false
 
             for (i in data.indices) {

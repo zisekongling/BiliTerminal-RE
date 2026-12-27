@@ -773,6 +773,25 @@ object ColorScheme {
     @Volatile
     private var cachedColors: ThemeColors? = null
 
+    private data class WindowColors(val theme: String, val light: Boolean, val seed: Int?)
+
+    private var windowColors: WindowColors? = null
+
+    private fun refreshWindowColors() {
+        val monet = UiStyle.isMonetEnabled()
+        // 系统壁纸和动态色资源可独立变化，每个新窗口重新取完整系统色表。
+        if (monet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            invalidateCache()
+            return
+        }
+        // 旧设备从种子色生成完整色板较慢。主题和明暗相同的连续页面共用计算结果。
+        val next = WindowColors(getCurrentThemeName(), ColorMode.isLight(), if (monet) monetSeedColor() else null)
+        if (windowColors != next) {
+            invalidateCache()
+            windowColors = next
+        }
+    }
+
     private fun getCurrentTheme(): ThemeColors {
         cachedColors?.let { return it }
         val dark = darkTableOf(getCurrentThemeName())
@@ -838,9 +857,7 @@ object ColorScheme {
     }
 
     fun applyWindowTheme(activity: Activity) {
-        // 莫奈的系统动态色会随壁纸 / 系统主题变化，且进程内缓存不会自己失效：
-        // 每次页面创建都作废一次，重建后的页面才能读到最新动态色（列表滚动仍只读一次偏好）。
-        invalidateCache()
+        refreshWindowColors()
         val window: Window = activity.window
         WindowCompat.setDecorFitsSystemWindows(window, false)
         // setStatusBarColor / setNavigationBarColor 是 API 21；minSdk 19 上直接调会 NoSuchMethodError。
@@ -882,10 +899,7 @@ object ColorScheme {
         val glowEnabled = !strict && AmbientGlow.isEnabled()
         val wallpaper = if (strict) null else BackgroundImage.drawable(isLightNight, BACKGROUND)
         if (liquid) {
-            val glow = if (glowEnabled) {
-                AmbientGlow.createOverlayDrawable(getCurrentThemeName(), isLightNight, AmbientGlow.currentSource())
-            } else null
-            LiquidGlass.install(activity, wallpaper, glow, isLightNight)
+            LiquidGlass.install(activity, wallpaper, if (glowEnabled) AmbientGlow.currentSource() else null, isLightNight)
             return
         }
         if (wallpaper != null) {
@@ -1021,6 +1035,7 @@ object ColorScheme {
     fun invalidateCache() {
         seedColors = lazy { readSeed() }
         cachedColors = null
+        windowColors = null
     }
 
     fun getCurrentThemeName(): String {

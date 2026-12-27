@@ -62,7 +62,8 @@ public class DashVideoStream {
         List<DashVideoStream> streams = new ArrayList<>();
         if (jsonArray != null) {
             for (int i = 0; i < jsonArray.length(); i++) {
-                streams.add(fromJson(jsonArray.getJSONObject(i)));
+                JSONObject entry = jsonArray.optJSONObject(i);
+                if (entry != null) streams.add(fromJson(entry));
             }
         }
         return streams;

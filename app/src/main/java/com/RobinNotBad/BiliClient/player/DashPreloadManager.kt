@@ -1,185 +1,104 @@
 package com.RobinNotBad.BiliClient.player
 
-import com.RobinNotBad.BiliClient.api.PlayerApi
-import com.RobinNotBad.BiliClient.model.PlayerData
+import android.os.SystemClock
+import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
-/**
- * 预热结果：DASH 取流元数据 + 首片（Init Segment + 首秒媒体）内存数据。
- *
- * 播放器点开时直接拿它：不再请求 playurl，代理前 [videoPrefix] 字节直接从内存吐出，
- * 首帧只等解码不等网络。
- */
-class DashPreload(
-    val aid: Long,
-    val cid: Long,
-    val qn: Int,
-    val videos: List<String>,
-    val audios: List<String>,
-    val label: String,
-    val durationMs: Long,
-    val videoPrefix: ByteArray?,
-    val videoTotal: Long,
-    val audioPrefix: ByteArray?,
-    val audioTotal: Long,
-    val supportedQn: List<Int> = emptyList(),
-    val qnHeights: Map<Int, Int> = emptyMap(),
-    /** 实际预热到的档位（可能低于请求 qn）；低于 DASH 门槛的结果不会入队。 */
-    val servedQn: Int = 0,
-    val videoCodecId: Int = 0
-)
+internal class TrackPrefix(val bytes: ByteArray, val total: Long)
 
-/**
- * DASH 预热管理器（推荐流 / 短视频滚动停顿 300ms 时异步调用）。
- *
- * - 只保留最近 3 条，超出的直接丢（内存环形缓冲的口径）；
- * - 同一条视频重复请求会去重（正在预热的跳过）；
- * - 预热失败静默吞掉：这只是优化，不影响正常播放。
- */
-object DashPreloadManager {
-    private const val MAX_ENTRIES = 3
-    private const val FETCH_TIMEOUT_MS = 4000
+/** 两路的首片和长度必须来自同一对已选轨道。 */
+class DashPreload internal constructor(video: TrackPrefix?, audio: TrackPrefix?) {
+    val videoPrefix = video?.bytes
+    val videoTotal = video?.total ?: -1L
+    val audioPrefix = audio?.bytes
+    val audioTotal = audio?.total ?: -1L
+}
 
-    private val entries = ConcurrentHashMap<String, DashPreload>()
-    private val pending = ConcurrentHashMap<String, Boolean>()
-    private val executor = Executors.newFixedThreadPool(2) { r ->
-        Thread(r, "dash-preload").apply { isDaemon = true }
-    }
-    private val client: OkHttpClient = NetWorkUtil.setOkHttpSsl(OkHttpClient.Builder())
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .dns(NetWorkUtil.Inet4Selector())
-        .connectTimeout(FETCH_TIMEOUT_MS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
-        .readTimeout(FETCH_TIMEOUT_MS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
-        .build()
+internal class DashSelection(val catalog: DashCatalog, val preload: DashPreload?)
 
-    private fun key(aid: Long, cid: Long) = "$aid:$cid"
-
-    fun peek(aid: Long, cid: Long): DashPreload? = entries[key(aid, cid)]
-
-    /** 播放器取走预热结果（一次性：取完即删）。 */
-    fun take(aid: Long, cid: Long): DashPreload? = entries.remove(key(aid, cid))
-
-    fun clear() {
-        entries.clear()
-        pending.clear()
+internal object DashPreloadManager {
+    private val requests = DashRequests(SystemClock::elapsedRealtime, DashRequest::fetch)
+    private val prefixSlots = Semaphore(4)
+    private val client by lazy {
+        NetWorkUtil.setOkHttpSsl(OkHttpClient.Builder())
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .dns(NetWorkUtil.Inet4Selector())
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .build()
     }
 
-    /**
-     * 请求预热一条视频。
-     *
-     * @param qn 目标清晰度；不在 DASH 档（低于阈值）或总开关关闭时直接跳过。
-     */
-    fun request(aid: Long, cid: Long, mid: Long, qn: Int) {
-        if (aid <= 0 || cid <= 0) return
-        if (!DashSettings.enabled() || !DashRoutingPolicy.useDash(qn, true, DashSettings.thresholdQn())) return
-        val k = key(aid, cid)
-        if (entries.containsKey(k) || pending.putIfAbsent(k, true) != null) return
-        executor.execute {
+    /** 后台线程调用。已在执行的预取与正式播放共用同一次结果。 */
+    fun resolve(request: DashRequest): DashSelection {
+        val entry = requests.take(request)
+        val catalog = entry.resolve()
+        val preload = if (entry.video != null || entry.audio != null) DashPreload(entry.video, entry.audio) else null
+        return DashSelection(catalog, preload)
+    }
+
+    /** 跳转页并发准备清单。只有开启列表预热时才额外下载首片。 */
+    fun prepare(request: DashRequest, warmPrefixes: Boolean = false) {
+        if (request.source.aid <= 0 || request.source.cid <= 0) return
+        val entry = requests.reserve(request) ?: return
+        CenterThreadPool.run {
+            if (!requests.owns(entry)) return@run
             try {
-                val entry = build(aid, cid, mid, qn)
-                if (entry != null) {
-                    entries[k] = entry
-                    while (entries.size > MAX_ENTRIES) {
-                        val oldest = entries.keys.firstOrNull { it != k } ?: break
-                        entries.remove(oldest)
-                    }
-                    Logu.i("dash-preload", "预热完成 aid=$aid cid=$cid $qn ${entry.label} V${entry.videoPrefix?.size ?: 0} A${entry.audioPrefix?.size ?: 0}")
-                } else {
-                    Logu.w("dash-preload", "预热无可用轨道 aid=$aid cid=$cid qn=$qn")
+                val tracks = entry.resolve().selected
+                if (tracks != null && warmPrefixes && requests.owns(entry) && DashSettings.preloadEnabled()) {
+                    val chunk = DashSettings.preloadChunkBytes()
+                    warm(entry, tracks.videos.first(), chunk) { entry.video = it }
+                    warm(entry, tracks.audios.first(), chunk) { entry.audio = it }
                 }
             } catch (e: Exception) {
-                Logu.w("dash-preload", "预热失败 aid=$aid cid=$cid ${e.javaClass.simpleName}")
+                requests.discard(entry)
+                Logu.w("dash-preload", "预取清单失败 ${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun warm(entry: DashRequests.Entry, url: String, chunk: Int, publish: (TrackPrefix) -> Unit) {
+        if (!prefixSlots.tryAcquire()) return
+        CenterThreadPool.run {
+            try {
+                if (!requests.owns(entry) || !DashSettings.preloadEnabled()) return@run
+                val prefix = fetchPrefix(url, chunk) ?: return@run
+                if (requests.owns(entry)) publish(prefix)
+            } catch (_: IOException) {
+                // 按需从其他候选地址读取。
             } finally {
-                pending.remove(k)
+                prefixSlots.release()
             }
         }
     }
 
-    private fun build(aid: Long, cid: Long, mid: Long, qn: Int): DashPreload? {
-        val data = PlayerData()
-        data.aid = aid
-        data.cid = cid
-        data.mid = mid
-        data.qn = qn
-        PlayerApi.getVideoDash(data, false)
-        val dash = data.dashData ?: return null
-        // 请求 1080P 但实际只命中 720P 及以下时不预热：这些档位必须走合流 MP4。
-        val video = DashRoutingPolicy.pickDashVideo(
-            dash, qn, DashSettings.preferHevc(), DashSettings.enabled(), DashSettings.thresholdQn()
-        ) ?: return null
-        val audio = DashRoutingPolicy.pickAudio(dash) ?: return null
-        val videos = DashRoutingPolicy.candidates(video.baseUrl, video.backupUrl)
-        val audios = DashRoutingPolicy.candidates(audio.baseUrl, audio.backupUrl)
-        if (videos.isEmpty() || audios.isEmpty()) return null
-        val chunk = DashSettings.preloadChunkBytes()
-        // 音视频首片并发拉：串行时预热耗时是两者之和，并发后只等较慢的那一路。
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(2) { r ->
-            Thread(r, "dash-preload-prefix").apply { isDaemon = true }
-        }
-        val vFuture = pool.submit(java.util.concurrent.Callable { fetchPrefix(videos.first(), chunk) })
-        val aFuture = pool.submit(java.util.concurrent.Callable { fetchPrefix(audios.first(), chunk) })
-        val v = runCatching { vFuture.get() }.getOrNull()
-        val a = runCatching { aFuture.get() }.getOrNull()
-        pool.shutdown()
-        val playable = dash.videoStreams.orEmpty().filter(DashRoutingPolicy::playableVideo)
-        val codec = if (video.codecid == 12) "HEVC" else "AVC"
-        val label = DashRoutingPolicy.qnName(video.id, video.height) + " " + codec
-        return DashPreload(
-            aid, cid, qn, videos, audios, label, dash.duration * 1000L,
-            v?.first, v?.second ?: -1L, a?.first, a?.second ?: -1L,
-            playable.map { it.id }.distinct().sortedDescending(),
-            playable.associate { it.id to it.height },
-            servedQn = video.id,
-            videoCodecId = video.codecid
-        )
-    }
-
-    /** 拉取首片：Range bytes=0-(chunk-1)。返回（字节，文件总长）。 */
-    private fun fetchPrefix(url: String, chunk: Int): Pair<ByteArray, Long>? {
-        return try {
-            val u = okhttp3.HttpUrl.parse(url) ?: return null
-            val builder = Request.Builder().url(u)
-                .header("Range", "bytes=0-${chunk - 1}")
-                .header("Accept-Encoding", "identity")
-                .header("User-Agent", NetWorkUtil.USER_AGENT_WEB)
-            val headers = PlayerRequestPolicy.buildHeaders(
-                thirdParty = false,
-                bilibiliHost = NetWorkUtil.isBilibiliHost(u.host()),
-                secure = u.isHttps,
-                cookies = SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""),
-                thirdPartyReferer = null,
-                thirdPartyUserAgent = null
-            )
-            for ((name, value) in headers) builder.header(name, value)
-            client.newCall(builder.build()).execute().use { r ->
-                if (r.code() != 200 && r.code() != 206) return null
-                val body = r.body() ?: return null
-                val total = if (r.code() == 206) parseTotal(r.header("Content-Range")) ?: return null else body.contentLength()
-                if (total <= 0 || chunk <= 0) return null
-                val len = minOf(total, chunk.toLong()).toInt()
-                val src = body.source()
-                src.request(len.toLong()) // 200 may be the *whole* video. Never buffer it all on a watch.
-                val n = minOf(len.toLong(), src.buffer().size())
-                if (n <= 0L) return null
-                Pair(src.readByteArray(n), total)
+    private fun fetchPrefix(url: String, chunk: Int): TrackPrefix? {
+        val u = HttpUrl.parse(url) ?: return null
+        val cookies = SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
+        val request = mediaRequest(u, "bytes=0-${chunk - 1}", cookies)
+        client.newCall(request).execute().use { response ->
+            val body = response.body() ?: return null
+            val total = when (response.code()) {
+                200 -> body.contentLength()
+                206 -> MediaRange.responseTotal(response.header("Content-Range"), 0L, body.contentLength())
+                    ?: return null
+                else -> return null
             }
-        } catch (e: IOException) {
-            null
+            if (total <= 0) return null
+            // 有的节点忽略 Range 返回整条视频，绝不缓冲超过预热上限的内容。
+            val src = body.source()
+            val size = minOf(total, chunk.toLong())
+            src.request(size)
+            val available = minOf(size, src.buffer().size())
+            if (available <= 0) return null
+            return TrackPrefix(src.readByteArray(available), total)
         }
-    }
-
-    private fun parseTotal(contentRange: String?): Long? {
-        if (contentRange.isNullOrBlank()) return null
-        val slash = contentRange.lastIndexOf('/')
-        if (slash < 0) return null
-        return contentRange.substring(slash + 1).trim().toLongOrNull()
     }
 }

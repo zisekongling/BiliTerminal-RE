@@ -3,38 +3,40 @@ package com.RobinNotBad.BiliClient.player
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * [PlayerSideStripPolicy] 纯 JVM 单测：验证左右两侧「更多」展开条宽度上限停在屏宽一半。
- */
 class PlayerSideStripPolicyTest {
-
     @Test
-    fun regularWatch_subtractsEdgeAndColumnWidth() {
-        // 240px 宽屏：一半 120px，减去外边距 8px 和列宽 56px，展开条最多 56px
-        assertEquals(56, PlayerSideStripPolicy.maxStripWidthPx(containerWidthPx = 240, occupiedPx = 64))
+    fun singleGroup_usesAllSpaceBetweenColumns() {
+        assertEquals(112, PlayerSideStripPolicy.maxStripWidthPx(240, 64, 64, bothOpen = false))
+        assertEquals(141, PlayerSideStripPolicy.maxStripWidthPx(213, 36, 36, bothOpen = false))
     }
 
     @Test
-    fun oddScreenWidth_roundsDownToAvoidCrossingCenter() {
-        // 213px 宽屏：一半向下取整为 106px，边缘不越过中线
-        assertEquals(70, PlayerSideStripPolicy.maxStripWidthPx(containerWidthPx = 213, occupiedPx = 36))
+    fun roundScreen_reservesUnequalPaddingAndColumnWidths() {
+        assertEquals(260, PlayerSideStripPolicy.maxStripWidthPx(466, 96, 110, bothOpen = false))
+        assertEquals(260, PlayerSideStripPolicy.maxStripWidthPx(466, 110, 96, bothOpen = false))
     }
 
     @Test
-    fun roundScreen_accountsForExtraPaddingAndStrictColumn() {
-        // 466px 圆表：一半 233px；外边距 8 + 圆屏留边 14 + 严格列宽 88 = 110px → 123px
-        assertEquals(123, PlayerSideStripPolicy.maxStripWidthPx(containerWidthPx = 466, occupiedPx = 110))
+    fun simultaneousGroups_shareSpaceWithoutOverlapping() {
+        assertEquals(70, PlayerSideStripPolicy.maxStripWidthPx(213, 40, 32, bothOpen = true))
     }
 
     @Test
-    fun occupiedExceedsHalf_clampsToZero() {
-        assertEquals(0, PlayerSideStripPolicy.maxStripWidthPx(containerWidthPx = 120, occupiedPx = 150))
+    fun leavesOneGapBetweenTheStripAndItsNeighbor() {
+        assertEquals(243, PlayerSideStripPolicy.maxStripWidthPx(416, 85, 84, bothOpen = false, gapPx = 4))
+        assertEquals(121, PlayerSideStripPolicy.maxStripWidthPx(416, 85, 84, bothOpen = true, gapPx = 4))
+        assertEquals(0, PlayerSideStripPolicy.maxStripWidthPx(82, 40, 40, bothOpen = true, gapPx = 4))
     }
 
     @Test
-    fun invalidOrNegativeInputs_areHandledSafely() {
-        assertEquals(0, PlayerSideStripPolicy.maxStripWidthPx(containerWidthPx = 0, occupiedPx = 40))
-        assertEquals(0, PlayerSideStripPolicy.maxStripWidthPx(containerWidthPx = -100, occupiedPx = 40))
-        assertEquals(100, PlayerSideStripPolicy.maxStripWidthPx(containerWidthPx = 200, occupiedPx = -10))
+    fun absentColumn_leavesItsWidthAvailable() {
+        assertEquals(150, PlayerSideStripPolicy.maxStripWidthPx(200, 0, 50, bothOpen = false))
+    }
+
+    @Test
+    fun oversizedOrInvalidDimensions_areClamped() {
+        assertEquals(0, PlayerSideStripPolicy.maxStripWidthPx(120, 60, 61, bothOpen = false))
+        assertEquals(0, PlayerSideStripPolicy.maxStripWidthPx(-100, 40, 0, bothOpen = false))
+        assertEquals(200, PlayerSideStripPolicy.maxStripWidthPx(200, -10, -20, bothOpen = false))
     }
 }

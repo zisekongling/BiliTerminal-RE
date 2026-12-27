@@ -3,14 +3,9 @@ package com.RobinNotBad.BiliClient.activity.reply
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
-import android.content.Context
-import android.os.Build
 import android.os.Bundle
-import android.util.DisplayMetrics
 import android.util.Log
-import android.view.Display
 import android.view.View
-import android.view.WindowManager
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -30,6 +25,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.ReplyState
 import com.RobinNotBad.BiliClient.util.ReplyStateStore
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.view.LandscapeContent
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -149,15 +145,7 @@ class ReplyInfoActivity : BaseActivity() {
 
         setPageName(UiText.of("评论详情"))
 
-        if (SharedPreferencesUtil.getBoolean("ui_landscape", false)) {
-            val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val display = windowManager.defaultDisplay
-            val metrics = DisplayMetrics()
-            if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics)
-            else display.getMetrics(metrics)
-            val paddings = metrics.widthPixels / 6
-            recyclerView.setPadding(paddings, 0, paddings, 0)
-        }
+        LandscapeContent.applyTo(recyclerView)
 
         refreshLayout.isRefreshing = true
         TerminalContext.getInstance().getReply(type, oid, rpid).observe(this) { rootReplyResult ->

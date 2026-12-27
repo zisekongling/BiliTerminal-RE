@@ -6,6 +6,8 @@ import com.RobinNotBad.BiliClient.api.AudioApi
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.PlayerData
+import com.RobinNotBad.BiliClient.model.DashData
+import com.RobinNotBad.BiliClient.service.download.DownloadUrlCandidates
 import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
@@ -26,7 +28,9 @@ data class ResolvedAudioStream(
     val urls: List<String>,
     val resolvedAtElapsedMs: Long,
     /** 音频区 auid；普通视频稿件听歌为 0。 */
-    val audioSid: Long = 0L
+    val audioSid: Long = 0L,
+    /** 仅合流能播时可以交给 IJK 听音，不能把整段视频当作音频文件预缓存。 */
+    val muxed: Boolean = false
 ) {
     fun isFresh(nowElapsedMs: Long): Boolean =
         urls.isNotEmpty() && nowElapsedMs - resolvedAtElapsedMs < AudioPrefetchCachePolicy.URL_CACHE_TTL_MS
@@ -43,6 +47,13 @@ internal fun normalizeAudioCdnUrl(raw: String): String {
         url.startsWith("http://", ignoreCase = true) -> "https://" + url.substring(7)
         else -> ""
     }
+}
+
+/** 优先使用点播清单里的独立音轨，保留音频模式原有的无损和杜比兜底。 */
+internal fun audioCandidates(dash: DashData?): List<String> {
+    val stream = dash?.bestAudioStream ?: return emptyList()
+    return DownloadUrlCandidates.of(stream.baseUrl, stream.backupUrl)
+        .map(::normalizeAudioCdnUrl).filter(String::isNotEmpty).distinct()
 }
 
 /**
@@ -138,23 +149,15 @@ object AudioPrefetchManager {
         data.cid = cid
         data.title = track.title
         data.qn = 64
-        PlayerApi.getVideoDash(data)
-
-        val candidates = ArrayList<String>()
-        if (!data.audioUrl.isNullOrBlank()) candidates.add(data.audioUrl)
-        val extra = data.audioUrlCandidates
-        if (extra != null) {
-            for (u in extra) {
-                if (!u.isNullOrBlank() && u !in candidates) candidates.add(u)
-            }
-        }
-        // DASH 音频轨不可用时退回主视频流（ijk vn=1 会跳过视频轨只解音轨）
-        if (candidates.isEmpty() && !data.videoUrl.isNullOrBlank()) {
-            candidates.add(data.videoUrl)
+        val audio = audioCandidates(PlayerApi.getNativeVodDash(data))
+        val candidates = audio.ifEmpty {
+            // DASH 的视频地址不带声音。缺音轨时另取合流，保留可切换的备用线路。
+            PlayerApi.getNativeVod(data, false)
+            data.videoUrlCandidates.orEmpty().map(::normalizeAudioCdnUrl).filter(String::isNotEmpty).distinct()
         }
         if (candidates.isEmpty()) return null
 
-        val resolved = ResolvedAudioStream(aid, cid, candidates, SystemClock.elapsedRealtime())
+        val resolved = ResolvedAudioStream(aid, cid, candidates, SystemClock.elapsedRealtime(), muxed = audio.isEmpty())
         urlCache[cid] = resolved
         return resolved
     }
@@ -191,7 +194,7 @@ object AudioPrefetchManager {
         if (track.isLocal) return
         try {
             val resolved = resolveAudioStream(track) ?: return
-            if (!isEnabled()) return
+            if (!isEnabled() || resolved.muxed) return
             val effectiveTrack = if (track.cid <= 0L) track.copy(cid = resolved.cid) else track
             cacheToDisk(context, effectiveTrack, resolved.urls)
         } catch (t: Throwable) {

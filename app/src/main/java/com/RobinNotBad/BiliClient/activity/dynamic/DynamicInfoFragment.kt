@@ -1,15 +1,10 @@
 package com.RobinNotBad.BiliClient.activity.dynamic
 
-import android.content.Context
-import android.os.Build
 import android.os.Bundle
-import android.util.DisplayMetrics
 import android.util.Log
-import android.view.Display
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.RobinNotBad.BiliClient.R
@@ -18,7 +13,7 @@ import com.RobinNotBad.BiliClient.activity.base.BaseFragment
 import com.RobinNotBad.BiliClient.adapter.dynamic.DynamicHolder
 import com.RobinNotBad.BiliClient.model.Dynamic
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.view.LandscapeContent
 import com.RobinNotBad.BiliClient.util.TerminalContext
 
 class DynamicInfoFragment : BaseFragment() {
@@ -47,30 +42,19 @@ class DynamicInfoFragment : BaseFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val scrollView = view.findViewById<ScrollView>(R.id.scrollView)
+        LandscapeContent.applyTo(scrollView)
 
         TerminalContext.getInstance().getDynamicById(id)
             .observe(viewLifecycleOwner) { dynamicResult ->
                 dynamicResult.onSuccess { dynamic ->
                     this.dynamic = dynamic
-                    initView(view)
+                    initView(scrollView)
                 }.onFailure { }
             }
     }
 
-    private fun initView(view: View) {
-
-        val scrollView = view.findViewById<ScrollView>(R.id.scrollView)
-
-        if (SharedPreferencesUtil.getBoolean("ui_landscape", false)) {
-            val windowManager = view.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val display = windowManager.defaultDisplay
-            val metrics = DisplayMetrics()
-            if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics)
-            else display.getMetrics(metrics)
-            val paddings = metrics.widthPixels / 6
-            scrollView.setPadding(paddings, 0, paddings, 0)
-        }
-
+    private fun initView(scrollView: ScrollView) {
         // 卡片外面再套一层竖向容器，底部那块留给可选扩展挂入口。
         // 公开构建里这块始终是空的、高度为 0，页面观感与从前一致。
         val pageContainer = LinearLayout(requireContext()).apply {

@@ -1,8 +1,10 @@
 package com.RobinNotBad.BiliClient.api
 
+import com.RobinNotBad.BiliClient.model.PlayerData
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,6 +18,48 @@ import org.junit.Test
  * 服务端给了 message、只给了错误码、以及 code=0 但就是没有 durl。
  */
 class PlayerApiPlayUrlTest {
+
+    @Test
+    fun 在线清单缺少画质标签或混入空条目时仍有可用音视频轨() {
+        val payload = JSONObject("""{"dash":{"duration":22,
+            "video":[null,{"id":116,"codecid":7,"base_url":"https://video.test/main"}],
+            "audio":[false,{"id":30280,"codecs":"mp4a","baseUrl":"https://audio.test/main"}],
+            "dolby":{"type":1,"audio":false}}}""")
+        val dash = PlayerApi.parseNativeVodDash(payload, false)
+        assertEquals(22, dash.duration)
+        assertEquals(116, dash.videoStreams.single().id)
+        assertEquals("https://audio.test/main", dash.audioStreams.single().baseUrl)
+    }
+
+    @Test
+    fun 番剧两种响应层级共用点播清单解析() {
+        val v1 = JSONObject("""{"result":{"dash":{"duration":11}}}""")
+        val v2 = JSONObject("""{"result":{"video_info":{"dash":{"duration":22}}}}""")
+        assertEquals(11, PlayerApi.parseNativeVodDash(v1, true).duration)
+        assertEquals(22, PlayerApi.parseNativeVodDash(v2, true).duration)
+    }
+
+    @Test
+    fun 只有合流时清单返回空由现有线路接手() {
+        val muxed = JSONObject("""{"durl":[{"url":"https://media.test/1.mp4"}]}""")
+        assertNull(PlayerApi.parseNativeVodDash(muxed, false))
+        assertNull(PlayerApi.parseNativeVodDash(JSONObject().put("result", muxed), true))
+        assertNull(PlayerApi.parseNativeVodDash(null, false))
+    }
+
+    @Test
+    fun 清晰度名称缺失或长度不一时档位名称仍配对() {
+        val player = PlayerData()
+        val response = JSONObject("""{"accept_quality":[116,null,64,32],"accept_description":["高清",null,"标清"]}""")
+        PlayerApi.readQualities(player, response, null)
+        assertEquals(listOf(116, 64, 32), player.qnValueList.toList())
+        assertEquals(listOf("高清", "标清", "480P"), player.qnStrList.toList())
+        PlayerApi.readQualities(player, JSONObject(), JSONObject("""{"accept_quality":[116]}"""))
+        assertEquals(listOf("1080P60"), player.qnStrList.toList())
+        PlayerApi.readQualities(player, JSONObject(), null)
+        assertNull(player.qnStrList)
+        assertNull(player.qnValueList)
+    }
 
     @Test
     fun serverMessage_isPreferred() {

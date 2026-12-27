@@ -12,6 +12,9 @@ import com.RobinNotBad.BiliClient.model.LocalPlaylistEntry
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
+import com.RobinNotBad.BiliClient.player.DashPreloadManager
+import com.RobinNotBad.BiliClient.player.DashRequest
+import com.RobinNotBad.BiliClient.player.VodRequest
 import com.RobinNotBad.BiliClient.player.PlayQueueSource
 import com.RobinNotBad.BiliClient.player.PlayerQueueAuthorPolicy
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
@@ -160,13 +163,9 @@ internal fun PlayerActivity.showPageSelectorCard() {
 }
 
 internal fun PlayerActivity.switchToPage(pageIndex: Int, autoAdvance: Boolean = false) {
-    if (isOnlineVideo) {
-        switchToPageImpl(pageIndex, autoAdvance)
-    } else {
-        // 本地验证、保存及换源要在同一拍完成，不能把旧进度延迟写入已换掉的目录。
-        runOnUiThread {
-            if (!isOnlineVideo) switchToPageImpl(pageIndex, autoAdvance)
-        }
+    // 硬件按键和自动前进也从主线程一次性取得当前队列和片源。
+    runOnUiThread {
+        if (!destroyed && !isFinishing) switchToPageImpl(pageIndex, autoAdvance)
     }
 }
 
@@ -177,21 +176,15 @@ private fun PlayerActivity.switchToPageImpl(pageIndex: Int, autoAdvance: Boolean
         prepareLocalPageSwitch(resolveLocalPageMedia(pageIndex), autoAdvance) ?: return
     }
 
-    // 队列与切页保持同步：手动选集/自动下一P 都靠这一步把游标挪到同一项。
-    // 少了它，随机/倒序模式下"下一次"会从旧位置算起，历史栈也会错位。
-    playQueue?.select(pageIndex)
-
-    // 切P之前先把"当前这一P"的进度报出去，否则这一P的尾部进度只有 15 秒周期上报兜底，
-    // 切走时的最后十几秒会丢；必须在 currentPageIndex 被改写之前调用（aid/cid 还指向旧P）
-    if (localSwitch == null) reportProgressNow(true, UiText.of("切P前"), rememberLocal = false)
-
-    currentPageIndex = pageIndex
+    if (localSwitch == null) {
+        reportProgressNow(true, UiText.of("切P前"), rememberLocal = false)
+    } else {
+        playQueue?.select(pageIndex)
+        currentPageIndex = pageIndex
+        liked = null
+        refreshLikeIcon()
+    }
     val newTitle = pagenames!![pageIndex]
-
-    // 换一P可能换稿件（番剧/合集每集 aid 不同），点赞的缓存状态跟着作废，
-    // 下一次点「点赞」会重新查 relation，不会拿上一集的「已赞」去取消这一集。
-    liked = null
-    refreshLikeIcon()
 
     // 本地文件夹连播的根层切的是"下一条视频"，说「切换到 P2」会让人以为在切分P
     if (localPlaylist != null && localLayerIndex < 0) {
@@ -214,10 +207,16 @@ private fun PlayerActivity.switchToPageImpl(pageIndex: Int, autoAdvance: Boolean
  * 2. 虚拟合集（收藏夹）：cids中存储的是aid，需要通过aid获取视频信息
  */
 internal fun PlayerActivity.switchToOnlinePage(pageIndex: Int, newTitle: String) {
+    val list = cids ?: return
+    val cidValue = list.getOrNull(pageIndex) ?: return
+    val collection = isVirtualCollectionMode
+    val current = vodRequest(startupDefaultQn())
+    val generation = ++vodRouting.navigationToken
+    fun valid() = !destroyed && !isFinishing && generation == vodRouting.navigationToken &&
+        list === cids && list.getOrNull(pageIndex) == cidValue
     CenterThreadPool.run {
         try {
-            val playerData = PlayerData()
-            val cidValue = cids!![pageIndex]
+            val playerData = if (collection) PlayerData() else current.playerData()
 
             // 这条能不能"进得去"（多P 视频 / 属于某个真实合集）。**只记录，不自动进**——
             // 用户明确要求"点击后主动进入"（26.10.16）：自动进会在你只想顺着收藏夹听的时候
@@ -228,7 +227,7 @@ internal fun PlayerActivity.switchToOnlinePage(pageIndex: Int, newTitle: String)
             // 非 null = 换了一条视频，**原样采用（允许 0）**，不许退回上一条的作者
             var newVideoAuthorMid: Long? = null
 
-            if (isVirtualCollectionMode) {
+            if (collection) {
                 // 虚拟合集模式：cids 里存的是每个视频的 **aid**，要拿它反查该视频的首个 cid
                 playerData.aid = cidValue
                 playerData.cid = 0 // 需要从API获取
@@ -242,40 +241,23 @@ internal fun PlayerActivity.switchToOnlinePage(pageIndex: Int, newTitle: String)
                     playerData.cid = videoInfo.cids[0]
                 }
             } else {
-                // 真实多P：cids 里就是真 cid，aid 不变
-                playerData.aid = aid
+                // 同稿件分 P 继承登录账号和番剧信息。
                 playerData.cid = cidValue
             }
-
-            // 合集续看：切到合集里的另一集同样算「看到了这一集」。原先只有详情页按播放
-            // 那一刻会写记录，播放器内换集 / 收藏夹连播一路看下去时记录一直停在旧的一集。
-            // 真实多P 换的是同一个 aid，不必写。
-            videoInfoForEnter?.collection?.let {
-                // 拿不到 ugc_season.id 的合集由 save 内部写降级槽
-                CollectionResumeStore.save(it.id.toLong(), playerData.aid)
-            }
-
             playerData.title = newTitle
-            playerData.mid = mid
-            // 先按"当前作者"带过去；真正的作者在下面 runOnUiThread 里按新条目定稿
-            playerData.uploaderMid = uploaderMid
-            playerData.qn = startupDefaultQn()
-            playerData.pagenames = pagenames
-            playerData.cids = cids
-            playerData.currentPageIndex = currentPageIndex
-
+            playerData.mid = current.mid
+            playerData.qn = current.qn
+            DashPreloadManager.prepare(DashRequest.current(VodRequest.from(playerData)))
             PlayerApi.getNativeVod(playerData, false)
 
-            // 反馈 #151/#152：播放器内「下一集」/队列切集**不经过** JumpToPlayerActivity，
-            // 所以从播放器一路连看下去时，合集详情页的续看位置会一直停在最初进来那一集。
-            // 取流成功就补记一次：真实合集用 collectionId（= ugc_season.id，与
-            // VideoInfoFragment / JumpToPlayerActivity 的写入口径一致）；收藏夹虚拟合集与
-            // UP 主投稿队列没有合集身份，collectionId 为 0，此时只写「最后一次起播」降级槽。
-            // 放在后台线程里（本函数整体在 CenterThreadPool.run 里），写的是同步 SharedPreferences。
-            CollectionResumeStore.save(collectionId, playerData.aid)
-
             runOnUiThread {
-                if (destroyed) return@runOnUiThread
+                if (!valid()) return@runOnUiThread
+                playQueue?.select(pageIndex)
+                currentPageIndex = pageIndex
+                liked = null
+                refreshLikeIcon()
+                videoInfoForEnter?.collection?.let { CollectionResumeStore.save(it.id.toLong(), playerData.aid) }
+                CollectionResumeStore.save(collectionId, playerData.aid)
                 // 必须把 Activity 的 cid 字段同步到新分P：doSwitchPage 之后拉弹幕/字幕/看点
                 // 都用这个字段，finish() 回传给上一页的也是它。不同步的话切P后弹幕、
                 // 字幕、看点以及观看进度上报全都还挂在切P前的那个 cid 上。
@@ -293,18 +275,20 @@ internal fun PlayerActivity.switchToOnlinePage(pageIndex: Int, newTitle: String)
                     uploaderMid = settledUploaderMid
                     updateQueueModeButton()
                 }
-                // 在 UI 线程落地"这条能不能进得去"，供选集卡片画那一行（见 enterableCollection）。
-                // 真实多P 换P 不会重新取 videoInfo（null），此时列表根本没变，要保留原来的
-                // 「进入合集」判断；虚拟合集换条目则一定会重新取，拿不到时按普通条目清空。
-                if (videoInfoForEnter != null || isVirtualCollectionMode)
+                // 虚拟合集换稿件要重算「进入合集 / 分 P」。同一稿件内换 P 保留入口。
+                if (collection) {
                     updateEnterable(videoInfoForEnter)
-                // 在线切 P 没有外挂音轨（26.10.27 架构下在线取流是合一 MP4），传空即可
-                vodRouting.quality = VodRouteQuality(playerData.qn, playerData.servedMuxedQn)
-                currentQuality = vodRouting.quality.muxedDisplay
-                doSwitchPage(newTitle, playerData.videoUrl, playerData.danmakuUrl, "", pageIndex)
+                    pgcPlaybackFlag = false
+                    epid = 0L
+                    seasonId = 0L
+                    seasonType = 0
+                }
+                doSwitchPage(newTitle, playerData.videoUrl, playerData.danmakuUrl, "", pageIndex,
+                    online = playerData)
             }
         } catch (e: Exception) {
             runOnUiThread {
+                if (!valid()) return@runOnUiThread
                 MsgUtil.err(e)
                 MsgUtil.showMsg(UiText.of("切换失败"))
             }
@@ -608,11 +592,12 @@ internal fun PlayerActivity.doSwitchPage(
     newDanmakuUrl: String,
     newAudioTrackUrl: String,
     pageIndex: Int,
-    localSwitch: LocalPageSwitchProgress.Prepared? = null
+    localSwitch: LocalPageSwitchProgress.Prepared? = null,
+    online: PlayerData? = null
 ) {
     if (destroyed) return
 
-    if (localSwitch != null) {
+    if (localSwitch != null || online != null) {
         // 旧页已经保存。新页 prepare 前不再持有旧页的播放时间或一次性定位。
         isPrepared = false
         isPlaying = false
@@ -621,7 +606,7 @@ internal fun PlayerActivity.doSwitchPage(
         pendingExplicitSeekMs = 0L
         pendingInternalResumeMs = -1L
         restoredFromSaveState = false
-        pendingLocalPageResumeMs = localSwitch.historyMs
+        pendingLocalPageResumeMs = localSwitch?.historyMs ?: 0L
     }
 
     resetDashState()
@@ -632,15 +617,24 @@ internal fun PlayerActivity.doSwitchPage(
     externalAudioSpeedHintShown = false
     // 新分页不能继续复用上一页的外部音轨，但要用**本页**的音轨（没有则置空）
     audioTrackUrl = newAudioTrackUrl.takeIf { it.isNotEmpty() }
-    ijkPlayer?.stop()
-    ijkPlayer?.release()
+    val oldPlayer = ijkPlayer
+    ijkPlayer = null
+    runCatching { oldPlayer?.stop() }
+    releaseIjkPlayerAsync(oldPlayer)
     releaseDanmaku()
 
     video_url = newVideoUrl
     // 换了分P/文件就是另一条流：旧候选表与"已试线路"作废（新页面的地址由调用方重新给进来）；
     // 死 host 的记忆保留——它是"这台机器本次播放内不给数据"，与哪一分P 无关
-    videoUrlCandidates = ArrayList()
+    videoUrlCandidates = ArrayList(online?.videoUrlCandidates.orEmpty())
     videoLineTried.clear()
+    if (online != null) {
+        videoLineTried.add(newVideoUrl)
+        vodRouting.quality = VodRouteQuality(online.qn, online.servedMuxedQn)
+        currentQuality = vodRouting.quality.muxedDisplay
+        qnStrList = online.qnStrList
+        qnValueList = online.qnValueList
+    }
     danmaku_url = newDanmakuUrl
     // 切P 后本地视频的目录与落盘去重都要跟着换：每个分P 各有自己的 `.video_meta.json`，
     // 沿用上一P 的目录会把这一P 的位置写进别人的文件
@@ -736,11 +730,14 @@ internal fun PlayerActivity.doSwitchPage(
 
     setDisplay()
 
+    val sourceGeneration = vodRouting.navigationToken
     layout_control.postDelayed({
+        if (destroyed || sourceGeneration != vodRouting.navigationToken) return@postDelayed
         CenterThreadPool.run {
-            if (destroyed) return@run
+            if (destroyed || sourceGeneration != vodRouting.navigationToken) return@run
 
             runOnUiThread {
+                if (destroyed || sourceGeneration != vodRouting.navigationToken) return@runOnUiThread
                 loading_text0.text = UiText.of("装填弹幕中")
                 loading_text1.text = "(≧∇≦)"
             }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
 import androidx.recyclerview.widget.RecyclerView
+import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 
 /**
@@ -22,6 +23,10 @@ class RotaryRecyclerView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : RecyclerView(context, attrs, defStyleAttr) {
+
+    init {
+        setItemViewCacheSize(PerformanceManager.getRecyclerViewCacheSize())
+    }
 
     internal var canLoadNext: () -> Boolean = { false }
     internal var onRotaryEnd: (() -> Unit)? = null

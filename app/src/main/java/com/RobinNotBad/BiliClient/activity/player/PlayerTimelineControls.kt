@@ -97,7 +97,7 @@ internal fun PlayerActivity.seekByStep(deltaSeconds: Int) {
 private fun PlayerActivity.syncDashAudio() {
     val follower = vodRouting.audioFollower ?: return
     val player = ijkPlayer ?: return
-    if (destroyed || !isPrepared || player !== pairPlayer) return
+    if (destroyed || !isPrepared || player !== vodRouting.owner) return
     if (currentSpeed != PlayerSpeedPolicy.DEFAULT_SPEED || longPressBoostSpeed != 0f) {
         follower.reset()
         return
@@ -469,6 +469,10 @@ internal fun PlayerActivity.seekToVideo(position: Long, userInitiated: Boolean =
     }
     // #143：跳转前后要比较「是否跨了分段」，所以必须在 markSeekTarget 改掉 video_now 之前取。
     val previousPosition = video_now.toLong()
+    if (finishWatching && userInitiated && position in 0L until video_all.toLong()) {
+        finishWatching = false
+        syncKeepScreenOn()
+    }
     // 用户手动拖进片头/片尾就算「已处理」，否则下一轮定时器会立刻把他弹走。
     // 自动跳过自己调用时不标记（userInitiated=false），两路不互相污染。
     onUserSeekTo(position, userInitiated)
@@ -552,6 +556,7 @@ internal fun PlayerActivity.rebuildDanmakuTimeline(position: Long): Boolean {
  * 不更新 `video_now` 的后果见 [seekToVideo]：弹幕时钟（媒体时钟）会继续按旧位置推进。
  */
 internal fun PlayerActivity.markSeekTarget(position: Long) {
+    board?.interrupt()
     val now = android.os.SystemClock.elapsedRealtime()
     seekReadback.begin(video_now, position.toInt(), now, SEEK_SETTLE_TOLERANCE_MS)
     video_now = position.toInt()

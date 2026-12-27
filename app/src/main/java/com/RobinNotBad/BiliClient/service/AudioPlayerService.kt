@@ -646,7 +646,7 @@ class AudioPlayerService : Service() {
                 }
 
                 // 顺便在后台把当前正在听的音频也落盘缓存，回头再听或拖动进度条零流量
-                if (AudioPrefetchManager.isEnabled()) {
+                if (!stream.muxed && AudioPrefetchManager.isEnabled()) {
                     AudioPrefetchManager.cacheToDisk(this@AudioPlayerService, resolvedTrack, stream.urls)
                 }
             } catch (t: Throwable) {

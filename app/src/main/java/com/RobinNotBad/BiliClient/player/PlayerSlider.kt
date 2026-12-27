@@ -90,9 +90,9 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
         val active = if (enabled) primary else ColorUtils.setAlphaComponent(onSurface, 97)
         val inactive = if (enabled) secondary else ColorUtils.setAlphaComponent(onSurface, 31)
         val progressX = width * (bar.progress.toFloat() / bar.max)
-        val handleRadius = (if (pressed) 1f else 2f) * density
-        val gap = handleRadius + 4f * density
-        val trackRadius = (if (video) 3f else 8f) * density
+        val handleRadius = (if (pressed) 1f else if (video) 1.5f else 2f) * density
+        val gap = handleRadius + (if (video) 2f else 4f) * density
+        val trackRadius = (if (video) 2f else 8f) * density
         val start = -trackRadius
         val end = width + trackRadius
         val rightStart = progressX + gap
@@ -116,9 +116,10 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
 
         if (pressed || bar.isFocused && enabled) {
             paint.color = ripple
-            canvas.drawCircle(progressX, center, min(center, 20f * density), paint)
+            val rippleRadius = (if (video) 6f else 20f) * density
+            canvas.drawCircle(progressX, center, min(center, rippleRadius), paint)
         }
-        val handleHeight = min(height - 4f * density, (if (video) 24f else 44f) * density)
+        val handleHeight = min(height - 4f * density, (if (video) 9f else 44f) * density)
         segment(canvas, progressX - handleRadius, progressX + handleRadius, center, handleHeight / 2f, active)
     }
 

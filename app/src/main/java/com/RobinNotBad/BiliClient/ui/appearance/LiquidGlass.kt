@@ -34,26 +34,44 @@ import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.R as MaterialR
+import java.lang.ref.WeakReference
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 每个窗口只生成一张降采样背景。透镜由最近的滚动容器绘制，跟随行缩放和越界回弹。
+ * 背景相同的窗口共享降采样位图。透镜由最近的滚动容器绘制，跟随行缩放和越界回弹。
  * 背景来自本应用的壁纸和光晕层，避免读回整个窗口或把上一帧的玻璃反复折射进去。
  */
 internal class LiquidGlass private constructor(
     private val content: ViewGroup,
     private val backdrop: Drawable,
+    private val backgroundKey: BackgroundKey,
     /** 当前窗口是否按亮色夜间位绘制：决定玻璃底色与描边取亮色还是暗色主题角色。 */
     private val light: Boolean
 ) : ViewTreeObserver.OnPreDrawListener {
+    private data class BackgroundKey(
+        val wallpaper: BackgroundImage.TextureKey?, val theme: String?, val glowSource: String?, val light: Boolean
+    )
+
+    private data class Snapshot(
+        val background: BackgroundKey, val width: Int, val height: Int, val image: WeakReference<Bitmap>
+    )
+
     companion object {
-        fun install(activity: Activity, wallpaper: Drawable?, glow: Drawable?, light: Boolean) {
+        // 只在主线程预绘制时读写。上一窗口释放后允许系统回收；各窗口的采样矩阵独立。
+        private var snapshot: Snapshot? = null
+
+        fun install(activity: Activity, wallpaper: Drawable?, glowSource: String?, light: Boolean) {
             val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
             val image = wallpaper ?: Aurora(light)
+            val theme = if (glowSource != null) ColorScheme.getCurrentThemeName() else null
+            val glow = if (theme != null && glowSource != null) {
+                AmbientGlow.createOverlayDrawable(theme, light, glowSource)
+            } else null
             val backdrop = if (glow == null) image else LayerDrawable(arrayOf(image, glow))
             activity.window.setBackgroundDrawable(backdrop)
-            val glass = LiquidGlass(content, backdrop, light)
+            val key = BackgroundKey(BackgroundImage.textureKey(wallpaper), theme, glowSource, light)
+            val glass = LiquidGlass(content, backdrop, key, light)
             content.background = glass.rootLayer
             content.viewTreeObserver.addOnPreDrawListener(glass)
         }
@@ -115,10 +133,11 @@ internal class LiquidGlass private constructor(
         return true
     }
 
-    private fun prepareTexture(width: Int, height: Int) {
-        windowWidth = width
-        windowHeight = height
-        val scale = min(0.5f, 400f / maxOf(width, height))
+    private fun backdropBitmap(width: Int, height: Int, scale: Float): Bitmap {
+        val saved = snapshot
+        if (saved != null && saved.width == width && saved.height == height && saved.background == backgroundKey) {
+            saved.image.get()?.takeUnless { it.isRecycled }?.let { return it }
+        }
         val image = Bitmap.createBitmap(
             (width * scale).roundToInt().coerceAtLeast(1),
             (height * scale).roundToInt().coerceAtLeast(1),
@@ -129,6 +148,15 @@ internal class LiquidGlass private constructor(
         canvas.scale(scale, scale)
         backdrop.setBounds(0, 0, width, height)
         backdrop.draw(canvas)
+        snapshot = Snapshot(backgroundKey, width, height, WeakReference(image))
+        return image
+    }
+
+    private fun prepareTexture(width: Int, height: Int) {
+        windowWidth = width
+        windowHeight = height
+        val scale = min(0.5f, 400f / maxOf(width, height))
+        val image = backdropBitmap(width, height, scale)
         val sampler = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         texture = sampler
         textureScale = scale
@@ -177,6 +205,8 @@ internal class LiquidGlass private constructor(
 
         private var sampledScrollX = 0
         private var sampledScrollY = 0
+        private val viewport = Rect()
+        private val clips = ArrayList<Rect>()
 
         fun update(scaleX: Float, scaleY: Float) {
             if (scaleX <= 0f || scaleY <= 0f) return
@@ -197,12 +227,50 @@ internal class LiquidGlass private constructor(
             sampledScrollX = host.scrollX
             sampledScrollY = host.scrollY
             count = 0
+            // 普通滚动只移动原点。逐层传递裁剪区，每层复用一个 Rect，避免每个控件都向根回溯两次。
+            // 带动画、旋转、圆屏缩放的分支继续由框架换算，宿主的回弹仍由系统合成。
+            val simple = Build.VERSION.SDK_INT >= 21 && hostScaleX == 1f && hostScaleY == 1f &&
+                host.matrix.isIdentity && host.getGlobalVisibleRect(viewport)
             // 宿主及其祖先的透明度由系统在合成时处理，层内只累乘子节点。
-            for (index in 0 until host.childCount) collect(host.getChildAt(index), 1f, hostScaleX, hostScaleY)
+            collectChildren(host, 1f, hostScaleX, hostScaleY, origin[0], origin[1], if (simple) viewport else null, 0)
         }
 
-        private fun collect(view: View, parentAlpha: Float, parentScaleX: Float, parentScaleY: Float) {
-            if (view.visibility != View.VISIBLE || view.alpha <= 0f || view.width == 0 || view.height == 0) return
+        private fun collectChildren(
+            group: ViewGroup, alpha: Float, scaleX: Float, scaleY: Float,
+            left: Int, top: Int, parentClip: Rect?, depth: Int
+        ) {
+            val clip = if (parentClip != null && Build.VERSION.SDK_INT >= 21 && group.clipChildren &&
+                group.clipBounds == null) {
+                if (clips.size == depth) clips.add(Rect())
+                val current = clips[depth]
+                val right = left + group.width
+                val bottom = top + group.height
+                if (group.clipToPadding) {
+                    current.set(left + group.paddingLeft, top + group.paddingTop,
+                        right - group.paddingRight, bottom - group.paddingBottom)
+                } else {
+                    current.set(left, top, right, bottom)
+                }
+                if (!current.intersect(parentClip)) return
+                current
+            } else null
+            val x = left - group.scrollX
+            val y = top - group.scrollY
+            for (index in 0 until group.childCount) {
+                val child = group.getChildAt(index)
+                if (child.visibility != View.VISIBLE || child.alpha <= 0f || child.width == 0 || child.height == 0) continue
+                if (child !is ViewGroup && child !is MaterialButton && child !is RadioButton && child !is EditText) continue
+                val localClip = if (clip != null && child.matrix.isIdentity) clip else null
+                if (localClip != null && !localClip.intersects(
+                        x + child.left, y + child.top, x + child.right, y + child.bottom)) continue
+                collect(child, alpha, scaleX, scaleY, x + child.left, y + child.top, localClip, depth + 1)
+            }
+        }
+
+        private fun collect(
+            view: View, parentAlpha: Float, parentScaleX: Float, parentScaleY: Float,
+            left: Int, top: Int, clip: Rect?, depth: Int
+        ) {
             val alpha = parentAlpha * view.alpha
             // 圆屏和聚焦动画可能作用于整行，行内按钮的实际尺寸还包含父布局的缩放。
             val scaleX = parentScaleX * view.scaleX
@@ -210,30 +278,37 @@ internal class LiquidGlass private constructor(
             when (view) {
                 is RecyclerView, is ScrollView, is NestedScrollView, is HorizontalScrollView ->
                     layerFor(view as ViewGroup).update(scaleX, scaleY)
-                is MaterialCardView -> addPanel(view, view.radius, alpha, scaleX, scaleY)
+                is MaterialCardView -> addPanel(view, view.radius, alpha, scaleX, scaleY, left, top, clip)
                 is MaterialButton -> {
                     val tint = view.backgroundTintList ?: return
                     if (Color.alpha(tint.defaultColor) in 1..254) {
-                        addPanel(view, view.cornerRadius.toFloat(), alpha, scaleX, scaleY, view.insetTop, view.insetBottom)
+                        addPanel(view, view.cornerRadius.toFloat(), alpha, scaleX, scaleY, left, top, clip,
+                            view.insetTop, view.insetBottom)
                     }
                 }
-                is RadioButton -> if (view.id == R.id.text) addPanel(view, choiceRadius, alpha, scaleX, scaleY)
+                is RadioButton -> if (view.id == R.id.text) addPanel(view, choiceRadius, alpha, scaleX, scaleY, left, top, clip)
                 is EditText -> when (view.id) {
                     R.id.search_input, R.id.keywordInput, R.id.short_link_input, R.id.bangumiSearchInput ->
-                        addPanel(view, view.height / 2f, alpha, scaleX, scaleY)
+                        addPanel(view, view.height / 2f, alpha, scaleX, scaleY, left, top, clip)
                 }
-                is ViewGroup -> for (index in 0 until view.childCount) {
-                    collect(view.getChildAt(index), alpha, scaleX, scaleY)
-                }
+                is ViewGroup -> collectChildren(view, alpha, scaleX, scaleY, left, top, clip, depth)
             }
         }
 
         private fun addPanel(
             view: View, radius: Float, alpha: Float, scaleX: Float, scaleY: Float,
+            xInWindow: Int, yInWindow: Int, clip: Rect?,
             top: Int = 0, bottom: Int = 0
         ) {
-            if (!view.getGlobalVisibleRect(visible)) return
-            view.getLocationInWindow(location)
+            if (clip != null) {
+                visible.set(xInWindow, yInWindow, xInWindow + view.width, yInWindow + view.height)
+                if (!visible.intersect(clip)) return
+                location[0] = xInWindow
+                location[1] = yInWindow
+            } else {
+                if (!view.getGlobalVisibleRect(visible)) return
+                view.getLocationInWindow(location)
+            }
             val left = location[0].toFloat()
             val y = location[1].toFloat()
             boundsInContent.set(left, y + top * scaleY, left + view.width * scaleX, y + (view.height - bottom) * scaleY)
@@ -316,9 +391,12 @@ internal class LiquidGlass private constructor(
         gleam: FloatArray,
         lumaCap: Float
     ) : Lens {
-        private val shader = RuntimeShader(
-            view.resources.openRawResource(R.raw.liquid_lens).bufferedReader().use { it.readText() }
-        ).apply {
+        companion object {
+            private var source: String? = null
+        }
+
+        private val shader = RuntimeShader(source ?: view.resources.openRawResource(R.raw.liquid_lens)
+            .bufferedReader().use { it.readText() }.also { source = it }).apply {
             setInputShader("backdrop", texture)
             setFloatUniform("textureScale", scale, scale)
             setFloatUniform("density", density)

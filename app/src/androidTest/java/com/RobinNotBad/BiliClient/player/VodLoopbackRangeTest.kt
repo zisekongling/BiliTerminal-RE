@@ -14,8 +14,8 @@ import java.io.ByteArrayOutputStream
 
 /** FFmpeg opens with no Range or bytes=N-. This origin accepts only closed ranges inside its file. */
 class VodLoopbackRangeTest {
-    private class Origin(private val ignoreRange: Boolean = false) : Closeable {
-        val media = ByteArray(3079) { (it * 17 + it / 256).toByte() }
+    private class Origin(private val ignoreRange: Boolean = false, size: Int = 3079) : Closeable {
+        val media = ByteArray(size) { (it * 17 + it / 256).toByte() }
         val ranges: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val url = "https://fixture.invalid/sample.mp4"
         val client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -93,6 +93,35 @@ class VodLoopbackRangeTest {
             val expected = listOf("bytes=0-0", "bytes=0-0", "bytes=70-3078")
             assertEquals(expected + expected, origin.ranges.toList())
         }
+    }
+
+    @Test fun compatibilityWindowsReuseBothHeadersAcrossSeeks() = Origin(size = 32 * 1024).use { origin ->
+        java.nio.ByteBuffer.wrap(origin.media).apply {
+            putInt(8).putInt(0x66747970)
+            putInt(8).putInt(0x6d6f6f76)
+            putInt(56).putInt(0x73696478)
+            putInt(0).putInt(1).putInt(1000).putInt(0).putInt(0)
+            putInt(2).putInt(100).putInt(1200).putInt(0)
+            putInt(70).putInt(800).putInt(0)
+        }
+        val urls = listOf(origin.url)
+        fun checkWindow(proxy: DashPlaybackProxy, expectedStart: Long) {
+            val base = proxy.url(compat = true).substringBeforeLast('/')
+            for (track in listOf("audio", "video")) {
+                val playlist = get("$base/$track.m3u8")
+                assertEquals(200, playlist.first)
+                assertTrue(playlist.second.toString(Charsets.UTF_8).contains("#EXT-X-BYTERANGE"))
+            }
+            assertEquals(expectedStart, proxy.timelineStartMs)
+        }
+        val headers = DashPlaybackProxy(urls, urls, 2000, null, client = origin.client).use {
+            checkWindow(it, 0L)
+            it.snapshot()
+        }
+        DashPlaybackProxy(urls, urls, 2000, null, headers, client = origin.client, resumeMs = 1400).use {
+            checkWindow(it, 1200L)
+        }
+        assertEquals(listOf("bytes=0-16383", "bytes=0-16383"), origin.ranges.toList())
     }
 
     @Test fun rangeIgnoringOriginDoesNotShiftSeekedBytes() = Origin(ignoreRange = true).use { origin ->

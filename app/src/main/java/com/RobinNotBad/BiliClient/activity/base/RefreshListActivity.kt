@@ -70,14 +70,6 @@ open class RefreshListActivity : BaseActivity() {
         recyclerView = findViewById(R.id.recyclerView)
         recyclerView.setHasFixedSize(true)
 
-        // 根据设备性能动态设置缓存大小，替代废弃的drawing cache
-        val cacheSize = PerformanceManager.getRecyclerViewCacheSize()
-        recyclerView.setItemViewCacheSize(cacheSize)
-
-        // 使用RecycledViewPool共享ViewHolder池以减少内存分配
-        val viewPool = androidx.recyclerview.widget.RecyclerView.RecycledViewPool()
-        recyclerView.setRecycledViewPool(viewPool)
-
         recyclerView.layoutManager = getLayoutManager()
         ImageAutoLoadScrollListener.installIfEnabled(recyclerView)
 

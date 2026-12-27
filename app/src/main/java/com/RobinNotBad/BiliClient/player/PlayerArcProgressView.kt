@@ -194,7 +194,7 @@ class PlayerArcProgressView @JvmOverloads constructor(
         val data = heatData ?: return
         if (data.isEmpty()) return
         heat.strokeWidth = 1.6f * unit
-        val outer = 103f * unit
+        val outer = 101.5f * unit
         val last = data.size - 1
         for (index in data.indices) {
             val degree = START_DEGREE + SWEEP_DEGREE * index / last.coerceAtLeast(1)
@@ -217,9 +217,9 @@ class PlayerArcProgressView @JvmOverloads constructor(
         val radians = Math.toRadians(degree.toDouble())
         val x = centerX + radius * cos(radians).toFloat()
         val y = centerY - radius * sin(radians).toFloat()
-        val size = (if (dragging) 6f else 4f) * unit
+        val size = (if (dragging) 4f else 3f) * unit
         canvas.drawCircle(x, y, size, thumbFill)
-        thumbStroke.strokeWidth = 2f * unit
+        thumbStroke.strokeWidth = 1.5f * unit
         canvas.drawCircle(x, y, size, thumbStroke)
     }
 

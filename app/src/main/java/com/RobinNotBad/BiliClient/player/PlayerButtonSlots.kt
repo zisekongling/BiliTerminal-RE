@@ -75,6 +75,9 @@ class PlayerButtonSlots(
     /** 重摆/展开/收起之后回调（播放页拿它对一次左右两列的中线，并按展开状态调整左列层级）。 */
     var onLayoutChanged: (() -> Unit)? = null
 
+    /** 仅手动点「更多」时续时，重排和自动收起时不能再启动计时。 */
+    var onGroupClick: (() -> Unit)? = null
+
     /** 正在槽位里的「真身」，清场时要送回池子。 */
     private val placedPrimaries = HashSet<View>()
 
@@ -352,7 +355,10 @@ class PlayerButtonSlots(
         contentDescription = context.getString(R.string.desc_player_group_expand)
         tag = index
         layoutParams = cellParams(this, region)
-        setOnClickListener { toggleGroup(regionKey, index, keys) }
+        setOnClickListener {
+            onGroupClick?.invoke()
+            toggleGroup(regionKey, index, keys)
+        }
     }
 
     private fun toggleGroup(regionKey: PlayerUiLayout.Region, index: Int, keys: List<String>) {
