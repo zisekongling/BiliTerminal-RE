@@ -191,4 +191,14 @@ object RotaryEventPolicy {
     /** 位移达到 [SMOOTH_SCROLL_MIN_DY] 才用平滑动画；小于它（含 0）直接 `scrollBy`。 */
     fun shouldSmoothScroll(dy: Int): Boolean = abs(dy) >= SMOOTH_SCROLL_MIN_DY
 
+    /** 表冠滚动震动反馈的最小间隔（毫秒），防止快转时连续高频抖动。 */
+    const val ROTARY_HAPTIC_INTERVAL_MS = 150L
+
+    /** 统一节流判定：首次、时钟回拨或距上次反馈达到间隔时允许触发一次短震。 */
+    fun shouldEmitHaptic(
+        lastTickMs: Long,
+        nowMs: Long,
+        minIntervalMs: Long = ROTARY_HAPTIC_INTERVAL_MS
+    ): Boolean = lastTickMs < 0L || nowMs < lastTickMs || nowMs - lastTickMs >= minIntervalMs
+
 }
