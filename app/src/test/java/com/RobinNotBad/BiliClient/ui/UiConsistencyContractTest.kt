@@ -53,6 +53,14 @@ class UiConsistencyContractTest {
             raw.substringAfter('/') == id
         }
 
+    /** 校验占位控件引用的布局，操作条和每个动作都必须实际存在。 */
+    private fun Document.listBar(id: String): Element? {
+        val stub = elementById(id + "Stub") ?: return null
+        if (stub.tagName != "ViewStub") return null
+        val layout = stub.attr(ANDROID_NS, "layout")?.removePrefix("@layout/") ?: return null
+        return parse(File(layoutDir, "$layout.xml")).elementById(id)
+    }
+
     private fun Element.descendantElements(): List<Element> {
         val out = ArrayList<Element>()
         fun visit(node: org.w3c.dom.Node) {
@@ -275,7 +283,7 @@ class UiConsistencyContractTest {
     fun multiEntryBarDeclaresListenAllAsALayoutAction() {
         val file = File(layoutDir, "activity_simple_refresh.xml")
         val doc = parse(file)
-        val bar = doc.elementById("multiEntryBar")
+        val bar = doc.listBar("multiEntryBar")
         assertTrue("找不到 @id/multiEntryBar，契约可能已过期", bar != null)
         val actionIds = bar!!.descendantElements()
             .filter { it.tagName == "TextView" }
@@ -307,7 +315,7 @@ class UiConsistencyContractTest {
             assertTrue("找不到 ${file.absolutePath}", file.isFile)
             val doc = parse(file)
             for (barId in barIds) {
-                val bar = doc.elementById(barId)
+                val bar = doc.listBar(barId)
                 assertTrue("$fileName 缺少 @id/$barId，契约可能已过期", bar != null)
                 val textActions = bar!!.descendantElements().filter { el ->
                     el.tagName == "TextView" &&

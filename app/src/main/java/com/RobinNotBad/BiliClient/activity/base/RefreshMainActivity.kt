@@ -49,8 +49,8 @@ open class RefreshMainActivity : InstanceActivity() {
      * 本页用哪个列表布局。
      *
      * 默认是 activity_simple_main_refresh（无筛选/排序条的一级页布局）。需要工具条的一级页
-     * （如稍后再看要筛选条）把它覆写成 activity_simple_refresh —— 那边多出来的 sortBar /
-     * manageBar 等节点不 findViewById 就不会参与布局逻辑，而本基类要的
+     * （如稍后再看要筛选条）把它覆写成 activity_simple_refresh 并展开所需操作条的 ViewStub。
+     * 本基类要的
      * emptyTip / loadMoreTip / top / pageName / timeText 两边都有。
      */
     protected open fun contentLayoutRes(): Int = R.layout.activity_simple_main_refresh

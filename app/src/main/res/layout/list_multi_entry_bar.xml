@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/multiEntryBar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingHorizontal="@dimen/activity_padding_horizontal"
+    android:paddingVertical="2dp"
+    android:orientation="horizontal"
+    android:visibility="gone"
+    tools:visibility="visible">
+
+    <TextView
+        android:id="@+id/multiEntrySelect"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:minHeight="@dimen/action_bar_min_height"
+        android:paddingVertical="@dimen/action_bar_padding_v"
+        android:background="?attr/selectableItemBackground"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="@string/uitext_favoritevideolistactivity_009"
+        android:textSize="@dimen/action_bar_text"
+        android:textColor="?android:attr/textColorSecondary" />
+
+    <TextView
+        android:id="@+id/multiEntryListenAll"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:minHeight="@dimen/action_bar_min_height"
+        android:paddingVertical="@dimen/action_bar_padding_v"
+        android:background="?attr/selectableItemBackground"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="@string/audio_entry_listen_all"
+        android:textSize="@dimen/action_bar_text"
+        android:textColor="?android:attr/textColorSecondary" />
+
+</LinearLayout>

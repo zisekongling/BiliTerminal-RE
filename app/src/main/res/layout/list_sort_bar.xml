@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/sortBar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingHorizontal="@dimen/activity_padding_horizontal"
+    android:paddingVertical="0dp"
+    android:orientation="horizontal"
+    android:visibility="gone"
+    tools:visibility="visible">
+
+    <TextView
+        android:id="@+id/sortFavTime"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="@dimen/segmented_bar_min"
+        android:paddingVertical="0dp"
+        android:background="?attr/selectableItemBackground"
+        android:text="@string/text_activitysimplerefresh_03"
+        android:textSize="@dimen/text_body"
+        android:textColor="?android:attr/textColorSecondary"
+        app:autoSizeMaxTextSize="@dimen/text_body"
+        app:autoSizeMinTextSize="8sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+    <TextView
+        android:id="@+id/sortView"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="@dimen/segmented_bar_min"
+        android:paddingVertical="0dp"
+        android:background="?attr/selectableItemBackground"
+        android:text="@string/text_activitycreativecenter_08"
+        android:textSize="@dimen/text_body"
+        android:textColor="?android:attr/textColorSecondary"
+        app:autoSizeMaxTextSize="@dimen/text_body"
+        app:autoSizeMinTextSize="8sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+    <TextView
+        android:id="@+id/sortPubtime"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="@dimen/segmented_bar_min"
+        android:paddingVertical="0dp"
+        android:background="?attr/selectableItemBackground"
+        android:text="@string/text_activitysimplerefresh_02"
+        android:textSize="@dimen/text_body"
+        android:textColor="?android:attr/textColorSecondary"
+        app:autoSizeMaxTextSize="@dimen/text_body"
+        app:autoSizeMinTextSize="8sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+</LinearLayout>

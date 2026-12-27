@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewStub
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.TextViewCompat
@@ -329,6 +330,7 @@ open class LocalListActivity : InstanceActivity() {
         // 先记一行不碰 intent 的：下面取 folderPageName 要解析 Intent，万一坏在解析上也能留下「进过页面」。
         Logu.i("cache-page", "onCreate 进入")
         setContentView(R.layout.activity_simple_main_refresh)
+        findViewById<ViewStub>(R.id.multiSelectBarStub).inflate()
 
         // 记下这层缓存页，文件夹页销毁时把「最近实例」还回来（见 companion 里的 cachePageRef）
         if (!isFolderPage) cachePageRef = WeakReference(this)

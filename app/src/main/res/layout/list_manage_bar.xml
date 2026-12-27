@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/manageBar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingHorizontal="@dimen/activity_padding_horizontal"
+    android:paddingVertical="2dp"
+    android:orientation="horizontal"
+    android:visibility="gone"
+    tools:visibility="visible">
+
+    <TextView
+        android:id="@+id/manageToggle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:minHeight="@dimen/action_bar_min_height"
+        android:paddingVertical="@dimen/action_bar_padding_v"
+        android:background="?attr/selectableItemBackground"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="@string/uitext_favoritevideolistactivity_009"
+        android:textSize="@dimen/action_bar_text"
+        android:textColor="?android:attr/textColorSecondary" />
+
+    <!-- 「全选(n/n)」（26.11.11，反馈 #94）：只有下载列表页会点亮它（其它页面 findViewById
+         取到即为 gone）。一键勾中当前列表全部条目，全勾中后文字变「全不选」，再点取消全部。 -->
+    <TextView
+        android:id="@+id/manageSelectAll"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:minHeight="@dimen/action_bar_min_height"
+        android:paddingVertical="@dimen/action_bar_padding_v"
+        android:background="?attr/selectableItemBackground"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="@string/btn_select_all"
+        android:textSize="@dimen/action_bar_text"
+        android:textColor="?android:attr/textColorSecondary"
+        android:visibility="gone"
+        tools:visibility="visible" />
+
+    <TextView
+        android:id="@+id/manageDelete"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:minHeight="@dimen/action_bar_min_height"
+        android:paddingVertical="@dimen/action_bar_padding_v"
+        android:background="?attr/selectableItemBackground"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="@string/settingtext_accountswitchactivity_003"
+        android:textSize="@dimen/action_bar_text"
+        android:textColor="?android:attr/textColorSecondary" />
+
+</LinearLayout>

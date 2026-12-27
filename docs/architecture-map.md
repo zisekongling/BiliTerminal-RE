@@ -2674,6 +2674,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 - **窗口首帧与液态玻璃（26.12.26）**。`BaseActivity.asyncInflate` 先提交正文解析，再显示加载页，回调只接受当前请求。`AppearanceApplier` 对严格档一次遍历完成外观和层级监听，内容替换时只处理加入的子树。`LiquidGlass` 按窗口尺寸、明暗、背景图像素版本、裁剪、遮罩和光晕参数弱引用最近一张底图，每个窗口各自管理着色器。普通容器从本层可见范围逐级累积滚动和裁剪，跳过屏外子树。缩放、位移、复杂裁剪及旧系统回到控件实际坐标，滚动层在绘制时补采样晚到的位移。
 - **列表首滑与正文淡入（26.12.27）**。`RotaryRecyclerView` 集中设置按位置缓存的离屏行数，使同类卡片尽早回到复用池。`AsyncLayoutInflaterX.fadeIn` 读取加载过渡开关，开启时按三帧淡入并以 300 毫秒兜底，关闭时直接显示正文。
+- **列表操作条按需加载（26.12.27）**。`activity_simple_refresh` 的筛选、排序、分组、管理和多选入口，以及 `activity_simple_main_refresh` 的缓存多选条都由 `ViewStub` 占位。需要操作条的页面在首次取用前调用对应的 `inflate()`，条内按钮继续使用原 ID。关注列表按普通和分组模式选一条，粉丝列表跳过两条，聚合收藏页跳过筛选和排序。
 
 - **菜单行距和液态玻璃随动（26.12.18）**。`MenuActivity` 给相邻行留出 4dp，普通按钮已有的内缩计入间距。`LiquidGlass` 每个窗口共享一张背景纹理，`onPreDraw` 遇到 `ScrollView`、`NestedScrollView`、`HorizontalScrollView` 或 `RecyclerView` 时，把后代控件的透镜交给最近的滚动容器背景绘制。窗口层只画容器外的透镜。行和父布局的缩放计入透镜边界，整层越界拉伸由滚动容器统一处理。
 

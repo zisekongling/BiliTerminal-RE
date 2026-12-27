@@ -8,6 +8,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -63,6 +64,8 @@ class HistoryActivity : RefreshListActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        findViewById<ViewStub>(R.id.filterBarStub).inflate()
+        findViewById<ViewStub>(R.id.multiEntryBarStub).inflate()
 
         setPageName(UiText.of("历史记录"))
 

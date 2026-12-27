@@ -10,6 +10,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
@@ -94,7 +95,11 @@ class FollowUsersActivity : RefreshListActivity() {
         // 只有关注列表能搜：粉丝列表没有对应的服务端接口（bilibili-API 公开快照
         // `docs/user/relation.md` 只有 `followings/search`，没有 `followers/search`），
         // 硬做只能本地过滤已加载的那几页，行为与关注列表不一致，索性不加。
-        if (mode == 0) setupSearchBar()
+        if (mode == 0) {
+            val stub = if (groupMode) R.id.groupBarStub else R.id.filterBarStub
+            findViewById<ViewStub>(stub).inflate()
+            setupSearchBar()
+        }
 
         if (groupMode) {
             setupGroupBar()

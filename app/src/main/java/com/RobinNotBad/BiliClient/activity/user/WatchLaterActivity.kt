@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshMainActivity
@@ -55,6 +56,7 @@ class WatchLaterActivity : RefreshMainActivity() {
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        findViewById<ViewStub>(R.id.filterBarStub).inflate()
         setPageName(UiText.of("稍后再看"))
         // 顶栏左上角按入口分派：本页在 26.11.25 换成了菜单页基类，而 InstanceActivity 子类
         // 不会自动获得顶栏监听（BaseActivity.onStart 只给非 InstanceActivity 装 setTopbarExit），
