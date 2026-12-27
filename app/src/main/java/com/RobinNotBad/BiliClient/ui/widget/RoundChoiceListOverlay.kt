@@ -51,6 +51,7 @@ import java.util.WeakHashMap
  */
 object RoundChoiceListOverlay {
 
+    // 临时分离不会注销挂载监听，保留弱键以免重新挂载时重复安装。
     private val owned = WeakHashMap<View, Boolean>()
 
     /** 该容器是否已由本叠加层接管（供 `RoundListEffect` 跳过，避免双重缩放）。 */
@@ -165,11 +166,10 @@ object RoundChoiceListOverlay {
                 if (parent.viewTreeObserver.isAlive) {
                     parent.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
                 }
-                detachScrollbar(state.scrollbarHost, state.scrollbarOverlay)
+                detachScrollbar(v, state.scrollbarHost, state.scrollbarOverlay)
                 detachAdapterObserver(state)
                 recyclerView.removeCallbacks(refreshTask)
                 state.refreshPending = false
-                owned.remove(recyclerView)
             }
         })
         if (recyclerView.isAttachedToWindow) {
@@ -273,12 +273,11 @@ object RoundChoiceListOverlay {
                 if (scrollView.viewTreeObserver.isAlive) {
                     scrollView.viewTreeObserver.removeOnScrollChangedListener(scrollListener)
                 }
-                detachScrollbar(state.scrollbarHost, state.scrollbarOverlay)
+                detachScrollbar(v, state.scrollbarHost, state.scrollbarOverlay)
                 resetContainerRows(state.fisheyeContainer)
                 detachScrollChildObserver(state)
                 scrollView.removeCallbacks(refreshTask)
                 state.refreshPending = false
-                owned.remove(scrollView)
             }
         })
 
@@ -464,9 +463,11 @@ object RoundChoiceListOverlay {
         host.addView(scrollbar, lp)
     }
 
-    private fun detachScrollbar(host: ViewGroup, scrollbar: ArcScrollbarOverlayView) {
-        if (scrollbar.parent === host) {
-            host.removeView(scrollbar)
+    private fun detachScrollbar(owner: View, host: ViewGroup, scrollbar: ArcScrollbarOverlayView) {
+        // 窗口销毁时祖先仍按原有的子视图数量分发分离事件，同步删除兄弟节点会让遍历读到空槽。
+        // 等本轮分发结束；若列表已重新挂载，继续复用原滚动条。
+        host.post {
+            if (!owner.isAttachedToWindow && scrollbar.parent === host) host.removeView(scrollbar)
         }
     }
 
