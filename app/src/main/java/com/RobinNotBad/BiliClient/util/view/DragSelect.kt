@@ -139,6 +139,13 @@ class DragSelectTouch(
         onToggle = { index -> targetProvider()?.dragSelectAt(index, false) }
     )
 
+    /** 仅投稿多选允许横滑起手；其他列表沿用长按。 */
+    var swipeToSelect = false
+    private var downX = 0f
+    private var downY = 0f
+    private var horizontalCandidate = false
+    private val slop = android.view.ViewConfiguration.get(recyclerView.context).scaledTouchSlop
+
     /** 最近一次触摸的坐标（相对 RecyclerView）。命中行、判断边缘都用它。 */
     private var lastX = 0f
     private var lastY = 0f
@@ -206,18 +213,40 @@ class DragSelectTouch(
             MotionEvent.ACTION_DOWN -> {
                 lastX = e.x
                 lastY = e.y
-                pressing = true
                 // 上一次手势没等到抬手（窗口被抢焦点、列表被刷新）就留着 active，这里兜底收尾
                 if (gesture.active) endGesture()
+                pressing = true
+                downX = lastX
+                downY = lastY
+                // ViewPager 会先于列表收到第一帧 MOVE，等横滑成立再请求就晚了。
+                horizontalCandidate = swipeToSelect && positionUnder(lastX, lastY) >= 0
+                if (horizontalCandidate) rv.parent?.requestDisallowInterceptTouchEvent(true)
             }
             MotionEvent.ACTION_MOVE -> {
                 lastX = e.x
                 lastY = e.y
+                if (horizontalCandidate && !gesture.active) {
+                    val dx = kotlin.math.abs(lastX - downX)
+                    val dy = kotlin.math.abs(lastY - downY)
+                    if (dy > slop) {
+                        horizontalCandidate = false
+                        rv.parent?.requestDisallowInterceptTouchEvent(false)
+                    } else if (dx > slop && dx > dy * 2) {
+                        horizontalCandidate = false
+                        lastX = downX
+                        lastY = downY
+                        begin()
+                    }
+                }
                 // 拖动连选中：抢下这一串事件交给 onTouchEvent 处理，条目不再收到 MOVE
                 if (gesture.active) return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 pressing = false
+                if (horizontalCandidate) {
+                    horizontalCandidate = false
+                    rv.parent?.requestDisallowInterceptTouchEvent(false)
+                }
                 // 抬手 / 取消也要接过来：不接的话条目会走自己的点击判定，长按完抬手跳进详情页
                 if (gesture.active) return true
             }

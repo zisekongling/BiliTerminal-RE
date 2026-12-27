@@ -148,13 +148,13 @@ object VideoCardMenu {
         onReduceRecommend: (() -> Unit)? = null,
         blockAuthorAvailable: Boolean = false,
         onBlockAuthor: ((VideoCard) -> Unit)? = null,
-        batchCards: List<VideoCard>? = null
+        onMultiSelect: (() -> Unit)? = null
     ): Boolean {
         val actions = actionsFor(
             videoCard,
             reduceRecommendAvailable && onReduceRecommend != null,
             blockAuthorAvailable && onBlockAuthor != null,
-            batchCards != null && context is Activity
+            onMultiSelect != null
         )
         if (actions.isEmpty()) return false
         val labels = actions.map { label(context, it) }
@@ -164,7 +164,7 @@ object VideoCardMenu {
         }.toSet()
         val menu = TerminalDialog.menu(context, videoCard.title, labels, danger = danger) { index ->
             when (actions[index]) {
-                Action.MULTI_SELECT -> VideoBatchDialog(context as Activity).select(batchCards.orEmpty(), videoCard)
+                Action.MULTI_SELECT -> onMultiSelect?.invoke()
                 Action.WATCH_LATER -> addToWatchLater(context, videoCard)
                 Action.FAVORITE -> openFavoriteChooser(context, videoCard)
                 Action.CACHE -> VideoQuickCache.handle(context, videoCard)

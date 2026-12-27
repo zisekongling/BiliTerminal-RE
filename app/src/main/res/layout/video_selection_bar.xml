@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom"
+    android:background="?attr/colorSurfaceContainer"
+    android:baselineAligned="false"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/video_batch_exit"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="@dimen/action_bar_min_height"
+        android:paddingTop="@dimen/action_bar_padding_v"
+        android:paddingBottom="@dimen/action_bar_padding_v"
+        android:text="@string/btn_exit"
+        android:textColor="?attr/colorPrimary"
+        android:textSize="@dimen/action_bar_text"
+        app:autoSizeMaxTextSize="@dimen/action_bar_text"
+        app:autoSizeMinTextSize="9sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/video_batch_all"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="@dimen/action_bar_min_height"
+        android:paddingTop="@dimen/action_bar_padding_v"
+        android:paddingBottom="@dimen/action_bar_padding_v"
+        android:text="@string/btn_select_all"
+        android:textColor="?attr/colorPrimary"
+        android:textSize="@dimen/action_bar_text"
+        app:autoSizeMaxTextSize="@dimen/action_bar_text"
+        app:autoSizeMinTextSize="9sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/video_batch_apply"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1.6"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="@dimen/action_bar_min_height"
+        android:paddingTop="@dimen/action_bar_padding_v"
+        android:paddingBottom="@dimen/action_bar_padding_v"
+        android:text="@string/batch_video_select"
+        android:textColor="?attr/colorPrimary"
+        android:textSize="@dimen/action_bar_text"
+        app:autoSizeMaxTextSize="@dimen/action_bar_text"
+        app:autoSizeMinTextSize="9sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+</LinearLayout>
