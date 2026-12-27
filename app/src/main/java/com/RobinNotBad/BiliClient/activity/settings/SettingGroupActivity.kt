@@ -37,6 +37,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
 import com.RobinNotBad.BiliClient.ui.widget.TopbarHeightPolicy
+import com.RobinNotBad.BiliClient.ui.widget.TopbarCornerInset
 import com.RobinNotBad.BiliClient.ui.appearance.CornerStyle
 import com.RobinNotBad.BiliClient.ui.appearance.FontStyle
 import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
@@ -855,10 +856,10 @@ class SettingGroupActivity : RefreshListActivity() {
                 AppearanceManager.setMonetEnabled(checked)
                 recreateAfterSwitchAnim()
             }
-            // 圆屏开关会连带改边距，而边距现在和开关同页（同一行的两个输入框），必须刷新
+            // 重建整页让圆屏与方屏切换都按新模式恢复子控件规则。
             AppearanceTree.Effect.ROUND_MODE -> {
                 applyRoundMode(checked)
-                refresh()
+                recreateAfterSwitchAnim()
                 if (checked) MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_003))
             }
             // 开关本身已由 SettingsAdapter 落盘；按带与整页安全框取的是不同的留白，必须重建
@@ -943,6 +944,16 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun onInputEffect(node: AppearanceTree.Node, raw: String) {
         when (node.effect) {
+            AppearanceTree.Effect.TOPBAR_CORNER_INSET -> raw.trim().toIntOrNull()?.let { value ->
+                val clamped = TopbarCornerInset.clampDp(value)
+                SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_CORNER_INSET, clamped)
+                applyTopbarCornerInset()
+                // 只有越界才重绑本行，回显落盘值；正常逐字输入不动光标。
+                if (clamped != value) {
+                    val position = sections.indexOfFirst { it.id == node.key }
+                    if (position >= 0) adapter?.notifyItemChanged(position)
+                }
+            }
             AppearanceTree.Effect.TOPBAR_HEIGHT -> UiScaleInput.parseTopbarHeight(raw)?.let {
                 SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.clampDp(it))
             }
@@ -1098,6 +1109,7 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
+        SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_CORNER_INSET, 0)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
         AppearanceManager.setDisplayScale(
             uiScale = 1f,

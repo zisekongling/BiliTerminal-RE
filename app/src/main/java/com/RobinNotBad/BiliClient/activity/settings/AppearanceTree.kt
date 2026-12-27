@@ -66,7 +66,7 @@ object AppearanceTree {
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
         UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE,
-        IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
+        IMMERSIVE, TOPBAR_HEIGHT, TOPBAR_CORNER_INSET, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
 
@@ -335,6 +335,11 @@ object AppearanceTree {
             "topbar_height", GROUP_LAYOUT, Kind.INPUT_INT, R.string.setting_topbar_height,
             R.string.desc_setting_topbar_height, SettingsKeys.TOPBAR_HEIGHT, default = "0",
             effect = Effect.TOPBAR_HEIGHT, keywords = "顶栏 标题栏 高度"
+        ),
+        Node(
+            "topbar_corner_inset", GROUP_LAYOUT, Kind.INPUT_INT, R.string.setting_topbar_corner_inset,
+            R.string.desc_setting_topbar_corner_inset, SettingsKeys.TOPBAR_CORNER_INSET, default = "0",
+            effect = Effect.TOPBAR_CORNER_INSET, keywords = "顶栏 圆角 避让 缩进 标题 时间 边距"
         ),
         Node(
             "page_segment_header", GROUP_LAYOUT, Kind.TITLE, R.string.setting_page_segments_title,

@@ -90,6 +90,7 @@ object SettingsKeys {
      * 统一在 `ui/widget/TopbarHeightPolicy`，不要在别处写死数值。
      */
     const val TOPBAR_HEIGHT = "topbar_height"
+    const val TOPBAR_CORNER_INSET = "topbar_corner_inset"
     /**
      * 沉浸式全屏（26.11.14）：隐藏状态栏与导航栏，页面 / 画面铺满整块屏幕。
      *

@@ -40,6 +40,7 @@ import com.RobinNotBad.BiliClient.tutorial.TutorialStore
 import com.RobinNotBad.BiliClient.tutorial.Tutorials
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import com.RobinNotBad.BiliClient.ui.widget.TopbarHeightPolicy
+import com.RobinNotBad.BiliClient.ui.widget.TopbarCornerInset
 import com.RobinNotBad.BiliClient.ui.widget.TopbarIsland
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
@@ -446,19 +447,25 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     /**
-     * 与 [startActivity] 完全一致，但**不吞**异常，把「有没有起得来」交回调用方。
+     * 与 [startActivity] 完全一致，但把「有没有起得来」交回调用方。
      *
      * 给「先打一下、起不来就换招」的调用点用——典型是
      * [com.RobinNotBad.BiliClient.util.ShareSheet] 的「其它app打开 / 系统分享」：起不来就复制链接
      * 兜底。它们若走被兜底的 [startActivity]，会以为已经打开成功，于是**静默地什么都不做**，
-     * 那比崩溃更让人摸不着头脑。
+     * 那比崩溃更让人摸不着头脑。未找到处理者或外部应用拒绝启动时返回 false。
      *
-     * @return true 表示 Intent 已交给系统；false 表示本机没有能处理它的组件
+     * @return true 表示 Intent 已交给系统；false 表示无可用组件或启动被拒绝。
      */
     fun probeStartActivity(intent: Intent): Boolean = try {
-        super.startActivity(intent)
+        // 不能调用 super.startActivity：Activity.startActivity(Intent) 会继续虚调用本类
+        // 的 startActivityForResult 覆写，后者会把 ActivityNotFoundException 吞掉，导致
+        // 这里把「没有处理者」误判成 true。直接调用父类的三参重载，绕过本类兜底。
+        super.startActivityForResult(intent, -1, null)
         true
     } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: SecurityException) {
+        // 外部应用可能存在但不允许当前调用方启动；探测调用点应当把它当成失败继续兜底。
         false
     }
 
@@ -517,9 +524,30 @@ open class BaseActivity : AppCompatActivity() {
         Logu.d("debug", "set_exit")
     }
 
+    // 只处理共用顶栏。播放器和短视频也有 top，但使用独立布局。
+    protected fun applyTopbarCornerInset(roundMode: Boolean = RoundScreenCompat.isRoundModeEnabled(this)) {
+        val bar = findViewById<ViewGroup>(R.id.top) ?: return
+        if (bar.findViewById<View>(R.id.pageName)?.parent !== bar) return
+        val raw = SharedPreferencesUtil.getInt(SettingsKeys.TOPBAR_CORNER_INSET, 0)
+        // onStart 和设置页实时预览都会调用，只增减本设置贡献的部分。
+        val previous = bar.getTag(R.id.tag_topbar_corner_inset) as? Int ?: 0
+        val next = TopbarCornerInset.nextPadding(
+            bar.paddingLeft,
+            bar.paddingRight,
+            previous,
+            raw,
+            resources.displayMetrics.density,
+            roundMode
+        )
+        if (next.appliedPx == previous) return
+        bar.setPadding(next.left, bar.paddingTop, next.right, bar.paddingBottom)
+        bar.setTag(R.id.tag_topbar_corner_inset, next.appliedPx)
+    }
+
     fun setRound() {
         WatchChrome.apply(this)
         val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
+        applyTopbarCornerInset(roundMode)
         val pagename = findViewById<TextView>(R.id.pageName)
         val clock = findViewById<TextView>(R.id.timeText)
         if (pagename != null) {

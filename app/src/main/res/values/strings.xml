@@ -71,6 +71,8 @@
     <string name="setting_immersive_fullscreen">沉浸式全屏</string>
     <string name="desc_setting_immersive_fullscreen">隐藏状态栏和导航栏，页面和播放画面铺满整块屏幕（导航栏不再单独占一条黑边）。\n注意：手表底部导航栏是返回的主要手段，全屏后从屏幕边缘滑动可能需要划两次才有反应（第一次是把导航栏唤出来）。觉得别扭就关掉这个开关，恢复原来的样子。</string>
     <string name="setting_topbar_height">顶栏高度</string>
+    <string name="setting_topbar_corner_inset">圆角避让</string>
+    <string name="desc_setting_topbar_corner_inset">普通顶栏左右各缩进 0～24 dp，避免屏幕圆角挡住标题和时间。默认 0。圆屏布局不缩进，切回方屏后恢复原值。</string>
     <string name="setting_page_segments_title">顶部横滑选择条</string>
     <string name="setting_page_segments_desc">只控制此页顶部选择条的显示，不改变原有手势。</string>
     <string name="setting_page_segments_search">搜索页</string>
@@ -4264,8 +4266,8 @@
 
     <!-- 26.11.16：去微思下载（仅共存版） -->
     <string name="btn_weise_download">去微思下载</string>
-    <string name="msg_weise_open_failed">没有找到能打开微思商店的应用</string>
-    <string name="msg_weise_open_browser">已复制商店链接；本机没装微思商店，已用浏览器打开</string>
+    <string name="msg_weise_open_failed">无法打开微思商店或浏览器</string>
+    <string name="msg_weise_open_browser">已复制商店链接，并用浏览器打开</string>
     <!-- 26.11.23：转发 / 分享面板（五项：复制链接、其它app打开、分享视频、分享至动态、分享至消息） -->
     <string name="share_panel_title">分享</string>
     <string name="share_copy_link">复制链接</string>
