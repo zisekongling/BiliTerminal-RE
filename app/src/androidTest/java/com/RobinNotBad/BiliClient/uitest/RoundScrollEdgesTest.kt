@@ -14,6 +14,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.MenuActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
 import com.RobinNotBad.BiliClient.activity.settings.TodoListActivity
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -22,6 +23,24 @@ import org.junit.Test
 
 /** 用真实布局和本地内容检查视口、遮罩与首末留白，不依赖视频接口。 */
 class RoundScrollEdgesTest {
+    /** 在 API 19 上实际绘制，防止误用 API 21 新增的 saveLayer 重载。 */
+    @Test fun maskDrawsOnLegacyCanvas() {
+        val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            val before = canvas.saveCount
+            val mask = RoundChoiceListOverlay.EdgeMask()
+            mask.update(100, 30, 20)
+            mask.draw(canvas, 100, 0) { canvas.drawColor(Color.WHITE) }
+            assertEquals(before, canvas.saveCount)
+            assertTrue(Color.alpha(bitmap.getPixel(50, 0)) < 10)
+            assertEquals(255, Color.alpha(bitmap.getPixel(50, 50)))
+            assertTrue(Color.alpha(bitmap.getPixel(50, 99)) in 110..160)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun checkBounds(top: View, view: ViewGroup) {
         val xy = IntArray(2)
         top.getLocationInWindow(xy)

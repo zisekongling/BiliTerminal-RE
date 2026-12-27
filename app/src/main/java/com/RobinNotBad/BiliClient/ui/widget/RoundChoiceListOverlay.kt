@@ -12,6 +12,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Build
 import android.view.View
 import java.lang.ref.WeakReference
 import android.view.ViewGroup
@@ -899,7 +900,13 @@ object RoundChoiceListOverlay {
             }
             val y = scrollY.toFloat()
             val right = width.toFloat()
-            val save = canvas.saveLayer(0f, y, right, y + height, null)
+            val save = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                canvas.saveLayer(0f, y, right, y + height, null)
+            } else {
+                // Android 4.4 只有带 flags 的重载，图层边界和渐隐曲线保持一致。
+                @Suppress("DEPRECATION")
+                canvas.saveLayer(0f, y, right, y + height, null, Canvas.ALL_SAVE_FLAG)
+            }
             content()
             canvas.translate(0f, y)
             if (topHeightPx > 0) canvas.drawRect(0f, 0f, right, topHeightPx.toFloat(), topPaint)
