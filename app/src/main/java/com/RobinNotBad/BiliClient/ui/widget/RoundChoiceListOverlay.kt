@@ -9,9 +9,11 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
+import java.lang.ref.WeakReference
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
@@ -489,6 +491,89 @@ object RoundChoiceListOverlay {
         }
     }
 
+    // ---------------- RoundEdges 共享弧形滚动条（每窗口最多一个，避免 ViewPager 叠画） ----------------
+
+    private val windowScrollbars = WeakHashMap<Activity, WindowScrollbar>()
+
+    private class WindowScrollbar(
+        val host: ViewGroup,
+        val overlay: ArcScrollbarOverlayView
+    ) {
+        val visibleRect = Rect()
+        val targets = ArrayList<WeakReference<ViewGroup>>(4)
+        var lastActive: WeakReference<ViewGroup>? = null
+
+        fun register(view: ViewGroup) {
+            targets.removeAll { it.get() == null }
+            if (targets.none { it.get() === view }) {
+                targets.add(WeakReference(view))
+            }
+        }
+
+        fun markActive(view: ViewGroup) {
+            if (lastActive?.get() !== view) {
+                lastActive = WeakReference(view)
+            }
+            overlay.invalidate()
+        }
+
+        fun activeMetrics(): Triple<Int, Int, Int> {
+            val active = lastActive?.get()?.takeIf { isMostlyVisible(it) }
+                ?: targets.asReversed().firstNotNullOfOrNull { ref -> ref.get()?.takeIf { isMostlyVisible(it) } }
+                ?: return Triple(0, 0, 0)
+            return scrollMetricsOf(active)
+        }
+
+        private fun isMostlyVisible(view: ViewGroup): Boolean {
+            if (!view.isAttachedToWindow || !view.isShown || view.visibility != View.VISIBLE) return false
+            if (view.width <= 0 || view.height <= 0) return false
+            if (!view.getGlobalVisibleRect(visibleRect)) return false
+            return visibleRect.width() >= view.width / 2 && visibleRect.height() >= view.height / 2
+        }
+    }
+
+    private fun scrollMetricsOf(view: ViewGroup): Triple<Int, Int, Int> = when (view) {
+        is RecyclerView -> Triple(
+            view.computeVerticalScrollOffset(),
+            view.computeVerticalScrollExtent(),
+            view.computeVerticalScrollRange()
+        )
+        is ScrollView -> {
+            val child = view.getChildAt(0)
+            if (child == null) Triple(0, 0, 0)
+            else Triple(view.scrollY, view.height, child.height + view.paddingTop + view.paddingBottom)
+        }
+        is androidx.core.widget.NestedScrollView -> {
+            val child = view.getChildAt(0)
+            if (child == null) Triple(0, 0, 0)
+            else Triple(view.scrollY, view.height, child.height + view.paddingTop + view.paddingBottom)
+        }
+        else -> Triple(0, 0, 0)
+    }
+
+    /** 为未接入 [install]/[installScrollView] 的整页 [RoundEdges] 滚动区共享一个物理边缘弧形滚动条。 */
+    internal fun syncRoundEdgeScrollbar(activity: Activity, view: ViewGroup, fallbackParent: ViewGroup) {
+        if (!RoundScreenCompat.isRoundModeEnabled(activity) || owns(view)) return
+        val (style, _) = resolveStyle(activity)
+        val entry = windowScrollbars[activity] ?: run {
+            val host = (activity.window?.decorView as? ViewGroup) ?: fallbackParent
+            lateinit var holder: WindowScrollbar
+            val overlay = attachArcScrollbar(activity, host, style) { holder.activeMetrics() }
+            holder = WindowScrollbar(host, overlay)
+            windowScrollbars[activity] = holder
+            holder
+        }
+        ensureScrollbarAttached(entry.host, entry.overlay)
+        entry.overlay.applyStyle(style)
+        entry.register(view)
+        entry.overlay.invalidate()
+    }
+
+    internal fun invalidateRoundEdgeScrollbar(activity: Activity, view: ViewGroup) {
+        val entry = windowScrollbars[activity] ?: return
+        entry.markActive(view)
+    }
+
     private fun syncAdapterObserver(state: ListState) {
         val current = state.recyclerView.adapter
         if (current === state.observedAdapter) return
@@ -590,7 +675,11 @@ object RoundChoiceListOverlay {
             swipe: SwipeRefreshLayout? = null, horizontalInsetRatio: Float? = null,
             behindTitle: Boolean = true
         ): RoundListEffectMath.Edges {
-            val title = if (behindTitle) top.bottom else 0
+            val title = if (behindTitle) {
+                if (top.bottom > 0) top.bottom else ToolsUtil.dp2px(46f)
+            } else {
+                0
+            }
             var bottom = view.bottom
             var ancestor = view.parent as? View
             while (ancestor != null && ancestor !== parent) {
@@ -783,11 +872,10 @@ object RoundChoiceListOverlay {
                     0f, 0f, 0f, topHeightPx.toFloat(),
                     intArrayOf(
                         0xFF000000.toInt(),
-                        0xE8000000.toInt(),
                         0xB3000000.toInt(),
                         0x00000000
                     ),
-                    floatArrayOf(0f, 7f / 29f, 17f / 29f, 1f),
+                    floatArrayOf(0f, 0.58f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
@@ -796,10 +884,9 @@ object RoundChoiceListOverlay {
                     0f, (height - bottomHeightPx).toFloat(), 0f, height.toFloat(),
                     intArrayOf(
                         0x00000000,
-                        0x70000000,
-                        0xFF000000.toInt()
+                        0x7A000000
                     ),
-                    floatArrayOf(0f, 10f / 18f, 1f),
+                    null,
                     Shader.TileMode.CLAMP
                 )
             }
@@ -812,8 +899,7 @@ object RoundChoiceListOverlay {
             }
             val y = scrollY.toFloat()
             val right = width.toFloat()
-            @Suppress("DEPRECATION")
-            val save = canvas.saveLayer(0f, y, right, y + height, null, Canvas.ALL_SAVE_FLAG)
+            val save = canvas.saveLayer(0f, y, right, y + height, null)
             content()
             canvas.translate(0f, y)
             if (topHeightPx > 0) canvas.drawRect(0f, 0f, right, topHeightPx.toFloat(), topPaint)
@@ -858,12 +944,11 @@ object RoundChoiceListOverlay {
                 topPaint.shader = LinearGradient(
                     0f, 0f, 0f, topHeightPx.toFloat(),
                     intArrayOf(
-                        withAlpha(bg, 0xFF),
-                        withAlpha(bg, 0xE8),
-                        withAlpha(bg, 0xB3),
+                        withAlpha(bg, 0xEB),
+                        withAlpha(bg, 0x8F),
                         withAlpha(bg, 0x00)
                     ),
-                    floatArrayOf(0f, 7f / 29f, 17f / 29f, 1f),
+                    floatArrayOf(0f, 0.58f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
@@ -872,10 +957,9 @@ object RoundChoiceListOverlay {
                     0f, (height - bottomHeightPx).toFloat(), 0f, height.toFloat(),
                     intArrayOf(
                         withAlpha(bg, 0x00),
-                        withAlpha(bg, 0x70),
-                        withAlpha(bg, 0xFF)
+                        withAlpha(bg, 0x5C)
                     ),
-                    floatArrayOf(0f, 10f / 18f, 1f),
+                    null,
                     Shader.TileMode.CLAMP
                 )
             }

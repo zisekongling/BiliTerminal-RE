@@ -101,8 +101,7 @@ class RoundScrollEdgesTest {
                     assertTrue(alpha(0) < 10)
                     assertTrue(alpha(top.height / 2) in 10..180)
                     assertEquals(255, alpha(scroll.height / 2))
-                    assertTrue(alpha(scroll.height * 92 / 100) in 120..170)
-                    assertTrue(alpha(scroll.height - 1) < 10)
+                    assertTrue(alpha(scroll.height - 1) in 110..160)
                     bitmap.recycle()
                     // 让正文里的同名 timeText 明显低于时钟，再模拟多次离开和返回。
                     val date = scroll.findViewById<View>(R.id.timeText)

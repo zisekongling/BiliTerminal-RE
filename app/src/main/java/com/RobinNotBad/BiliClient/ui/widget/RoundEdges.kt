@@ -90,8 +90,8 @@ class RoundEdges internal constructor(view: View) {
         val anchored = lp.rules[RelativeLayout.BELOW] == R.id.top || RoundChoiceListOverlay.isPromoted(host)
         val expand = anchored && lp.topMargin == 0 && (offset == 0 || pager)
         RoundChoiceListOverlay.promoteToFullBleed(host, expand)
-        if (expand && root.indexOfChild(top) < root.indexOfChild(host)) {
-            top.bringToFront()
+        if (expand) {
+            if (root.indexOfChild(top) < root.indexOfChild(host)) top.bringToFront()
             RoundChoiceListOverlay.styleScrollingTopbar(activity, top)
         }
         val spec = viewport.sync(activity, root, top, view, swipe, behindTitle = expand)
@@ -104,5 +104,6 @@ class RoundEdges internal constructor(view: View) {
         if (clips) view.clipToPadding = false
         fullPage = true
         mask.update(view.height, spec.topFade, spec.bottomFade)
+        RoundChoiceListOverlay.syncRoundEdgeScrollbar(activity, view, root)
     }
 }
