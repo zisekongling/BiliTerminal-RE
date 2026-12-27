@@ -24,6 +24,14 @@ class VideoCardAdapter(
     private val allowVideoBatch: Boolean = false
 ) : SelectionAdapter<RecyclerView.ViewHolder>() {
 
+    private val inline = if (allowVideoBatch && context is android.app.Activity)
+        InlineVideoSelection(context, this, videoCardList, ::cardIndex) else null
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        inline?.exit()
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
+
     var longClickListener: OnItemLongClickListener? = null
     /** 自定义点击监听器，如果设置了则覆盖默认的视频详情页跳转行为 */
     var onItemClickListener: ((Int, VideoCard) -> Unit)? = null
@@ -236,6 +244,7 @@ class VideoCardAdapter(
         // 而不是字符串相加——showVideoCard 会给某些标题套颜色 span，转成 String 会丢。
         if (resumeAid != 0L && videoCard.aid == resumeAid)
             cardHolder.title.text = ResumeMark.withTitle(context, cardHolder.title.text)
+        if (inline?.active == true) return inline.bind(cardHolder, videoCard)
         cardHolder.bindClick(videoCard, context, cardPosition, object : View.OnLongClickListener {
             override fun onLongClick(v: View): Boolean {
                 // 多选态长按起手拖动连选（26.12.11）：行下标取现算的，卡片下标才是页面认的那个
@@ -251,7 +260,7 @@ class VideoCardAdapter(
                         // 缓存只是菜单里的一项（VideoCardMenu.Action.CACHE），旧链路本身没变。
                         // 弹窗后抬手不能再由 View 排队执行单击（点击标记可能已被异步清掉）。
                         if (allowVideoBatch) v.isPressed = false
-                        showCardMenu(videoCard)
+                        showCardMenu(videoCard, cardHolder.itemView)
                     }
                 }
                 // 长按已被消费：抬手后别再补发一次点击（进详情 / 播放）。VideoCardHolder 自己也会
@@ -262,7 +271,7 @@ class VideoCardAdapter(
         // 右下角三点（26.12.10，「还原B站」的两份布局才有这个控件）：与长按弹的是同一个菜单。
         // 页面注册了自定义长按（稍后再看/收藏夹的两次删除）时三点照样给操作菜单——
         // 「更多操作」本来就是显式入口，不该跟着长按一起消失。
-        cardHolder.bindMoreButton(quickMenuAvailable(videoCard)) { showCardMenu(videoCard) }
+        cardHolder.bindMoreButton(quickMenuAvailable(videoCard)) { showCardMenu(videoCard, cardHolder.itemView) }
         // 如果设置了自定义点击监听器，覆盖默认行为
         if (onItemClickListener != null) {
             cardHolder.setCustomClickCallback { onItemClickListener!!.invoke(cardPosition, videoCard) }
@@ -311,7 +320,7 @@ class VideoCardAdapter(
      * 弹卡片操作菜单。**长按与右下角三点共用这一个入口**，别在两处各拼一份参数——
      * 「减少推荐 / 屏蔽作者」这两项是否出现取决于页面注入了什么回调，两份拼法迟早会对不上。
      */
-    private fun showCardMenu(videoCard: VideoCard): Boolean =
+    private fun showCardMenu(videoCard: VideoCard, view: View): Boolean =
         VideoCardMenu.show(
             context,
             videoCard,
@@ -319,7 +328,8 @@ class VideoCardAdapter(
             onReduceRecommend = { onReduceRecommend?.invoke(videoCard) },
             blockAuthorAvailable = onBlockAuthor != null,
             onBlockAuthor = { onBlockAuthor?.invoke(videoCard) },
-            batchCards = if (allowVideoBatch && quickMenuAvailable(videoCard)) videoCardList else null
+            onMultiSelect = if (inline != null && quickMenuAvailable(videoCard))
+                ({ inline.enter(view, videoCard) }) else null
         )
 
     override fun getItemCount(): Int {
