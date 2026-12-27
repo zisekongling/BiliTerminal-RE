@@ -5,10 +5,10 @@ uniform float4 panel;
 uniform float radius;
 uniform float density;
 uniform float pressed;
-// 玻璃底色 / 高光 / 亮度上限由 Kotlin 侧按亮暗主题角色传入（暗色压暗、亮色提亮）。
+// 底色与兼容绘制路径一致，按比例混合以保留亮部和暗部的层次。
 uniform float3 tint;
 uniform float3 gleamColor;
-uniform float lumaCap;
+uniform float tintAlpha;
 
 half4 main(float2 point) {
     float2 center = (panel.xy + panel.zw) * 0.5;
@@ -31,12 +31,11 @@ half4 main(float2 point) {
         image.b = backdrop.eval(uv - spread).b;
     }
 
-    // 只给向光侧和对侧的窄边提亮，面内压暗亮背景，让前景保持可读。
+    // 只给向光侧和对侧的窄边提亮。
     float light = dot(normal, float2(-0.60, -0.80));
     float rim = 1.0 - smoothstep(0.0, 1.45 * density, distanceIn);
     float gleam = (0.12 + 0.54 * abs(light)) * rim + edge * max(light, 0.0) * 0.12;
-    float3 glass = float3(image) * 0.66 + tint;
-    glass *= min(1.0, lumaCap / max(dot(glass, float3(0.2126, 0.7152, 0.0722)), 0.001));
+    float3 glass = mix(float3(image), tint, tintAlpha);
     glass = mix(glass, gleamColor, gleam + pressed * 0.08);
     return half4(half3(glass), 1.0);
 }

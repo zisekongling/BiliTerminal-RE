@@ -39,7 +39,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 背景相同的窗口共享降采样位图。透镜由最近的滚动容器绘制，跟随行缩放和越界回弹。
+ * 背景相同的窗口共享限尺寸位图。透镜由最近的滚动容器绘制，跟随行缩放和越界回弹。
  * 背景来自本应用的壁纸和光晕层，避免读回整个窗口或把上一帧的玻璃反复折射进去。
  */
 internal class LiquidGlass private constructor(
@@ -60,6 +60,8 @@ internal class LiquidGlass private constructor(
     companion object {
         // 只在主线程预绘制时读写。上一窗口释放后允许系统回收；各窗口的采样矩阵独立。
         private var snapshot: Snapshot? = null
+        // 两条渲染路径用同一层底色，外层卡片还会再做一次透明混合。
+        private const val TINT_ALPHA = 80
 
         fun install(activity: Activity, wallpaper: Drawable?, glowSource: String?, light: Boolean) {
             val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
@@ -102,13 +104,8 @@ internal class LiquidGlass private constructor(
     // 窗口底图先安装，风格和系统动态色随后才叠加，首次绘制时再取色。
     private val panelTint by lazy { ThemeAttrs.color(content.context, MaterialR.attr.colorSurfaceContainer) }
     private val rimBase by lazy { ThemeAttrs.color(content.context, MaterialR.attr.colorOnSurface) }
-    private val glassTint = if (light) floatArrayOf(0.58f, 0.58f, 0.62f)
-        else floatArrayOf(0.085f, 0.077f, 0.125f)
     private val glassGleam = if (light) floatArrayOf(1f, 0.99f, 1f)
         else floatArrayOf(0.96f, 0.95f, 1f)
-    // 暗色把亮度压到 0.40 保住浅色字；亮色不压暗（上限放大到不起作用），保住深色字。
-    private val glassLumaCap = if (light) 4f else 0.40f
-
     // 只缓存几何信息，列表回收后不再持有原来的 View。
     private class Panel {
         val rect = RectF()
@@ -155,14 +152,15 @@ internal class LiquidGlass private constructor(
     private fun prepareTexture(width: Int, height: Int) {
         windowWidth = width
         windowHeight = height
-        val scale = min(0.5f, 400f / maxOf(width, height))
+        // 常见手表按原像素采样，大屏单张 ARGB 纹理最多 1 MiB。
+        val scale = min(1f, 512f / maxOf(width, height))
         val image = backdropBitmap(width, height, scale)
         val sampler = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         texture = sampler
         textureScale = scale
         lens = if (Build.VERSION.SDK_INT >= 33 && content.isHardwareAccelerated && !powerSaveAtPrepare) {
             try {
-                AgslLens(content, sampler, scale, density, glassTint, glassGleam, glassLumaCap)
+                AgslLens(content, sampler, scale, density, panelTint, glassGleam)
             } catch (e: RuntimeException) {
                 android.util.Log.w("LiquidGlass", "透镜初始化失败，使用兼容绘制", e)
                 null
@@ -350,7 +348,7 @@ internal class LiquidGlass private constructor(
                 } else {
                     // 老设备与省电模式用同一张纹理，围绕每块玻璃的中心做局部放大。
                     matrix.setScale(1f / textureScale, 1f / textureScale)
-                    val zoom = if (panel.pressed) 1.14f else 1.07f
+                    val zoom = if (panel.pressed) 1.08f else 1.035f
                     matrix.postScale(zoom, zoom, rect.centerX(), rect.centerY())
                     bitmap.setLocalMatrix(matrix)
                     paint.shader = bitmap
@@ -358,7 +356,7 @@ internal class LiquidGlass private constructor(
                     canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
                     paint.shader = null
                     paint.color = panelTint
-                    paint.alpha = panel.alpha * (if (light) 160 else 112) / 255
+                    paint.alpha = panel.alpha * TINT_ALPHA / 255
                     canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
                     rim.color = Color.argb(
                         panel.alpha * 90 / 255,
@@ -387,9 +385,8 @@ internal class LiquidGlass private constructor(
         texture: BitmapShader,
         scale: Float,
         density: Float,
-        tint: FloatArray,
-        gleam: FloatArray,
-        lumaCap: Float
+        tint: Int,
+        gleam: FloatArray
     ) : Lens {
         companion object {
             private var source: String? = null
@@ -400,9 +397,9 @@ internal class LiquidGlass private constructor(
             setInputShader("backdrop", texture)
             setFloatUniform("textureScale", scale, scale)
             setFloatUniform("density", density)
-            setFloatUniform("tint", tint[0], tint[1], tint[2])
+            setFloatUniform("tint", Color.red(tint) / 255f, Color.green(tint) / 255f, Color.blue(tint) / 255f)
+            setFloatUniform("tintAlpha", TINT_ALPHA / 255f)
             setFloatUniform("gleamColor", gleam[0], gleam[1], gleam[2])
-            setFloatUniform("lumaCap", lumaCap)
         }
 
         override fun forPanel(panel: Panel): Shader = shader.apply {

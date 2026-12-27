@@ -39,7 +39,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  * 否则「选了哪个」就看不出来了。
  *
  * ## 可读性（手表字小）
- * 卡片保持约 78% 不透明，光晕只是「隐约透出」；卡片与按钮 elevation 一律 0——
+ * 卡片暗色约 60%、亮色约 55% 不透明，保留底图层次；卡片与按钮 elevation 一律 0——
  * 半透明底下的阴影会透出来，看起来像脏边。
  */
 object GlassStyle {
