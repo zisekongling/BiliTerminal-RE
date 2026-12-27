@@ -27,7 +27,8 @@ class ShowTextActivity : BaseActivity() {
         RoundChoiceListOverlay.installScrollView(
             this,
             findViewById(R.id.readingViewport),
-            horizontalInsetRatio = 0.10f
+            horizontalInsetRatio = 0.10f,
+            transparentEdges = true
         )
 
         val intent = intent

@@ -66,7 +66,8 @@ object RoundChoiceListOverlay {
     fun install(
         activity: Activity,
         recyclerView: RecyclerView,
-        useNearestEdge: Boolean = false
+        useNearestEdge: Boolean = false,
+        transparentEdges: Boolean = false
     ) {
         if (!RoundScreenCompat.isRoundModeEnabled(activity)) return
         if (owned.containsKey(recyclerView)) return
@@ -87,7 +88,7 @@ object RoundChoiceListOverlay {
 
         // 2. 按背景模式选择纯色遮罩或 DST_OUT 透明渐隐，并挂接物理边缘弧形滚动条
         val (style, hasBackdrop) = resolveStyle(activity)
-        val fadeController = installFadeController(activity, parent, host, top, style.scrimMode)
+        val fadeController = installFadeController(activity, parent, host, top, style.scrimMode, transparentEdges)
         applyTopbarStyle(top, style, hasBackdrop)
         val scrollbarHost = resolveScrollbarHost(activity, parent)
         val scrollbarOverlay = attachArcScrollbar(activity, scrollbarHost, style) {
@@ -196,7 +197,8 @@ object RoundChoiceListOverlay {
         activity: Activity,
         scrollView: ScrollView,
         horizontalInsetRatio: Float = 0f,
-        fisheyeContainer: ViewGroup? = null
+        fisheyeContainer: ViewGroup? = null,
+        transparentEdges: Boolean = false
     ) {
         if (!RoundScreenCompat.isRoundModeEnabled(activity)) return
         if (owned.containsKey(scrollView)) return
@@ -214,7 +216,7 @@ object RoundChoiceListOverlay {
         fisheyeContainer?.clipToPadding = false
 
         val (style, hasBackdrop) = resolveStyle(activity)
-        val fadeController = installFadeController(activity, parent, host, top, style.scrimMode)
+        val fadeController = installFadeController(activity, parent, host, top, style.scrimMode, transparentEdges)
         applyTopbarStyle(top, style, hasBackdrop)
         val scrollbarHost = resolveScrollbarHost(activity, parent)
         val scrollbarOverlay = attachArcScrollbar(activity, scrollbarHost, style) {
@@ -395,10 +397,11 @@ object RoundChoiceListOverlay {
         parent: RelativeLayout,
         host: View,
         top: View,
-        scrimMode: RoundChoiceListMath.ScrimMode
+        scrimMode: RoundChoiceListMath.ScrimMode,
+        transparentEdges: Boolean
     ): FadeController {
-        return if (scrimMode == RoundChoiceListMath.ScrimMode.TRANSPARENT_FADE) {
-            wrapHostWithFadeLayout(context, parent, host, top)
+        return if (transparentEdges || scrimMode == RoundChoiceListMath.ScrimMode.TRANSPARENT_FADE) {
+            wrapHostWithFadeLayout(context, parent, host, top, transparentEdges)
         } else {
             attachScrimBelowTop(context, parent, top)
         }
@@ -412,7 +415,8 @@ object RoundChoiceListOverlay {
         context: Context,
         parent: RelativeLayout,
         host: View,
-        top: View
+        top: View,
+        transparentEdges: Boolean
     ): FadeController {
         if (host is FadeEdgeFrameLayout) return host
         val index = parent.indexOfChild(host)
@@ -421,7 +425,7 @@ object RoundChoiceListOverlay {
             ViewGroup.LayoutParams.MATCH_PARENT
         )
         parent.removeViewAt(index)
-        val wrapper = FadeEdgeFrameLayout(context)
+        val wrapper = FadeEdgeFrameLayout(context, transparentEdges)
         wrapper.clipChildren = false
         wrapper.clipToPadding = false
         wrapper.addView(
@@ -831,8 +835,8 @@ object RoundChoiceListOverlay {
      * 壁纸/光晕/液态玻璃模式下的透明渐隐容器：
      * 只对内部滚动内容执行 `saveLayer` + `DST_OUT` 顶部/底部渐变擦除，不触碰窗口背景与固定顶栏。
      */
-    private class FadeEdgeFrameLayout(context: Context) : FrameLayout(context), FadeController {
-        private val mask = EdgeMask()
+    private class FadeEdgeFrameLayout(context: Context, transparentEdges: Boolean) : FrameLayout(context), FadeController {
+        private val mask = EdgeMask(transparentBottom = transparentEdges)
         private var topFade = 0
         private var bottomFade = 0
 

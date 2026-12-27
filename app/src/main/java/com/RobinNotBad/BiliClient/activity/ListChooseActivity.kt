@@ -74,7 +74,7 @@ class ListChooseActivity : BaseActivity() {
 
         recyclerView.layoutManager = CustomLinearManager(this)
         recyclerView.adapter = adapter
-        RoundChoiceListOverlay.install(this, recyclerView)
+        RoundChoiceListOverlay.install(this, recyclerView, transparentEdges = true)
     }
 
     class Adapter(private val context: Context, private val selectedIndex: Int = -1) :

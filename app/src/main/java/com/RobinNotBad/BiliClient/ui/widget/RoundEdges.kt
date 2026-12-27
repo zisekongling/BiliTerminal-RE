@@ -14,7 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
 
-/** 只处理滚动子项，固定栏、下拉刷新指示器和窗口壁纸不参与合成。 */
+/** 只处理滚动区域，固定栏、下拉刷新指示器和窗口壁纸不参与合成。 */
 internal interface RoundEdgeHost {
     var roundEdges: RoundEdges?
 }
@@ -65,7 +65,7 @@ open class RoundRecyclerView @JvmOverloads constructor(
 class RoundEdges internal constructor(view: View) {
     private val mask = RoundChoiceListOverlay.EdgeMask(transparentBottom = true)
     private val viewport = RoundChoiceListOverlay.Viewport(view.paddingTop, view.paddingBottom)
-    private var fullPage = false
+    private var unclipped = false
     private var topFade = 0
     private var bottomFade = 0
 
@@ -80,6 +80,17 @@ class RoundEdges internal constructor(view: View) {
     }
 
     internal fun sync(activity: Activity, view: ViewGroup) {
+        // 固定页签和弹层也要让条目滚入上下内边距，否则渐隐区只覆盖空白。
+        topFade = 0
+        bottomFade = 0
+        // API 19 没有 ViewGroup.getClipToPadding，RecyclerView 自带兼容实现。
+        val clips = when {
+            view is RecyclerView -> view.clipToPadding
+            Build.VERSION.SDK_INT >= 21 -> view.clipToPadding
+            else -> !unclipped
+        }
+        if (clips) view.clipToPadding = false
+        unclipped = true
         var host: View = view
         var swipe: SwipeRefreshLayout? = null
         var offset = 0
@@ -111,14 +122,6 @@ class RoundEdges internal constructor(view: View) {
             RoundChoiceListOverlay.styleScrollingTopbar(activity, top)
         }
         val spec = viewport.sync(activity, root, top, view, swipe, behindTitle = expand)
-        // API 19 没有 ViewGroup.getClipToPadding，RecyclerView 自带兼容实现。
-        val clips = when {
-            view is RecyclerView -> view.clipToPadding
-            Build.VERSION.SDK_INT >= 21 -> view.clipToPadding
-            else -> !fullPage
-        }
-        if (clips) view.clipToPadding = false
-        fullPage = true
         // 标题和底栏占位时，首末项停靠的一侧不应被遮掉。短视口保留中间可读区。
         topFade = if (expand) minOf(spec.topFade, view.height * 2 / 5) else 0
         bottomFade = minOf(spec.bottomFade, view.height / 4, view.paddingBottom)
