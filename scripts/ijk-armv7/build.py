@@ -65,7 +65,7 @@ def build(ndk, base):
     includes = [out, player, media, media / "ijkj4a", ff, sound, sound / "include"]
     target = ["--target=armv7a-linux-androideabi19", "--sysroot=" + str(toolchain / "sysroot"),
               "-march=armv7-a", "-mfpu=vfpv3-d16", "-mfloat-abi=softfp", "-mthumb"]
-    flags = ["-fPIC", "-DANDROID", "-DNDEBUG", "-Oz", "-ffunction-sections", "-fdata-sections",
+    flags = ["-fPIC", "-DANDROID", "-DNDEBUG", "-O2", "-ffunction-sections", "-fdata-sections",
              "-fstack-protector-strong", "-Wno-deprecated-declarations", "-Wno-pointer-sign",
              "-Wno-unused-command-line-argument", "-Wno-incompatible-pointer-types-discards-qualifiers",
              "-Werror=implicit-function-declaration", "-fno-strict-aliasing", "-fvisibility-inlines-hidden"]
@@ -81,8 +81,6 @@ def build(ndk, base):
             args = ["-std=c++11", "-fno-rtti", "-fno-exceptions"] if cpp else ["-std=c11", "-include", "pthread.h", "-include", "unistd.h"]
             if src.name == "ff_ffplay.c":
                 args.append("-Disnanf=__builtin_isnan")
-            if folder == player:
-                args.append("-mfloat-abi=soft")
             args += ["-I" + str(item) for item in includes]
             subprocess.run([toolchain / "bin" / compiler, *target, *flags, *args, "-c", src, "-o", obj], check=True)
 
