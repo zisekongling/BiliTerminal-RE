@@ -16,12 +16,14 @@ import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.LongPressPrefs
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 
 class SettingPrefActivity : RefreshListActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
     private var refreshingGallery = false
 
@@ -204,6 +206,7 @@ class SettingPrefActivity : RefreshListActivity() {
         setAdapter(adapter)
 
         setRefreshing(false)
+        RoundChoiceListOverlay.install(this, recyclerView, useNearestEdge = true)
 
         scrollToHighlight(sections, intent.getStringExtra("highlight"))
     }

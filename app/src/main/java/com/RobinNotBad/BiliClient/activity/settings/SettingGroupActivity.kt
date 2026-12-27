@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
@@ -141,6 +142,7 @@ private const val SWITCH_ANIM_REBUILD_DELAY_MS = 280L
  * 各分组的设置项全部以数据驱动，与详情页/评论区/偏好等设置页共用同一套渲染体系。
  */
 class SettingGroupActivity : RefreshListActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
     private var eggClick: Int = 0
     private var adapter: SettingsAdapter? = null
@@ -287,6 +289,7 @@ class SettingGroupActivity : RefreshListActivity() {
         adapter = SettingsAdapter(this, sections)
         setAdapter(adapter!!)
         setRefreshing(false)
+        RoundChoiceListOverlay.install(this, recyclerView, useNearestEdge = true)
 
         // 从全局搜索跳转进来时，滚动定位到目标设置项并高亮（与另外 4 个设置页共用基类实现）
         scrollToHighlight(sections, intent.getStringExtra("highlight"))

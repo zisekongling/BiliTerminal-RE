@@ -8,6 +8,7 @@ import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.player.SkipOpEdPolicy
 import com.RobinNotBad.BiliClient.player.SkipOpEdPrefs
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 
@@ -21,6 +22,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
  * 所以这一页就是纯片头片尾设置。
  */
 class SettingSkipActivity : RefreshListActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
     /** 设置项全表。列表位置与它一一对应，`list_choose` 回写时靠 position 反查（见 [applyListChooseResult]）。 */
     private val sections = ArrayList<SettingSection>()
@@ -37,6 +39,7 @@ class SettingSkipActivity : RefreshListActivity() {
         settingsAdapter = adapter
         setAdapter(adapter)
         setRefreshing(false)
+        RoundChoiceListOverlay.install(this, recyclerView, useNearestEdge = true)
 
         scrollToHighlight(sections, intent.getStringExtra("highlight"))
     }

@@ -113,4 +113,91 @@ object RoundChoiceListMath {
         val thumbStart = startDeg + fraction * (totalSpan - thumbSpan)
         return ArcThumb(thumbStart, thumbSpan)
     }
+
+    /** 顶栏遮罩模式：纯色主题走主题底色渐变，壁纸/光晕/液态玻璃走 DST_OUT 透明渐隐。 */
+    enum class ScrimMode {
+        SOLID_THEME,
+        TRANSPARENT_FADE
+    }
+
+    /** 顶栏与弧形滚动条的自适应外观结果。 */
+    data class TopbarStyle(
+        val scrimMode: ScrimMode,
+        val isDarkTop: Boolean,
+        val textColor: Int,
+        val shadowColor: Int,
+        val scrollbarTrackColor: Int,
+        val scrollbarThumbColor: Int
+    )
+
+    private const val DARK_TOP_TEXT = 0xFFFFFFFF.toInt()
+    private const val DARK_TOP_SHADOW = 0x80000000.toInt()
+    private const val DARK_TOP_TRACK = 0x42FFFFFF
+    private const val DARK_TOP_THUMB = 0xE6FFFFFF.toInt()
+
+    private const val LIGHT_TOP_TEXT = 0xFF162030.toInt()
+    private const val LIGHT_TOP_SHADOW = 0x73FFFFFF
+    private const val LIGHT_TOP_TRACK = 0x33162030
+    private const val LIGHT_TOP_THUMB = 0xCC162030.toInt()
+
+    /** 将半透明前景色 [srcArgb] 按 SrcOver 叠加到不透明底色 [dstRgb] 上。 */
+    fun compositeArgb(dstRgb: Int, srcArgb: Int): Int {
+        val alpha = ((srcArgb ushr 24) and 0xFF) / 255f
+        val inv = 1f - alpha
+        val dr = (dstRgb shr 16) and 0xFF
+        val dg = (dstRgb shr 8) and 0xFF
+        val db = dstRgb and 0xFF
+        val sr = (srcArgb shr 16) and 0xFF
+        val sg = (srcArgb shr 8) and 0xFF
+        val sb = srcArgb and 0xFF
+        val r = (sr * alpha + dr * inv + 0.5f).toInt().coerceIn(0, 255)
+        val g = (sg * alpha + dg * inv + 0.5f).toInt().coerceIn(0, 255)
+        val b = (sb * alpha + db * inv + 0.5f).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /** 按 WCAG 2.1 sRGB 公式计算相对亮度（0.0 = 纯黑，1.0 = 纯白）。 */
+    fun relativeLuminance(argb: Int): Double {
+        fun channel(v: Int): Double {
+            val s = (v and 0xFF) / 255.0
+            return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+        }
+        val r = channel(argb shr 16)
+        val g = channel(argb shr 8)
+        val b = channel(argb)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    /**
+     * 根据背景类型与顶部实际合成色决定遮罩模式、顶栏文字色与滚动条配色。
+     * 暗底/深色壁纸始终配白字，浅底/浅色壁纸始终配深字。
+     */
+    fun resolveTopbarStyle(
+        themeBackground: Int,
+        hasBackdrop: Boolean,
+        sampledTopColor: Int?
+    ): TopbarStyle {
+        val scrimMode = if (hasBackdrop) ScrimMode.TRANSPARENT_FADE else ScrimMode.SOLID_THEME
+        val effectiveTop = sampledTopColor ?: themeBackground
+        val isDarkTop = relativeLuminance(effectiveTop) < 0.5
+        return if (isDarkTop) {
+            TopbarStyle(
+                scrimMode = scrimMode,
+                isDarkTop = true,
+                textColor = DARK_TOP_TEXT,
+                shadowColor = DARK_TOP_SHADOW,
+                scrollbarTrackColor = DARK_TOP_TRACK,
+                scrollbarThumbColor = DARK_TOP_THUMB
+            )
+        } else {
+            TopbarStyle(
+                scrimMode = scrimMode,
+                isDarkTop = false,
+                textColor = LIGHT_TOP_TEXT,
+                shadowColor = LIGHT_TOP_SHADOW,
+                scrollbarTrackColor = LIGHT_TOP_TRACK,
+                scrollbarThumbColor = LIGHT_TOP_THUMB
+            )
+        }
+    }
 }

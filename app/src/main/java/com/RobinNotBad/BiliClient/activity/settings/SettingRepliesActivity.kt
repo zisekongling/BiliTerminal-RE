@@ -8,11 +8,13 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 class SettingRepliesActivity : RefreshListActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
     @SuppressLint("MissingInflatedId", "SetTextI18n", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,6 +35,7 @@ class SettingRepliesActivity : RefreshListActivity() {
         setAdapter(adapter)
 
         setRefreshing(false)
+        RoundChoiceListOverlay.install(this, recyclerView, useNearestEdge = true)
 
         scrollToHighlight(sectionList, intent.getStringExtra("highlight"))
     }
