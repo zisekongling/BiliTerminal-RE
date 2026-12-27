@@ -664,12 +664,8 @@ class DownloadListActivity : RefreshListActivity() {
         return try {
             if (section.state == "preparing") return DeleteResult(SerialPagePreparation.remove(section.id), false)
             if (section.partCount > 0) {
-                val current = SerialPageQueue.cancel(section.id) { DownloadService.abandonDownload(it) }
+                val removed = SerialPageQueue.cancel(section.id) { DownloadService.abandonDownload(it) }
                 DownloadService.removeDownloadProgress(section.id)
-                // 列表快照可能还是上一段。按事务取得的当前目录清理，保留已完成成品与其他段。
-                val dir = current?.peekPath()
-                val keep = dir != null && File(dir, "video.mp4").let { it.isFile && it.length() > 0 }
-                val removed = dir == null || keep || !dir.exists() || FileUtil.deleteFolderRecursively(dir)
                 return DeleteResult(true, !removed)
             }
             if (section.state == "downloading" || DownloadService.getDownloadProgress(section.id) != null) {

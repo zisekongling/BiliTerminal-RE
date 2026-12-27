@@ -126,15 +126,32 @@ internal object SerialPageQueue {
         ).use { it.moveToFirst() }
     }
 
-    /** 先撤销可调度任务和余下计划，再由界面处理尚未完成的当前分段文件。 */
-    fun cancel(id: Long, abandonActive: (Long) -> Unit): DownloadSection? = transaction { db ->
-        val task = db.rawQuery("SELECT * FROM download WHERE id=? AND part_count>0",
-            arrayOf(id.toString())).use { if (it.moveToFirst()) DownloadSection(it) else null }
-        if (task != null) {
-            if (task.state == "downloading") abandonActive(task.id)
-            db.delete("download", "id=?", arrayOf(id.toString()))
+    /** 触发器会级联删除清单，必须在同一事务内先取得取消时的实际队首和后移段。 */
+    fun cancel(id: Long, abandonActive: (Long) -> Unit): Boolean {
+        val pages = transaction { cancelIn(it, id, abandonActive) } ?: return true
+        var clean = true
+        for (child in pages.second) {
+            val dir = com.RobinNotBad.BiliClient.util.FileUtil.getVideoDownloadPath(pages.first, child)
+            if (!SerialPageCleanup.clean(dir)) clean = false
         }
-        task
+        return clean
+    }
+
+    internal fun cancelIn(db: SQLiteDatabase, id: Long, abandonActive: (Long) -> Unit): Pair<String, List<String>>? {
+        val args = arrayOf(id.toString())
+        val task = db.rawQuery("SELECT * FROM download WHERE id=? AND part_count>0", args).use {
+            if (!it.moveToFirst()) return null
+            DownloadSection(it)
+        }
+        if (task.state == "downloading") abandonActive(id)
+        // 初始位置为 0 到 partCount-1。后移写到最大位置之后，只有轮到它时才移回游标。
+        val children = arrayListOf(task.child)
+        db.rawQuery("SELECT child FROM download_pages WHERE task_id=? AND position>=?",
+            arrayOf(id.toString(), task.partCount.toString())).use {
+            while (it.moveToNext()) children.add(it.getString(0))
+        }
+        db.delete("download", "id=?", args)
+        return task.title to children
     }
 
     /** 成品替换且传输器确认成功才记凭据；暂停期间可以记住成品，但不得推进游标、删除任务或发通知。 */

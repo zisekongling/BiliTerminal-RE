@@ -10,6 +10,34 @@ import org.junit.Test
 import java.io.File
 
 class SerialPageQueueDeviceTest {
+    @Test fun cancelAfterDeferralsKeepsFinishedAndUntouchedPages() {
+        val db = SQLiteDatabase.create(null)
+        val helper = DownloadSqlHelper(InstrumentationRegistry.getInstrumentation().targetContext)
+        fun current() = db.rawQuery("SELECT * FROM download", null).use {
+            assertTrue(it.moveToFirst())
+            DownloadSection(it)
+        }
+        try {
+            helper.onCreate(db)
+            SerialPageQueue.enqueueIn(db, 77, "测试", "", 32, (1L..5L).map { MultiPageCacheEntry(it, "P$it") })
+            db.execSQL("UPDATE download SET state='downloading'")
+            val id = current().id
+            SerialPageQueue.deferIn(db, current())
+            SerialPageQueue.advanceIn(db, current(), 11, 12)
+            SerialPageQueue.deferIn(db, current())
+            assertEquals(4L, current().cid)
+            val abandoned = mutableListOf<Long>()
+            val pages = SerialPageQueue.cancelIn(db, id) { abandoned.add(it) }!!
+            assertEquals(listOf(id), abandoned)
+            assertEquals(setOf("P1", "P3", "P4"), pages.second.toSet())
+            assertNull(SerialPageQueue.cancelIn(db, id) { fail() })
+            db.rawQuery("SELECT count(*) FROM download_pages", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+            }
+        } finally { helper.close(); db.close() }
+    }
+
     @Test fun deferredPagesRetainOrderAndRetryOnlyMissing() {
         val db = SQLiteDatabase.create(null)
         val helper = DownloadSqlHelper(InstrumentationRegistry.getInstrumentation().targetContext)
