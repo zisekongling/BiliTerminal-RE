@@ -85,13 +85,9 @@ object PlayerErrorPolicy {
     @JvmStatic
     fun classify(what: Int, extra: Int, isOnline: Boolean, hasUrl: Boolean): Kind {
         if (!hasUrl) return if (isOnline) Kind.NO_URL else Kind.NO_FILE
-        // 实测（反馈 #335 的那条日志：「错误码：-10000 附加：0」）：-10000 是从 what 位传来的，
-        // extra 是 0；IJK 也有把它塞进 extra 的情形。两个位置都判，否则同一条错误会落到笼统的
-        // UNKNOWN，文案退回"播放器遇到了错误"，白丢了「线路没给数据」这条最有用的信息。
-        if (what == EXTRA_UNKNOWN || extra == EXTRA_UNKNOWN) return Kind.SOURCE_REJECTED
+        // IJK 有时把 -10000 放在 what 当通用外壳。具体 errno 在 extra 里时先用它；
+        // 否则同样的 -5 只因外壳不同，就从 I/O 失败变成了“线路拒绝”（反馈 #803）。
         return when (extra) {
-            // -10000 是 IJK 的「未知」壳。此时手上确实有地址，所以不是"没抓到链接"，
-            // 而是地址发出去后源端没回数据——过期/拒绝/节点坏都归这一类（反馈 #335 的那条）。
             EXTRA_UNKNOWN,
             EXTRA_NO_ENTRY,
             EXTRA_ACCESS,
@@ -107,7 +103,11 @@ object PlayerErrorPolicy {
             EXTRA_INVALID,
             EXTRA_ANDROID_MALFORMED -> Kind.DECODE
 
-            else -> if (what == WHAT_UNSUPPORTED) Kind.DECODE else Kind.UNKNOWN
+            else -> when (what) {
+                EXTRA_UNKNOWN -> Kind.SOURCE_REJECTED // #335：没有更具体的附加码，保留旧引导
+                WHAT_UNSUPPORTED -> Kind.DECODE
+                else -> Kind.UNKNOWN
+            }
         }
     }
 

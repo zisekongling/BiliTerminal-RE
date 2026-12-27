@@ -7,7 +7,11 @@ package com.RobinNotBad.BiliClient.util
  * 已在 [SharedPreferencesUtil] 中定义的 key 不重复声明，直接复用其常量。
  */
 object SettingsKeys {
+    // 已撤下的设备私有键，仅用于升级/排除迁移的回归，不再读写。
     const val SCREEN_PROFILE = "screen_profile_v1"
+    const val SCREEN_PROFILE_BACKUP = "screen_profile_backup"
+    const val SCREEN_PROFILE_PENDING = "screen_profile_pending"
+    const val SCREEN_PROFILE_NOTICE = "screen_profile_notice"
 
     // ==================== 账号 ====================
     /** 当前登录用户 mid（0 表示未登录）。 */
@@ -418,6 +422,19 @@ object SettingsKeys {
     const val CACHE_QUICK_MODE = "cache_quick_mode"
     const val PARALLEL_DOWNLOAD_VIDEOS = "parallel_download_videos"
     const val CACHE_DEFAULT_QUALITY = "cache_default_quality"
+    /** 缓存页是否将所有外部视频归入单个虚拟文件夹「外部视频」，默认关闭。 */
+    const val CACHE_GROUP_EXTERNAL_FOLDER = "cache_group_external_folder"
+    const val CACHE_GROUP_EXTERNAL_FOLDER_DEFAULT = false
+    /** 缓存页「所有文件访问权限」提示横幅是否已被长按持久化关闭。 */
+    const val CACHE_ALL_FILES_BANNER_DISMISSED = "cache_all_files_banner_dismissed"
+    const val SMART_CACHE = "smart_cache"
+    const val SMART_LATER = "smart_later"
+    const val SMART_UP = "smart_up"
+    const val SMART_LIMIT = "smart_limit"
+    const val SMART_AUDIO = "smart_audio"
+    const val SMART_UNPLUGGED = "smart_unplugged"
+    const val SMART_MOBILE = "smart_mobile"
+    const val SMART_RECYCLE = "smart_recycle"
     const val FORCE_HIGH_QUALITY = "force_high_quality_options"
     const val SAVE_PATH_VIDEO = "save_path_video"
     /** 上次进程**实际**落盘的缓存根（可能是降级目录）。进程重启后靠它沿用同一个根，见 FileUtil.resolveVideoDownloadDir。 */
@@ -518,6 +535,8 @@ object SettingsKeys {
     const val PLAYER_LOCK_HINT_SHOWN = "player_lock_hint_shown"
     /** 双击有缩放时优先复位；保留旧键兼容已保存的开关，不再还原屏幕方向。 */
     const val PLAYER_DOUBLETAP_RESTORE_SCREEN = "player_doubletap_restore_screen"
+    const val PLAYER_QUICK_SCALE = "player_quick_scale"
+    const val PLAYER_QUICK_SCALE_HOLD_MS = "player_quick_scale_hold_ms"
     const val PLAYER_DOUBLETAP_SEEK_SECONDS = "player_doubletap_seek_seconds"
     /**
      * ±N 秒快退/快进按钮的步长（秒，26.11.13）。
@@ -750,6 +769,8 @@ object SettingsKeys {
 
     const val PLAYER_DEFAULT_DANMAKU = "player_default_danmaku"
     const val PLAYER_DEFAULT_AUDIO_ONLY = "player_default_audio_only"
+    /** 听视频仍保持前台窗口常亮；默认允许系统熄屏。 */
+    const val PLAYER_LISTEN_VIDEO_KEEP_SCREEN_ON = "player_listen_video_keep_screen_on"
     const val PLAYER_DEFAULT_LOOP = "player_default_loop"
     const val PLAYER_DEFAULT_AUTONEXT = "player_default_autonext"
     /**
@@ -798,66 +819,6 @@ object SettingsKeys {
     /** 同 PLAYER_LAST_LOOP_LIST，管的是自动连播。 */
     const val PLAYER_LAST_AUTONEXT_LIST = "player_last_autonext_list"
     const val PLAYER_LAST_SPEED = "player_last_speed"
-
-    // ==================== 自建终端服务（反馈 / 遥测 / 崩溃报告 / 公告） ====================
-    /**
-     * 匿名使用统计开关。默认开，**默认值与读取落点只在 [TerminalReportPrefs] 定义一次**，
-     * 不要在别处写死 `true`。
-     *
-     * 上报内容只有随机 install_id + 版本号 + 机型/系统版本，不带任何账号信息，
-     * 也绝不携带 Cookie；用途仅为统计唯一安装数与日活。
-     */
-    const val TELEMETRY_ENABLE = "terminal_telemetry_enable"
-
-    /** 匿名安装标识：首次启动生成的随机 UUID，与 B 站账号完全无关，卸载重装即换新。 */
-    const val TELEMETRY_INSTALL_ID = "terminal_install_id"
-
-    /** 最近一次上报成功的日期（yyyy-MM-dd，UTC+8），用于「一天一次」。 */
-    const val TELEMETRY_LAST_REPORT_DAY = "terminal_telemetry_last_day"
-
-    /**
-     * 设备级去重键：`sha256(ANDROID_ID + 固定盐)` 的截断值，见 `TerminalApi.getDeviceKey()`。
-     *
-     * 用途**只有**一个：让同一台手机同时装「普通版 + 共存版」时被算作**一台设备**，
-     * 而不是两台。两个 flavor 用同一个签名，系统给的 ANDROID_ID 相同，所以哈希也相同。
-     *
-     * 原始 ANDROID_ID **绝不上报、也不落盘**，这里只存哈希。
-     * 恢复出厂设置或切换系统用户会得到新值，此时视为一台新设备（可接受）。
-     */
-    const val TELEMETRY_DEVICE_KEY = "terminal_device_key"
-
-    /**
-     * 客户端公告已读到的最大 id（唯一游标）：本项目公告与上游逐条审核透传的公告共用。
-     * id 是服务端自增 id + 10 亿偏移；上游 `api.biliterminal.cn` 的 `app_announcement_last`
-     * 客户端已不再使用（26.10.23 起不再直连上游公告接口）。
-     */
-    const val TERMINAL_ANNOUNCEMENT_LAST = "terminal_announcement_last"
-
-    /**
-     * 崩溃后是否自动上传错误报告。默认开（默认值见 [TerminalReportPrefs]）；关掉后崩溃页仍保留手动上传按钮。
-     */
-    const val CRASH_REPORT_AUTO = "terminal_crash_report_auto"
-
-    /**
-     * 反馈/崩溃报告是否附带 B 站 UID。
-     *
-     * **默认关**：用户可见文案里承诺「不收集账号信息」，所以 UID 必须由用户
-     * 在反馈页显式勾选后才附带（价值是开发者能查这个账号的具体问题，
-     * 代价是把匿名反馈变成实名反馈，选择权交给用户）。
-     */
-    const val FEEDBACK_ATTACH_MID = "terminal_feedback_attach_mid"
-
-    /**
-     * 用户已**同意**的隐私说明版本号（0 = 从未同意）。
-     *
-     * 与 [PRIVACY_PROMPTED_VERSION] 分开存是刻意的：「同意」决定能不能上报，
-     * 「问过没有」决定还要不要弹窗——「不同意」同样是一次回答，不该每次启动都再问一遍。
-     * 判据统一走 `TerminalApi.hasPrivacyConsent()` / `needsPrivacyConsent()`，别在别处读这个键。
-     */
-    const val PRIVACY_CONSENT_VERSION = "terminal_privacy_consent_version"
-
-    /** 用户已就哪个版本的隐私说明表过态（同意或不同意都算）。 */
-    const val PRIVACY_PROMPTED_VERSION = "terminal_privacy_prompted_version"
 
     /**
      * 静默下载更新（26.11.16 新增）。**默认关**。

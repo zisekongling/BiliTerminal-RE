@@ -24,7 +24,6 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
-import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import kotlin.math.abs
 
@@ -126,12 +125,8 @@ internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolea
         windowManager.defaultDisplay.getRealMetrics(displayMetrics)
     else windowManager.defaultDisplay.getMetrics(displayMetrics)
     val padding = PaddingSettings.readPercents()
-    val insets = ScreenCalibration.current(this)?.safe(padding) ?: RoundInsets.compute(
-        displayMetrics.widthPixels,
-        displayMetrics.heightPixels,
-        padding.h,
-        padding.top,
-        padding.bottom,
+    val insets = RoundInsets.compute(
+        displayMetrics.widthPixels, displayMetrics.heightPixels, padding.h, padding.top, padding.bottom,
         SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
     )
     applyPlayerContentPadding(insets)
@@ -406,12 +401,13 @@ internal fun PlayerActivity.rotaryZoom(event: MotionEvent): Boolean {
     if (hasBound_layout_card_bg && layout_card_bg.visibility == View.VISIBLE) {
         return false
     }
-    val axis = RotaryEventPolicy.rawScrollRatio(
+    val rawAxis = RotaryEventPolicy.rawScrollRatio(
         event.getAxisValue(MotionEvent.AXIS_SCROLL),
         event.getAxisValue(MotionEvent.AXIS_VSCROLL)
     )
     // 这一格没有滚动量（表冠转到头时有的机型报 0）：不消费
-    if (axis == 0f) return false
+    if (rawAxis == 0f) return false
+    val axis = com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomAxis(rawAxis)
     val step = com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomStep(
         com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_VIDEO
     )

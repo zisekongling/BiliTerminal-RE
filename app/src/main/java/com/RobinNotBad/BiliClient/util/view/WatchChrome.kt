@@ -7,6 +7,7 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.annotation.DimenRes
 import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.R
 import java.util.WeakHashMap
@@ -60,6 +61,17 @@ object WatchChrome {
         val target = cappedTextSizePx(view)
         if ((view.textSize - target).absoluteValue > 0.01f) {
             view.setTextSize(TypedValue.COMPLEX_UNIT_PX, target)
+        }
+    }
+
+    /** 绑定时改用另一字号角色，用该角色覆盖 inflate 时记录的基准，再沿用同一收字策略。 */
+    fun setRoleTextSize(view: TextView, @DimenRes role: Int) {
+        val original = view.resources.getDimension(role)
+        if (isTight(view)) {
+            originalTextSizes[view] = original
+            capText(view)
+        } else {
+            view.setTextSize(TypedValue.COMPLEX_UNIT_PX, original)
         }
     }
 

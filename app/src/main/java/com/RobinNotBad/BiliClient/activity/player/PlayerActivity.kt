@@ -416,6 +416,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var liveWentBackground: Boolean = false
     internal var liveReconnectDeferred: Boolean = false
     internal var liveReconnectGeneration: Int = 0
+    internal var retryRelease = java.util.concurrent.CountDownLatch(0)
     internal var isBuffering: Boolean = false
     internal var bufferingStartPosMs: Int = 0
     internal var bufferingAdvanceTicks: Int = 0
@@ -492,7 +493,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** 锁定期间被拦下的 [finish]，解锁后补执行，避免系统主动的退出请求被永久吞掉。 */
     internal var pendingFinish = false
-    internal var isAudioOnlyMode = false
+    @Volatile internal var isAudioOnlyMode = false
+    internal val listenVideoPreparation = ListenVideoPreparation<IjkMediaPlayer>()
     internal var isLocalAudioFile = false
 
     /**
@@ -801,8 +803,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     internal var externalReadOnly = false
 
-    /** 「别的分支的缓存根」绝对路径（第一次判「这一页能不能写」时算一遍并缓存）。 */
+    /** 「别的分支的缓存根」绝对路径（由后台预热写入，主线程只读，绝不在主线程枚举存储卷）。 */
+    @Volatile
     internal var externalCacheRootPaths: List<String>? = null
+
+    /** 是否正在后台枚举外部缓存根，避免反复提交扫盘任务。 */
+    @Volatile
+    internal var externalCacheRootsLoading = false
 
     /** 上次落盘的本地续播位置（毫秒）；-1 表示本次会话还没写过，用于跨路径去重。 */
     internal var lastSavedLocalProgressMs: Long = -1L
@@ -1020,7 +1027,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var danmakuGuardHintShown: Boolean = false
 
     /** 弹幕是否正在加载：手动强制加载与自动加载可能撞车，用它避免重复拉同一批分段。 */
-    internal var danmakuLoading: Boolean = false
+    internal val listenVideoDanmakuWork = ListenVideoDanmakuWork()
 
     internal var screen_landscape: Boolean = false
     internal var screen_round: Boolean = false
@@ -1484,7 +1491,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal val danmakuRetryRunnable = Runnable {
         if (destroyed) return@Runnable
         // 换了分P/换了视频，这次重试已经没有意义（新的一轮会自己拉）
-        if (danmakuRetryCid != cid) return@Runnable
+        if (danmakuRetryCid != cid || isAudioOnlyMode) return@Runnable
         Logu.d("弹幕", "第 " + danmakuRetryCount + " 次重试拉取弹幕")
         CenterThreadPool.run { loadDanmakuWithGuard() }
     }
@@ -1665,6 +1672,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         super.onResume()
         // 系统边缘请求可即时更新；不要为了改窗口主题而中断并重启正在播放的视频。
         rightSwipeBack.update(window, RightSwipeBack.isBlocked())
+        refreshQuickScaleSettings()
     }
 
     override fun onStop() = onStopImpl { super.onStop() }

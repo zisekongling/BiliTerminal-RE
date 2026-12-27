@@ -4,7 +4,6 @@ import android.view.View
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
-import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
 
@@ -30,8 +29,7 @@ internal fun applyDisguiseRoundPadding(root: View) {
     val screen = physicalScreenSizePx(root.context)
     val round = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
     val padding = PaddingSettings.readPercents()
-    val profile = ScreenCalibration.current(root.context)
-    val insets = profile?.safe(padding) ?: RoundInsets.compute(
+    val insets = RoundInsets.compute(
         screen[0],
         screen[1],
         padding.h,
@@ -41,7 +39,7 @@ internal fun applyDisguiseRoundPadding(root: View) {
     )
     // 圆屏适配打开时四个角也要收进圆内（计算器键盘铺满全屏，角上按键否则点不到）。
     // 方框的边距是圆内接正方形的要求，比「界面边距」通常更大，取两边的较大值。
-    val edge = if (profile == null && round) RoundInsets.inscribedInsetPx(minOf(screen[0], screen[1])) else 0
+    val edge = if (round) RoundInsets.inscribedInsetPx(minOf(screen[0], screen[1])) else 0
     val left = maxOf(insets.left, edge)
     val top = maxOf(insets.top, edge)
     val right = maxOf(insets.right, edge)

@@ -45,7 +45,9 @@ object CacheIndexStore {
         val cacheVersion: Long,
         val folders: List<VideoFolder>,
         val videos: List<LocalVideo>,
-        val externalRootPaths: List<String> = emptyList()
+        val externalRootPaths: List<String> = emptyList(),
+        val groupExternal: Boolean = false,
+        val virtualExternalFolder: String = ""
     )
 
     /** 命中结果，区分来自进程内存还是私有磁盘文件。 */
@@ -313,7 +315,8 @@ object CacheIndexStore {
         val rows = ArrayList<FolderRow>(snapshot.folders.size)
         for (folder in snapshot.folders) {
             val name = folder.name ?: continue
-            rows.add(FolderRow(name, counts[name] ?: 0, covers[name]))
+            val isVirtual = snapshot.virtualExternalFolder.isNotEmpty() && name == snapshot.virtualExternalFolder
+            rows.add(FolderRow(name, counts[name] ?: 0, covers[name], isVirtual = isVirtual))
         }
         return rows
     }
@@ -437,6 +440,8 @@ object CacheIndexStore {
         obj.put("signature", snapshot.signature)
         obj.put("cacheVersion", snapshot.cacheVersion)
         obj.put("externalRootPaths", stringListToJson(snapshot.externalRootPaths))
+        obj.put("groupExternal", snapshot.groupExternal)
+        obj.put("virtualExternalFolder", snapshot.virtualExternalFolder)
 
         val foldersArr = JSONArray()
         for (folder in snapshot.folders) {
@@ -458,6 +463,8 @@ object CacheIndexStore {
         val signature = obj.optLong("signature", 0L)
         val cacheVersion = obj.optLong("cacheVersion", 0L)
         val externalRootPaths = jsonToStringList(obj.optJSONArray("externalRootPaths"))
+        val groupExternal = obj.optBoolean("groupExternal", false)
+        val virtualExternalFolder = obj.optString("virtualExternalFolder", "")
 
         val foldersArr = obj.optJSONArray("folders") ?: JSONArray()
         val folders = ArrayList<VideoFolder>(foldersArr.length())
@@ -472,7 +479,16 @@ object CacheIndexStore {
             val videoObj = videosArr.optJSONObject(i) ?: continue
             videos.add(videoFromJson(videoObj))
         }
-        return CacheIndexSnapshot(rootPath, signature, cacheVersion, folders, videos, externalRootPaths)
+        return CacheIndexSnapshot(
+            rootPath = rootPath,
+            signature = signature,
+            cacheVersion = cacheVersion,
+            folders = folders,
+            videos = videos,
+            externalRootPaths = externalRootPaths,
+            groupExternal = groupExternal,
+            virtualExternalFolder = virtualExternalFolder
+        )
     }
 
     private fun videoToJson(video: LocalVideo): JSONObject {
@@ -579,7 +595,9 @@ object CacheIndexStore {
             cacheVersion = snapshot.cacheVersion,
             folders = folders,
             videos = videos,
-            externalRootPaths = ArrayList(snapshot.externalRootPaths)
+            externalRootPaths = ArrayList(snapshot.externalRootPaths),
+            groupExternal = snapshot.groupExternal,
+            virtualExternalFolder = snapshot.virtualExternalFolder
         )
     }
 

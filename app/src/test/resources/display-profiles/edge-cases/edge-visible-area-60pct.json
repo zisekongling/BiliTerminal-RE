@@ -1,0 +1,50 @@
+{
+  "profileVersion": 1,
+  "name": "edge-visible-area-60pct",
+  "category": "edge-cases",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-edge-visible-60",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 480,
+    "physicalHeightPx": 480,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 96,
+      "top": 96,
+      "right": 96,
+      "bottom": 96
+    }
+  },
+  "calibration": {
+    "shape": "rect",
+    "bounds": {
+      "left": 96,
+      "top": 96,
+      "right": 96,
+      "bottom": 96
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "故意非法：可视区域只有物理屏的 60%，低于 valid() 的 70% 下限；测试必须判为非法而不是抛异常，decode 必须返回 null。",
+    "scenarios": [
+      "invalid-config",
+      "shape-rect"
+    ],
+    "invalid": true,
+    "invalidReason": "可视区域 288×288 只有物理屏 480×480 的 60%，低于 valid() 的 70% 下限"
+  }
+}

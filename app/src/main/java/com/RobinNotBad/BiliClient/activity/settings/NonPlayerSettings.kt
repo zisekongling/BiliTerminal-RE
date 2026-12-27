@@ -11,7 +11,6 @@ import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
-import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
 import com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoSourcePolicy
@@ -152,13 +151,7 @@ object NonPlayerSettings {
         Row("browse_favorites", VirtualCollectionPrefs.ENABLE, R.string.settingtext_settinggroupactivity_071,
             R.string.desc_virtual_collection, VirtualCollectionPrefs.DEFAULT_ENABLE, "收藏夹 缓存 文件夹 连播", legacy = "lab"),
         Row("download", FolderPagePrefs.ENABLE, R.string.reorganize_groups_cache_folder,
-            R.string.desc_cache_folder_page, FolderPagePrefs.DEFAULT_ENABLE, legacy = "lab"),
-        Row("disguise", SettingsKeys.TELEMETRY_ENABLE, R.string.setting_telemetry,
-            R.string.desc_setting_telemetry, TerminalReportPrefs.DEFAULT_TELEMETRY_ENABLED, "匿名统计", legacy = "feedback"),
-        Row("disguise", SettingsKeys.CRASH_REPORT_AUTO, R.string.setting_crash_auto,
-            R.string.desc_setting_crash_auto, TerminalReportPrefs.DEFAULT_CRASH_REPORT_ENABLED, "崩溃上报", legacy = "feedback"),
-        Row("disguise", SettingsKeys.FEEDBACK_ATTACH_MID, R.string.setting_feedback_attach_mid,
-            R.string.desc_setting_feedback_attach_mid, false, "反馈附带账号 ID", legacy = "feedback")
+            R.string.desc_cache_folder_page, FolderPagePrefs.DEFAULT_ENABLE, legacy = "lab")
     )
 
     fun visibleRows(): List<Row> = rows.filter { it.key != SettingsKeys.TOY_NO_SWIPE || OptionalFeatures.available }

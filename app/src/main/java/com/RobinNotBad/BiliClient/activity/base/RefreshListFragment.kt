@@ -62,6 +62,12 @@ open class RefreshListFragment : BaseFragment() {
         recyclerView.setHasFixedSize(true)
         recyclerView.recycledViewPool.setMaxRecycledViews(0, 20)
         recyclerView.layoutManager = getLayoutManager()
+        (recyclerView as? com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView)?.let { list ->
+            list.canLoadNext = {
+                listener != null && !bottom && !swipeRefreshLayout.isRefreshing && isResumed && view === this.view
+            }
+            list.onRotaryEnd = { goOnLoad() }
+        }
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 super.onScrollStateChanged(recyclerView, newState)

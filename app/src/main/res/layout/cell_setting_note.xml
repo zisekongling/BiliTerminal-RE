@@ -3,6 +3,7 @@
      因为 cell_setting_title 是主色加粗，拿它当说明文字太重，才单独加这一种。 -->
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/setting_note_text"
+    android:textSize="?attr/reBiliTextSizeCardCaption"
     android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

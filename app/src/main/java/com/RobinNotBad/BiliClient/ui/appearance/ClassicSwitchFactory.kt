@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.appearance
 
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -65,6 +66,8 @@ object ClassicSwitchFactory {
         val fresh = SwitchMaterial(old.context)
         fresh.id = old.id
         fresh.text = old.text
+        // 换的是轨道外观，不是文字尺寸。复制已解析的实际 px，避免再乘字体倍率。
+        fresh.setTextSize(TypedValue.COMPLEX_UNIT_PX, old.textSize)
         fresh.isChecked = old.isChecked
         fresh.isEnabled = old.isEnabled
         fresh.isClickable = old.isClickable

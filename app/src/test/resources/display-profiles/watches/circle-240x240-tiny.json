@@ -1,0 +1,48 @@
+{
+  "profileVersion": 1,
+  "name": "circle-240x240-tiny",
+  "category": "watches",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-round-240",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 240,
+    "physicalHeightPx": 240,
+    "densityDpi": 240,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": true,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "circle",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "极小圆屏 240×240：控件高度被压到规则下限后，列表首尾行仍要 ≥24px 可读、可用宽度仍要 ≥120px；底栏不得越出圆下缘。",
+    "scenarios": [
+      "shape-circle",
+      "tiny-screen"
+    ]
+  }
+}

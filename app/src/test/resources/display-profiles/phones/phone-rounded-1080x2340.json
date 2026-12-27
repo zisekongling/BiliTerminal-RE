@@ -1,0 +1,48 @@
+{
+  "profileVersion": 1,
+  "name": "phone-rounded-1080x2340",
+  "category": "phones",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-phone-rounded",
+    "sdkInt": 33
+  },
+  "display": {
+    "physicalWidthPx": 1080,
+    "physicalHeightPx": 2340,
+    "densityDpi": 480,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 96,
+      "right": 0,
+      "bottom": 48
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 96,
+      "right": 0,
+      "bottom": 48
+    },
+    "radii": [
+      60,
+      60,
+      60,
+      60
+    ]
+  },
+  "expect": {
+    "notes": "圆角全面屏 1080×2340：安全区必须同时让开状态栏与圆角，控件不得落在圆角切掉的三角里。",
+    "scenarios": [
+      "shape-rounded",
+      "high-dpi"
+    ]
+  }
+}

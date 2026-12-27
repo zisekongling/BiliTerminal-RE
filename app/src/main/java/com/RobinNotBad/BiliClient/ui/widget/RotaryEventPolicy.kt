@@ -180,4 +180,15 @@ object RotaryEventPolicy {
         return delta.coerceIn(-viewport, viewport)
     }
 
+    /**
+     * 小于该像素量的位移直接 `scrollBy` 立即落位，不再走 `smoothScrollBy` 动画（反馈 #778）。
+     *
+     * 高频表冠可能在动画首帧前就送来下一次微小位移，连续重启动画容易丢失滚动量。
+     * 同步滚动可在同一帧累加这些位移。
+     */
+    const val SMOOTH_SCROLL_MIN_DY = 12
+
+    /** 位移达到 [SMOOTH_SCROLL_MIN_DY] 才用平滑动画；小于它（含 0）直接 `scrollBy`。 */
+    fun shouldSmoothScroll(dy: Int): Boolean = abs(dy) >= SMOOTH_SCROLL_MIN_DY
+
 }

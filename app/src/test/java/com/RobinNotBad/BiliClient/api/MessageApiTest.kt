@@ -10,6 +10,45 @@ import org.junit.Test
 /** 「收到的赞 → 弹幕」跳视频用的 BV 号提取（反馈 #44）。 */
 class MessageApiTest {
     @Test
+    fun unreadLikes_useLatestAuthorsWithoutFillingFromLifetimeTotals() {
+        val data = JSONObject(
+            """{"latest":{"items":[{"id":10,"counts":1,"users":[{"mid":2}]}]},
+               "total":{"items":[{"id":10,"counts":606,"users":[{"mid":1},{"mid":2}]},
+                                 {"id":11,"counts":1,"users":[{"mid":3}]}]}}"""
+        )
+        val preview = MessageApi.parseUnreadLikeItems(data)
+        assertEquals(1, preview.length())
+        assertEquals(2L, preview.getJSONObject(0).getJSONArray("users").getJSONObject(0).getLong("mid"))
+        assertEquals(2, MessageApi.parseLikeItems(data, true).length())
+    }
+
+    @Test
+    fun unreadLikes_neverAssignAggregatedLikesToFirstListedUser() {
+        val data = JSONObject(
+            """{"latest":{"last_view_at":100},"total":{"items":[
+                {"id":10,"like_time":200,"counts":606,"users":[{"mid":1},{"mid":2}]},
+                {"id":11,"like_time":190,"counts":606,"users":[{"mid":1}]}]}}"""
+        )
+        assertEquals(0, MessageApi.parseUnreadLikeItems(data).length())
+        assertEquals(2, MessageApi.parseLikeItems(data).length())
+    }
+
+    @Test
+    fun unreadLikes_fallbackRequiresSingleAuthorAndKnownUnreadTime() {
+        val data = JSONObject(
+            """{"latest":{"items":[],"last_view_at":100},"items":[
+                {"id":1,"like_time":110,"counts":1,"users":[{"mid":2}]},
+                {"id":2,"like_time":100,"counts":1,"users":[{"mid":3}]},
+                {"id":3,"like_time":120,"counts":1,"users":[{"mid":4},{"mid":5}]}]}"""
+        )
+        val preview = MessageApi.parseUnreadLikeItems(data)
+        assertEquals(1, preview.length())
+        assertEquals(1L, preview.getJSONObject(0).getLong("id"))
+        data.remove("latest")
+        assertEquals(0, MessageApi.parseUnreadLikeItems(data).length())
+    }
+
+    @Test
     fun unreadEnvelope_requiresSuccessAndReturnsActualCounts() {
         val response = JSONObject("""{"code":0,"data":{"follow_unread":0,"like":3}}""")
         val data = MessageApi.requireUnreadData(response)

@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from run_profile import PACKAGE, load_profiles, load_required_cases, run_pages, wm_value
+from run_profile import PACKAGE, RUNNER, case_results, load_profiles, load_required_cases, run_pages, wm_value
 
 APP = "com.RobinNotBad.BiliClient"
 SYSTEM_FONT_SCALES = {"default": "1.0", "large": "1.30"}
@@ -88,6 +88,80 @@ def run_lane(profiles, sdk, adb, output, selectors):
     return outcomes
 
 
+def check_playback_and_reply(adb, output):
+    """每种屏形各跑一次，保留真实仪器终态，跳过、漏跑和重复均不通过。"""
+    selectors = [PACKAGE + case for case in (
+        "ReplyTargetSwitchTest#changeDetachesOldHeaderBeforeResponseButRefreshKeepsIt",
+        "ReplyTargetSwitchTest#actualChildAndRootButtonsLaunchCorrectComposerExtras",
+        "PlayerFrameDeviceTest#lastSeekAndPausedResumeShowGreenFrame",
+        "RotaryPagingDeviceTest#onlyVisibleShortListPagesOnce",
+    )]
+    selectors.append("com.RobinNotBad.BiliClient.player.DashOwnedPoolCloseTest#closingDefaultSessionRetiresIdleKeepAliveSocket")
+    try:
+        log = adb("am", "instrument", "-w", "-r", "-e", "cleanTestDevice", "yes",
+                  "-e", "class", ",".join(selectors), RUNNER)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log = f"测试环境错误：{exc}"
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "playback-reply.log").write_text(log, encoding="utf-8")
+    states = case_results(log, selectors)
+    for selector, state in states.items():
+        if state:
+            print(f"::error::{selector} 未通过或未执行，参见 playback-reply.log")
+    return not any(states.values())
+
+
+def check_typography_matrix(adb, output):
+    # 该用例自己构造四种风格、字号及圆/方屏组合，不应在所有设备档位上重复跑。
+    suite = PACKAGE + "TypographyRoleDeviceTest"
+    selectors = [suite + "#" + name for name in (
+        "finalRowSizesMatchTheirOwnRoles", "finalCardTitlesAndDurationsHonorTightCapInEveryStyle",
+        "settingsFormControlsKeepRolesAfterHolderCreation", "dialogAndPlayerChoiceKeepTheirSeparateRoles",
+        "boundSettingsHomeUsesStandardRoles", "boundCacheAndDownloadCardsUseStandardRoles",
+    )]
+    try:
+        log = adb("am", "instrument", "-w", "-r", "-e", "cleanTestDevice", "yes",
+                  "-e", "class", suite, RUNNER)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log = f"测试环境错误：{exc}"
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "typography-roles.log").write_text(log, encoding="utf-8")
+    states = case_results(log, selectors)
+    for selector, state in states.items():
+        if state:
+            print(f"::error::{selector} 未通过或未执行，参见 typography-roles.log")
+    return not any(states.values())
+
+
+def check_settings_upgrade(adb, shape, output):
+    """每种屏形抽一档，检查升级及打开设置页时不会擅自改动用户偏好。"""
+    suites = [PACKAGE + case for case in (
+        "ScreenSettingsUpgradeDeviceTest#retiredCalibrationIsAbsentAndOldDataUntouched",
+        "LiquidGlassConfirmationTest#confirmBeforeWritingCancelBackAndDisableWithoutPrompt",
+    )]
+    profile = load_profiles()[{"round": "round-466-320", "square": "square-378x496-320"}[shape]]
+    dims = f'{profile["width_px"]}x{profile["height_px"]}'
+    output.mkdir(parents=True, exist_ok=True)
+    with (output / "settings-upgrade.log").open("w", encoding="utf-8") as fp, contextlib.redirect_stdout(fp):
+        try:
+            adb("wm", "size", dims)
+            adb("wm", "density", profile["density_dpi"])
+            wait_for_configuration(adb, dims, profile["density_dpi"])
+            if adb("pm", "clear", APP).strip() != "Success":
+                return False
+            scale = "0.75" if shape == "round" else "2.0"
+            adb("settings", "put", "system", "font_scale", scale)
+            if abs(float(adb("settings", "get", "system", "font_scale").strip()) - float(scale)) > .001:
+                return False
+            results = run_pages(profile, adb, suites)
+            if any(results.get(case) != 0 for case in suites):
+                return False
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"升级设置测试未完成：{exc}")
+            return False
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shape", choices=("round", "square"), required=True)
@@ -123,11 +197,21 @@ def main():
         selection = dict(shape_entries[args.shard::3])
     if not selection:
         parser.error("没有要运行的机型配置")
+    typography_ok = True
+    if not args.short_experiment and args.shape == "square" and args.shard == 0:
+        typography_ok = check_typography_matrix(adb, args.output)
+    playback_ok = True
+    upgrade_ok = True
+    if not args.short_experiment and args.shard == 0:
+        playback_ok = check_playback_and_reply(adb, args.output)
+        upgrade_ok = check_settings_upgrade(adb, args.shape, args.output)
+        if not upgrade_ok:
+            print("::error::升级设置未通过；参见 settings-upgrade.log")
     outcomes = run_lane(selection, sdk, adb, args.output, selectors)
     (args.output / f"profiles-{args.shape}-{args.shard}.json").write_text(
         json.dumps(outcomes, indent=2) + "\n", encoding="utf-8"
     )
-    bad = False
+    bad = not typography_ok or not upgrade_ok or not playback_ok
     for key, item in outcomes.items():
         failed = [font for font, val in item["font_results"].items() if val != 0]
         if failed:

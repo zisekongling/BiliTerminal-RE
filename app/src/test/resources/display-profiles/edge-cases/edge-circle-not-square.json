@@ -1,0 +1,50 @@
+{
+  "profileVersion": 1,
+  "name": "edge-circle-not-square",
+  "category": "edge-cases",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-edge-circle",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 466,
+    "physicalHeightPx": 466,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": true,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "circle",
+    "bounds": {
+      "left": 10,
+      "top": 20,
+      "right": 10,
+      "bottom": 20
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "故意非法：形状是圆但可视区 446×426 不是正方；valid() 必须拒绝，band 不得被调用。",
+    "scenarios": [
+      "invalid-config",
+      "shape-circle"
+    ],
+    "invalid": true,
+    "invalidReason": "shape=circle 但可视区 446×426 不是正方"
+  }
+}

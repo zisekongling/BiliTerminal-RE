@@ -28,6 +28,13 @@ internal data class MediaRange(val start: Long, val end: Long?) {
             if (length >= 0L && length != end - start + 1) return null
             return total
         }
+
+        /** 慢速换线时备线必须恰好覆盖请求的整段 [expectedStart]..[expectedEnd] 且总长一致。 */
+        fun covers(value: String?, expectedStart: Long, expectedEnd: Long, expectedTotal: Long): Boolean {
+            val fields = responsePattern.matchEntire(value.orEmpty())?.groupValues ?: return false
+            return fields[1].toLongOrNull() == expectedStart && fields[2].toLongOrNull() == expectedEnd &&
+                fields[3].toLongOrNull() == expectedTotal
+        }
     }
 }
 

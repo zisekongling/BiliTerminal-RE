@@ -147,4 +147,48 @@ internal object LocalCacheScanRows {
         Logu.i("cache-page", "folderScanTitles 命中目录数=" + titles.size + " 已知本机夹=" + (localFolder != null))
         return titles
     }
+
+    /**
+     * 解析外部条目的文件夹归属：
+     * - [groupExternal] 为 true：统一归入内存虚拟文件夹 [externalFolderName]（不写盘，保留 `externalFolder` 供迁移还原）；
+     * - [groupExternal] 为 false：按对方夹名在本机侧先建一份，再让外部条目归进去。
+     *
+     * @return 若生成了虚拟文件夹则返回其名称，否则返回空串。
+     */
+    fun resolveExternalFolders(
+        folderList: MutableList<VideoFolder>,
+        videoList: List<LocalVideo>,
+        groupExternal: Boolean,
+        externalFolderName: String
+    ): String {
+        if (groupExternal) {
+            val added = com.RobinNotBad.BiliClient.util.ExternalCacheFolderPolicy.applyGrouping(
+                folderList, videoList, externalFolderName
+            )
+            return if (added) externalFolderName else ""
+        }
+        val wanted = ArrayList<String>()
+        for (video in videoList) {
+            if (video.externalRoot.isNullOrEmpty()) continue
+            val name = video.externalFolder
+            if (!name.isNullOrEmpty()) wanted.add(name)
+        }
+        if (wanted.isEmpty()) return ""
+        Logu.i("cache-page", "ensureExternalFolders 需要夹数=" + wanted.size)
+        val existing = HashSet<String>(folderList.size * 2)
+        for (folder in folderList) existing.add(folder.name)
+        // 夹名不合法 / 建夹失败的不会进 existing，那些条目最后留在未分类，不会凭空消失
+        for (name in CacheMigrator.foldersToCreate(existing, wanted)) {
+            if (FolderManager.createFolder(name)) {
+                folderList.add(VideoFolder(name))
+                existing.add(name)
+            }
+        }
+        for (video in videoList) {
+            if (video.externalRoot.isNullOrEmpty()) continue
+            val name = video.externalFolder
+            video.folderName = if (!name.isNullOrEmpty() && existing.contains(name)) name else ""
+        }
+        return ""
+    }
 }

@@ -1,6 +1,10 @@
 import contextlib
 import io
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ci_profiles import check_playback_and_reply, check_typography_matrix
 
 from run_profile import DEFAULT_CASE, case_results, command_args, load_profiles, load_required_cases, result_code, run, wm_value
 
@@ -16,6 +20,35 @@ FINAL = "INSTRUMENTATION_CODE: -1\n"
 
 
 class WatchProfilesTest(unittest.TestCase):
+    def test_playback_and_reply_require_every_terminal_event(self):
+        def instrument(*args):
+            cases = args[args.index("class") + 1].split(",")
+            self.assertEqual(len(cases), 5)
+            return "".join(event(case, 0) for case in cases) + FINAL
+        with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            folder = Path(tmp)
+            self.assertTrue(check_playback_and_reply(instrument, folder))
+            log = (folder / "playback-reply.log").read_text()
+            for changed in (log.replace("PlayerFrameDeviceTest", "Unknown"),
+                            log.replace("STATUS_CODE: 0", "STATUS_CODE: -3", 1),
+                            log + log):
+                self.assertFalse(check_playback_and_reply(lambda *_: changed, folder))
+
+
+    def test_typography_gate_requires_every_instrumented_method(self):
+        cls = "com.RobinNotBad.BiliClient.uitest.TypographyRoleDeviceTest"
+        methods = ("finalRowSizesMatchTheirOwnRoles", "finalCardTitlesAndDurationsHonorTightCapInEveryStyle",
+                   "settingsFormControlsKeepRolesAfterHolderCreation", "dialogAndPlayerChoiceKeepTheirSeparateRoles",
+                   "boundSettingsHomeUsesStandardRoles", "boundCacheAndDownloadCardsUseStandardRoles")
+        complete = "".join(event(cls + "#" + name, 0) for name in methods) + FINAL
+        with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            output = Path(tmp)
+            self.assertTrue(check_typography_matrix(lambda *_: complete, output))
+            self.assertEqual((output / "typography-roles.log").read_text(), complete)
+            self.assertFalse(check_typography_matrix(lambda *_: event(cls + "#" + methods[0], 0) + FINAL, output))
+            self.assertFalse(check_typography_matrix(lambda *_: complete.replace("INSTRUMENTATION_STATUS_CODE: 0",
+                                                                                "INSTRUMENTATION_STATUS_CODE: -2", 1), output))
+
     def test_matrix_shape_and_density_are_explicit(self):
         profiles = load_profiles()
         geometries = set()

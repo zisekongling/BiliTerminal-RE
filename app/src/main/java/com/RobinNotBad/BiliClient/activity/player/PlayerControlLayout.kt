@@ -395,11 +395,12 @@ private fun PlayerActivity.initButtonSlots() {
  * 取当前 qn 在 [qnStrList] 里的名字，只留分辨率那一段（「1080P 高清」→「1080P」）。
  */
 private fun PlayerActivity.currentQualityLabel(): String? {
-    val names = qnStrList ?: return null
-    val values = qnValueList ?: return null
-    val index = values.indexOf(currentQuality)
-    if (index < 0 || index >= names.size) return null
-    return names[index].substringBefore(' ').trim().takeIf { it.isNotEmpty() }
+    val online = isOnlineVideo && !isLiveMode && !isAudioOnlyMode
+    val qn = if (online) actualVodQuality() else currentQuality
+    if (qn <= 0) return null
+    val index = qnValueList?.indexOf(qn) ?: -1
+    return qnStrList?.getOrNull(index)?.substringBefore(' ')?.trim()?.takeIf { it.isNotEmpty() }
+        ?: if (online) com.RobinNotBad.BiliClient.player.DashRoutingPolicy.qnName(qn, vodRouting.heights[qn] ?: 0) else null
 }
 
 internal fun PlayerActivity.applyPlayerButtonLayout() {
@@ -1214,11 +1215,7 @@ internal fun PlayerActivity.initUI() {
                     if (!usesDashWindow) ijkPlayer?.seekTo(video_now.toLong())
                 }
                 SurfaceReattachAction.REPAINT_PAUSED -> {
-                    mainHandler?.post {
-                        if (!destroyed && !isPlaying && isPrepared && !isLiveMode && ijkPlayer != null) {
-                            repaintPausedSurfaceFrame(ijkPlayer!!, "Surface重建")
-                        }
-                    }
+                    postPausedRepaint("Surface重建")
                 }
                 SurfaceReattachAction.RECONNECT_LIVE -> {
                     reconnectLiveAfterBackground("Surface重建重连")

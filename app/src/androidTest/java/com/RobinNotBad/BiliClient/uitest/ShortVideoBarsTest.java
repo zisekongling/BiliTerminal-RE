@@ -182,6 +182,19 @@ public class ShortVideoBarsTest {
                 .build();
     }
 
+    // VmHWM 是进程启动以来的 RSS 峰值，单次首帧另记 PSS，二者不混用。
+    private static String peakRss() {
+        try (java.io.BufferedReader input = new java.io.BufferedReader(new java.io.FileReader("/proc/self/status"))) {
+            String line;
+            while ((line = input.readLine()) != null) {
+                if (line.startsWith("VmHWM:")) return line.substring(6).trim();
+            }
+        } catch (IOException | SecurityException ignored) {
+            // 部分设备限制读取 procfs。
+        }
+        return "unknown";
+    }
+
     private void runViewer(Bundle args, boolean adapted, boolean newUi, String label,
                            OkHttpClient fixtureClient, List<String> errors) throws Exception {
         Field defaultSource = field(ShortVideoFeedFragment.class, "defaultSource");
@@ -190,6 +203,7 @@ public class ShortVideoBarsTest {
         Field relayField = field(ShortVideoPagerAdapter.PageHolder.class, "feedRelay");
         AtomicReference<ShortVideoFeedFragment> fragment = new AtomicReference<>();
         AtomicReference<RuntimeException> installError = new AtomicReference<>();
+        AtomicReference<ShortVideoPagerAdapter.PageHolder> holder = new AtomicReference<>();
         LocalFeed feed = new LocalFeed(new ShortVideoItem(0L, "", 0L, TITLE, "", 4L,
                 "离线作者", "", 0L, "", "", 0L, "", FIXTURE_URL, "", null, null, 0,
                 Collections.singletonList(FIXTURE_URL)));
@@ -225,6 +239,7 @@ public class ShortVideoBarsTest {
                                                 new DashPlaybackProxy(urls, Collections.emptyList(), 4000L,
                                                         cookie, null, true, fixtureClient, 0L, null));
                                         relayField.set(vh, offlineRelay);
+                                        holder.set((ShortVideoPagerAdapter.PageHolder) vh);
                                     } catch (IllegalAccessException e) {
                                         installError.set(new IllegalStateException("离线转发器夹具安装失败", e));
                                     }
@@ -237,6 +252,7 @@ public class ShortVideoBarsTest {
         };
         ActivityLifecycleMonitor monitor = ActivityLifecycleMonitorRegistry.getInstance();
         inst.runOnMainSync(() -> monitor.addLifecycleCallback(registration));
+        long started = SystemClock.elapsedRealtime();
         try (ActivityScenario<ShortVideoPlayerActivity> scene = ActivityScenario.launch(ShortVideoPlayerActivity.class)) {
             if (!waitFor(scene, a -> {
                 if (installError.get() != null) throw installError.get();
@@ -250,6 +266,25 @@ public class ShortVideoBarsTest {
             }, 9000)) {
                 throw new IllegalStateException(label + "：未观察到离线首帧或指定版式，不能判为 UI 失败");
             }
+            long firstFrameMs = SystemClock.elapsedRealtime() - started;
+            android.app.ActivityManager am = (android.app.ActivityManager)
+                    inst.getTargetContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
+            android.util.Log.i("ShortVideoBars", label + " lowRam=" + am.isLowRamDevice()
+                    + " firstFrameMs=" + firstFrameMs + " pssKiB=" + android.os.Debug.getPss()
+                    + " processPeakRss=" + peakRss());
+            // 同一条视频退后台再回来，复用原生播放器并恢复播放。
+            if (!waitFor(scene, a -> holder.get() != null && holder.get().isPlaying(), 2000)) {
+                throw new AssertionError(label + "：首帧后未进入播放态");
+            }
+            Field bridge = field(ShortVideoPagerAdapter.PageHolder.class, "playerBridge");
+            Field player = field(com.RobinNotBad.BiliClient.player.IjkPlayerBridge.class, "mediaPlayer");
+            Object originalPlayer = player.get(bridge.get(holder.get()));
+            scene.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+            scene.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+            if (!waitFor(scene, a -> holder.get().isPlaying(), 2500) || originalPlayer == null
+                    || player.get(bridge.get(holder.get())) != originalPlayer) {
+                errors.add(label + "：后台恢复时播放器被重建或未续播");
+            }
             int bar = newUi ? R.id.shortNewControls : R.id.bottom_control;
             scene.onActivity(a -> verifyDevice(a, args));
             if (!waitFor(scene, a -> shown(a, bar), 100)) tapVideo(scene, newUi);
@@ -257,15 +292,73 @@ public class ShortVideoBarsTest {
                 errors.add(label + "：轻点视频无法打开控制条");
                 return;
             }
-            scene.onActivity(a -> measure(a, adapted, newUi, label, errors));
+            float[] menuPoint = new float[2];
+            float[] playPoint = new float[2];
+            scene.onActivity(a -> {
+                measure(a, adapted, newUi, label, errors);
+                View top = a.findViewById(R.id.top);
+                if (top == null) throw new AssertionError("没有顶栏");
+                int[] origin = new int[2];
+                if (!newUi) {
+                    View play = a.findViewById(R.id.button_video);
+                    play.getLocationInWindow(origin);
+                    playPoint[0] = origin[0] + play.getWidth() / 2f;
+                    playPoint[1] = origin[1] + play.getHeight() / 2f;
+                }
+                top.getLocationInWindow(origin);
+                menuPoint[0] = origin[0] + top.getWidth() / 2f;
+                menuPoint[1] = origin[1] + top.getHeight() / 2f;
+            });
             tapVideo(scene, newUi);
-            if (!waitFor(scene, a -> !shown(a, bar), 1600)) {
-                errors.add(label + "：播放区轻点后控制层没有收起");
+            if (!waitFor(scene, a -> !shown(a, bar) && !shown(a, R.id.top), 1600)) {
+                errors.add(label + "：播放区轻点后顶栏或底栏没有收起");
                 return;
             }
+            if (newUi) {
+                tapVideo(scene, true);
+            } else {
+                SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 60L);
+                dispatchTap(scene, playPoint);
+
+            }
+            if (!waitFor(scene, a -> shown(a, bar) && shown(a, R.id.top), 1600)) {
+                errors.add(label + "：顶栏或底栏收起后无法再打开");
+                return;
+            }
+            if (!newUi) {
+                scene.onActivity(a -> {
+                    if (!holder.get().isPlaying()) errors.add(label + "：隐藏播放键仍能暂停视频");
+                });
+                SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 60L);
+                dispatchTap(scene, playPoint);
+                if (!waitFor(scene, a -> !holder.get().isPlaying(), 1200)) errors.add(label + "：展开后无法暂停");
+                SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 60L);
+                dispatchTap(scene, playPoint);
+                if (!waitFor(scene, a -> holder.get().isPlaying(), 1200)) errors.add(label + "：展开后无法继续");
+            }
             tapVideo(scene, newUi);
-            if (!waitFor(scene, a -> shown(a, bar), 1600)) {
-                errors.add(label + "：控制层收起后无法再打开");
+            if (!waitFor(scene, a -> !shown(a, bar) && !shown(a, R.id.top), 1600)) {
+                errors.add(label + "：第二次收起失败");
+                return;
+            }
+            // 截获真实菜单回调，避免离开离线测试页。
+            int[] opened = {0};
+            AtomicReference<Runnable> original = new AtomicReference<>();
+            scene.onActivity(a -> {
+                original.set(a.menuClick);
+                a.menuClick = () -> opened[0]++;
+            });
+            try {
+                SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 60L);
+                dispatchTap(scene, menuPoint);
+                if (!waitFor(scene, a -> opened[0] == 1, 1600)) {
+                    errors.add(label + "：隐藏顶栏点击未打开菜单");
+                }
+                scene.onActivity(a -> {
+                    if (opened[0] != 1 || shown(a, bar)) errors.add(label + "：隐藏顶栏点击误触其他控件");
+                });
+            } finally {
+                scene.onActivity(a -> a.menuClick = original.get());
             }
         } finally {
             inst.runOnMainSync(() -> monitor.removeLifecycleCallback(registration));
@@ -312,6 +405,10 @@ public class ShortVideoBarsTest {
             at[0] = origin[0] + visible.left + visible.width() * 0.26f;
             at[1] = origin[1] + visible.top + visible.height() * 0.43f;
         });
+        dispatchTap(scene, at);
+    }
+
+    private void dispatchTap(ActivityScenario<ShortVideoPlayerActivity> scene, float[] at) {
         long now = SystemClock.uptimeMillis();
         MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, at[0], at[1], 0);
         down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
@@ -380,7 +477,10 @@ public class ShortVideoBarsTest {
                 || !visibleCenter(secondary, dm, adapted) || !secondary.isClickable()) {
             errors.add(label + "：展开后播放/倍速或返回/更多的控制中心不可达");
         }
-        if (newUi && !visibleCenter(a.findViewById(R.id.shortNewClock), dm, adapted)) {
+        if (newUi && !visibleText(title, dm, adapted)) {
+            errors.add(label + "：新版短标题在当前字号下被裁切");
+        }
+        if (newUi && !visibleText(a.findViewById(R.id.shortNewClock), dm, adapted)) {
             errors.add(label + "：新版展开后时钟不可见");
         }
     }
@@ -398,6 +498,24 @@ public class ShortVideoBarsTest {
         return null;
     }
 
+    // 使用真实字体的行宽和上下沿，排除 TextView 的空白和内边距。
+    private static boolean visibleText(TextView view, DisplayMetrics dm, boolean adapted) {
+        if (!visibleCenter(view, dm, adapted) || view.length() == 0) return false;
+        android.text.Layout line = view.getLayout();
+        if (line == null || line.getLineCount() != 1 || line.getEllipsisCount(0) != 0) return false;
+        int[] pos = new int[2];
+        view.getLocationOnScreen(pos);
+        float x = view.getCompoundPaddingLeft() - view.getScrollX();
+        float left = x + line.getLineLeft(0), right = x + line.getLineRight(0);
+        android.graphics.Paint.FontMetrics metrics = view.getPaint().getFontMetrics();
+        float top = view.getBaseline() + metrics.ascent, bottom = view.getBaseline() + metrics.descent;
+        Rect visible = new Rect();
+        return view.getLocalVisibleRect(visible) && left >= visible.left - 1 && right <= visible.right + 1
+                && top >= visible.top - 1 && bottom <= visible.bottom + 1
+                && WatchShape.box(pos[0] + left, pos[1] + top, pos[0] + right, pos[1] + bottom,
+                        dm.widthPixels, dm.heightPixels, adapted);
+    }
+
     private static boolean visibleCenter(View view, DisplayMetrics dm, boolean adapted) {
         if (view == null || !view.isShown() || view.getWidth() == 0 || view.getHeight() == 0) return false;
         Rect local = new Rect();
@@ -405,7 +523,10 @@ public class ShortVideoBarsTest {
         if (!view.getLocalVisibleRect(local) || !local.contains(x, y)) return false;
         int[] point = new int[2];
         view.getLocationOnScreen(point);
-        return WatchShape.point(point[0] + x, point[1] + y, dm.widthPixels, dm.heightPixels, adapted);
+        int radius = view.isClickable() ? Math.max(1, Math.round(4 * dm.density)) : 1;
+        return local.contains(x - radius, y - radius, x + radius, y + radius)
+                && WatchShape.box(point[0] + x - radius, point[1] + y - radius,
+                        point[0] + x + radius, point[1] + y + radius, dm.widthPixels, dm.heightPixels, adapted);
     }
 
     private static final class LocalFeed implements ShortVideoFeedSource {

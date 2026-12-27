@@ -21,6 +21,7 @@
 
         <TextView
             android:id="@+id/setting_switch_desc"
+            android:textSize="?attr/reBiliTextSizeCardCaption"
             android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -9,7 +9,9 @@ object PlayerKeepScreenOnPolicy {
         playerError: Boolean,
         isAudioOnly: Boolean,
         isLocalAudioFile: Boolean,
-        finishWatching: Boolean
+        finishWatching: Boolean,
+        keepListenVideoScreenOn: Boolean = false
     ): Boolean =
-        inForeground && !isAudioOnly && !isLocalAudioFile && !finishWatching && !playerError
+        inForeground && !isLocalAudioFile && !finishWatching && !playerError &&
+            (!isAudioOnly || keepListenVideoScreenOn)
 }

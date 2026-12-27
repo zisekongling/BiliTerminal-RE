@@ -1,0 +1,48 @@
+{
+  "profileVersion": 1,
+  "name": "rect-320x320-insets",
+  "category": "watches",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-square-insets",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 320,
+    "physicalHeightPx": 320,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 24,
+      "right": 0,
+      "bottom": 48
+    }
+  },
+  "calibration": {
+    "shape": "rect",
+    "bounds": {
+      "left": 0,
+      "top": 24,
+      "right": 0,
+      "bottom": 48
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "系统栏 Insets 非零（状态栏 24 + 导航栏 48）：控件不得进入系统栏区域，band 的纵向区间必须以校准四边为界。",
+    "scenarios": [
+      "shape-rect",
+      "insets-nonzero"
+    ]
+  }
+}

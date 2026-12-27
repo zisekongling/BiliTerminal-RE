@@ -1,0 +1,49 @@
+{
+  "profileVersion": 1,
+  "name": "phone-fontscale-1.3",
+  "category": "phones",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-phone-fontscale",
+    "sdkInt": 33
+  },
+  "display": {
+    "physicalWidthPx": 1080,
+    "physicalHeightPx": 2400,
+    "densityDpi": 480,
+    "fontScale": 1.3,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 88,
+      "right": 0,
+      "bottom": 48
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 88,
+      "right": 0,
+      "bottom": 48
+    },
+    "radii": [
+      72,
+      72,
+      72,
+      72
+    ]
+  },
+  "expect": {
+    "notes": "字体放大 1.3：列表首尾行的最小可读高度按 24×1.3≈32px 收紧（样本自定阈值），行高与文字宽度仍须达标，文字不得贴边。",
+    "scenarios": [
+      "shape-rounded",
+      "font-scale-large"
+    ],
+    "minRowHeightPx": 32
+  }
+}

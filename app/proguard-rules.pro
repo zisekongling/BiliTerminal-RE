@@ -72,6 +72,11 @@
 -keep class com.RobinNotBad.BiliClient.BiliTerminal
 -keep class com.RobinNotBad.BiliClient.ErrorCatch
 
+# Shizuku：通过反射调用 private static newProcess 执行 appops 授权命令
+-keepclassmembers class rikka.shizuku.Shizuku {
+    private static rikka.shizuku.ShizukuRemoteProcess newProcess(java.lang.String[], java.lang.String[], java.lang.String);
+}
+
 # ---------------------------------------------------------------------------
 # 审计 S10：以下三条整包 keep 已删除
 #   -keep class com.RobinNotBad.BiliClient.activity.** { *; }

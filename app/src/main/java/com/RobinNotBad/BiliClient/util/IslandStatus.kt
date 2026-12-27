@@ -63,7 +63,7 @@ object IslandStatus {
     @Volatile private var unreadBurstUntil = 0L
 
     /**
-     * 启动时拉到新公告（`TerminalApi.checkAnnouncement`）后调一次；
+     * 启动时拉到新公告后调一次；
      * 第一页顶栏挂上灵动岛时消费，短播 [BURST_MS] 的「公告」。
      */
     @JvmStatic

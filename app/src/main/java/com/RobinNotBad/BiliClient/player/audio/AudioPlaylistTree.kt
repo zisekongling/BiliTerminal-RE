@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.player.audio
 
+import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
 import java.io.Serializable
 import kotlin.random.Random
@@ -60,12 +61,23 @@ data class AudioTrack(
 ) : Serializable {
 
     val isLocal: Boolean get() = localAudioPath.isNotEmpty()
-    val isAu: Boolean get() = audioSid > 0L
+    /** 收藏卡的 id 是多类型资源号。兼容只有 type=12 和资源号的队列，不把它猜成视频。 */
+    val effectiveAudioSid: Long get() = when {
+        audioSid > 0L -> audioSid
+        favType == FavoriteApi.FAV_TYPE_AUDIO -> aid.coerceAtLeast(0L)
+        else -> 0L
+    }
+    val isAu: Boolean get() = effectiveAudioSid > 0L
+
+    /** 当前播放对象能否代表视频稿件执行操作。旧队列里 AU 可能同时带 aid，不能据此操作同号视频。 */
+    val videoActionAid: Long? get() = aid.takeIf { !isAu && it > 0L }
+    /** 已落盘的本地稿件仍可收藏/点赞，但不重复走视频音轨下载。 */
+    val videoDownloadAid: Long? get() = if (isLocal) null else videoActionAid
 
     /** 用于断点匹配与去重的稳定标识。 */
     fun stableKey(): String = when {
         localAudioPath.isNotEmpty() -> "local:$localAudioPath"
-        audioSid > 0L -> "au:$audioSid"
+        isAu -> "au:$effectiveAudioSid"
         aid > 0L && cid > 0L -> "bili:$aid:$cid"
         aid > 0L -> "aid:$aid"
         bvid.isNotEmpty() -> "bvid:$bvid"
@@ -75,7 +87,7 @@ data class AudioTrack(
     /** 预缓存文件主键：cid 优先（URL 会过期，cid 不会），本地文件不走网络预缓存。 */
     fun cacheKey(): String = when {
         isLocal -> ""
-        audioSid > 0L -> "au_$audioSid"
+        isAu -> "au_$effectiveAudioSid"
         cid > 0L -> "cid_$cid"
         aid > 0L -> "aid_$aid"
         else -> ""
@@ -544,14 +556,14 @@ class AudioPlaylistTree(
     fun findRootIndexByKey(trackKey: String, aid: Long = 0L, cid: Long = 0L): Int {
         if (trackKey.isNotEmpty()) {
             val byKey = rootList.indexOfFirst { it.stableKey() == trackKey }
-            if (byKey >= 0) return byKey
+            if (byKey >= 0 || trackKey.startsWith("au:")) return byKey
         }
         if (aid > 0L && cid > 0L) {
-            val exact = rootList.indexOfFirst { it.aid == aid && it.cid == cid }
+            val exact = rootList.indexOfFirst { it.videoActionAid == aid && it.cid == cid }
             if (exact >= 0) return exact
         }
         if (aid > 0L) {
-            val byAid = rootList.indexOfFirst { it.aid == aid }
+            val byAid = rootList.indexOfFirst { it.videoActionAid == aid }
             if (byAid >= 0) return byAid
         }
         return -1

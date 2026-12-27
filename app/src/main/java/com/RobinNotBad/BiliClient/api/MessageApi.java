@@ -114,6 +114,31 @@ public class MessageApi {
         return merged;
     }
 
+    /** 未读作者优先取本次点赞明细，不能用累计名单的前 N 人补齐未读数（反馈 #780）。 */
+    static JSONArray parseUnreadLikeItems(JSONObject data) {
+        JSONObject latest = data.optJSONObject("latest");
+        JSONArray items = latest == null ? null : latest.optJSONArray("items");
+        JSONArray result = new JSONArray();
+        if (items != null && items.length() > 0) {
+            appendUniqueLikeItems(result, new HashSet<>(), items);
+            return result;
+        }
+
+        // 只读游标可能只返回累计列表。只有时间和唯一点赞人都能确认时才可归属，
+        // 否则跳过聚合卡后，按未读数截取会让更早的旧赞顶上来。
+        long lastViewAt = latest == null ? -1 : latest.optLong("last_view_at", -1);
+        if (lastViewAt <= 0) return result;
+        JSONArray totals = parseLikeItems(data);
+        for (int i = 0; i < totals.length(); i++) {
+            JSONObject card = totals.optJSONObject(i);
+            if (card == null || card.optLong("like_time") <= lastViewAt
+                    || card.optLong("counts") != 1) continue;
+            JSONArray users = card.optJSONArray("users");
+            if (users != null && users.length() == 1) result.put(card);
+        }
+        return result;
+    }
+
     private static void appendUniqueLikeItems(JSONArray out, Set<Long> seenIds, JSONArray source) {
         if (source == null) return;
         for (int i = 0; i < source.length(); i++) {
@@ -147,12 +172,16 @@ public class MessageApi {
     }
 
     public static JSONObject getUnread() throws IOException, JSONException {
-        JSONObject data = getUnreadData();
+        return noticeCounts(getUnreadData());
+    }
+
+    /** 缺字段与明确的 0 不同；只影响分类快照，不改变菜单统计口径。 */
+    static JSONObject noticeCounts(JSONObject data) throws JSONException {
         JSONObject jsonObject = new JSONObject();
-        jsonObject.put("at", data.optInt("at", 0));
-        jsonObject.put("like", data.optInt("like", 0));
-        jsonObject.put("reply", data.optInt("reply", 0));
-        jsonObject.put("system", data.optInt("sys_msg", 0));
+        jsonObject.put("at", data.optInt("at", -1));
+        jsonObject.put("like", data.optInt("like", -1));
+        jsonObject.put("reply", data.optInt("reply", -1));
+        jsonObject.put("system", data.optInt("sys_msg", -1));
         return jsonObject;
     }
 
@@ -193,9 +222,22 @@ public class MessageApi {
     }
 
     public static int checkPrivateMsgUnread() throws IOException, JSONException {
+        return checkPrivateMsgUnread(false);
+    }
+
+    /** 消息页要据此判断是否仍有未加载私信，缺字段时不能猜测已读。 */
+    public static int checkPrivateMsgUnread(boolean requireKnownCounts) throws IOException, JSONException {
         String url = "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread";
         JSONObject data = requireUnreadData(NetWorkUtil.getJson(url));
-        return parsePrivateUnread(data);
+        return requireKnownCounts ? requirePrivateUnread(data) : parsePrivateUnread(data);
+    }
+
+    static int requirePrivateUnread(JSONObject data) throws JSONException {
+        if (data.optInt("follow_unread", -1) < 0 || data.optInt("unfollow_unread", -1) < 0) {
+            throw new JSONException("缺少私信未读数");
+        }
+        long sum = (long) data.getInt("follow_unread") + data.getInt("unfollow_unread");
+        return (int) Math.min(sum, Integer.MAX_VALUE);
     }
 
     public static int checkGroupMsgUnread() throws IOException, JSONException {
@@ -234,7 +276,8 @@ public class MessageApi {
             JSONObject data = all.getJSONObject("data");
             // 所有消息
             ArrayList<MessageCard> totalArray = new ArrayList<>();
-            JSONArray items = parseLikeItems(data, includeLatest);
+            JSONArray items = id == PEEK_ID
+                    ? parseUnreadLikeItems(data) : parseLikeItems(data, includeLatest);
             for (int i = 0; i < items.length(); i++) {
                 JSONObject object = ((JSONObject) items.get(i));
                 MessageCard likeInfo = new MessageCard();
@@ -349,7 +392,7 @@ public class MessageApi {
 
     /**
      * 只读预览最新通知：给列表带未来游标，拿完后服务端未读数不变。
-     * 首屏同时合并 {@code latest.items}，否则刚收到的赞会藏在旧条目后面。
+     * 作者条与作者详情共用这条路径，普通「收到的赞」仍合并最新和累计列表。
      */
     public static Pair<MessageCard.Cursor, List<MessageCard>> getLikeMsgPeek()
             throws IOException, JSONException {
@@ -695,21 +738,47 @@ public class MessageApi {
      * @return 接口返回码，0 表示成功；没有可读条目时也回 0（无事可做不算失败）
      */
     public static int acknowledgeSystem() throws IOException, JSONException {
+        return acknowledgeSystem(false, () -> true);
+    }
+
+    /** 批量置读已知有系统未读时，取不到游标不能当作置读成功。 */
+    public static int acknowledgeSystem(boolean requireCursor, ReadAccountGuard guard)
+            throws IOException, JSONException {
+        return acknowledgeSystem(requireCursor, guard, MessageApi::fetchSystemNotices,
+                cursor -> NetWorkUtil.getJson(
+                        SYSTEM_FEED + "update_cursor?cursor=" + cursor + "&has_up=0&build=0&mobi_app=web",
+                        sysNoticeHeaders()));
+    }
+
+    public interface ReadAccountGuard {
+        boolean isCurrent();
+    }
+
+    interface SystemNoticeQuery {
+        JSONObject fetch(String path) throws IOException, JSONException;
+    }
+
+    interface SystemNoticeAck {
+        JSONObject write(long cursor) throws IOException, JSONException;
+    }
+
+    /** 测试可注入两段只读响应与写入回执；不需要真实账号。失败不能被无游标或另一段成功吞掉。 */
+    static int acknowledgeSystem(boolean requireCursor, ReadAccountGuard guard,
+                                 SystemNoticeQuery query, SystemNoticeAck ack)
+            throws IOException, JSONException {
         long cursor = 0;
         for (String path : new String[]{"query_user_notify?page_size=20", "query_unified_notify?page_size=10"}) {
-            JSONObject response = fetchSystemNotices(path);
+            if (!guard.isCurrent()) return -1;
+            JSONObject response = query.fetch(path);
             int code = response.optInt("code", -1);
-            if (code != 0) {
-                Logu.w("MessageApi", "系统通知请求失败: " + path + " code=" + code);
-                continue;
-            }
+            if (code != 0) return code;
+            if (requireCursor && response.optJSONObject("data") == null) return -1;
             cursor = Math.max(cursor, maxCursorOf(parseSystemNotices(response)));
         }
-        if (cursor <= 0) return 0;
-        JSONObject result = NetWorkUtil.getJson(
-                SYSTEM_FEED + "update_cursor?cursor=" + cursor + "&has_up=0&build=0&mobi_app=web",
-                sysNoticeHeaders());
-        return result.optInt("code", -1);
+        if (!guard.isCurrent()) return -1;
+        if (cursor <= 0) return requireCursor ? -1 : 0;
+        JSONObject result = ack.write(cursor);
+        return guard.isCurrent() ? result.optInt("code", -1) : -1;
     }
 
     /** 响应里的数字字段可能给字符串，parse 不出来按 0 算。 */

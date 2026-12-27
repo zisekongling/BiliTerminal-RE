@@ -626,15 +626,14 @@
             </com.google.android.material.card.MaterialCardView>
 
             <!--
-              自建反馈通道的入口（26.10.09 新增）。
-              挂在关于页而不是新增一个菜单项：菜单结构对老用户是缓存的，新加的分组不会自动出现，
-              而关于页是所有版本都有的固定入口。
+              可选反馈入口（仅在接入私有功能实现时显示，默认隐藏）。
             -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/feedback_entry"
                 android:layout_marginTop="6dp"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:visibility="gone">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -644,18 +643,18 @@
                     android:paddingVertical="6dp">
 
                     <TextView
+                        android:id="@+id/feedback_entry_title"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center"
-                        android:text="@string/feedback_entry_title"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/feedback_entry_desc"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center"
-                        android:text="@string/feedback_entry_desc"
                         android:textSize="11sp" />
 
                 </LinearLayout>

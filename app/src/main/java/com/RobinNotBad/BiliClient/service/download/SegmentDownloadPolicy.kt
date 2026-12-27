@@ -15,7 +15,8 @@ package com.RobinNotBad.BiliClient.service.download
 internal object SegmentDownloadPolicy {
 
     /**
-     * 任一存活分片超过这么久没有新字节，就判定这条链路不可用。
+     * 整个分片下载超过这么久没有新字节，才判定这条链路停滞。
+     * 单个慢分片由自身请求超时和重试预算处理，不能在其他分片仍有进度时误触发整文件回退。
      * 取值依据：OkHttp connectTimeout 8s，留给建连 + TLS + 首字节的余量后取 12s；
      * 一旦超过它，继续等只会让用户看到"卡住"，不如直接换单连接重下。
      */
@@ -51,6 +52,21 @@ internal object SegmentDownloadPolicy {
     @JvmStatic
     fun hasStalled(lastByteAtMs: Long, nowMs: Long): Boolean =
         nowMs - lastByteAtMs >= STALL_TIMEOUT_MS
+
+    /** 整个下载共享的单调时钟看门狗。并发写入不能把最后进度时间倒退。 */
+    class ProgressWatchdog(startedAtMs: Long) {
+        private val lastByteAt = java.util.concurrent.atomic.AtomicLong(startedAtMs)
+
+        fun markByte(nowMs: Long) {
+            while (true) {
+                val previous = lastByteAt.get()
+                if (nowMs <= previous || lastByteAt.compareAndSet(previous, nowMs)) return
+            }
+        }
+
+        fun hasStalled(nowMs: Long, hasActiveSegment: Boolean): Boolean =
+            hasActiveSegment && SegmentDownloadPolicy.hasStalled(lastByteAt.get(), nowMs)
+    }
 
     /** 分片响应必须是 206 Partial Content。 */
     @JvmStatic

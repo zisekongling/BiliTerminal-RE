@@ -58,6 +58,11 @@ object AppearanceApplier {
         val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         // 异步页面第二次 setContentView 仍用同一个内容容器。监听器在 addView 时已处理正文。
         if (hookedGroups.containsKey(root)) return
+        applyToRoot(activity, root)
+    }
+
+    /** 独立校准窗口也应使用与宿主页面相同的按钮、调色板与字体。 */
+    fun applyToRoot(activity: Activity, root: View) {
         if (UiStyle.isStrict()) {
             applyStrict(root)
             return

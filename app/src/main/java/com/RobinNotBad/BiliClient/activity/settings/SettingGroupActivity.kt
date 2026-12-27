@@ -19,10 +19,8 @@ import android.view.View
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
-import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
@@ -30,7 +28,6 @@ import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.SpecialLoginActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
-import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
@@ -47,18 +44,16 @@ import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
-import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.AccountStateStore
+import com.RobinNotBad.BiliClient.util.AllFilesAccessHelper
 import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.AudioNotificationPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
-import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
-import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.FontDownloadPolicy
@@ -75,7 +70,6 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
-import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateChannel
@@ -475,7 +469,17 @@ class SettingGroupActivity : RefreshListActivity() {
         enabled: Boolean = true,
         onChange: ((Boolean) -> Unit)? = null
     ) {
-        val extra = if (onChange != null) SettingsAdapter.SwitchExtra(onChange = onChange) else null
+        val extra = onChange?.let { SettingsAdapter.SwitchExtra(onChange = it) }
+        if (key == SettingsKeys.UI_LIQUID_GLASS) {
+            extra?.confirmEnable = { confirmed ->
+                TerminalDialog.confirm(
+                    this, getString(R.string.liquid_glass_enable_title),
+                    getString(R.string.liquid_glass_performance_warning),
+                    confirmText = getString(R.string.liquid_glass_enable_anyway),
+                    confirmIsDanger = false, onConfirm = confirmed
+                ).show()
+            }
+        }
         val section = SettingSection("switch", name, key, desc ?: "", default.toString(), extra)
         section.enabled = enabled
         sections.add(section)
@@ -665,6 +669,9 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         for (node in AppearanceTree.visibleNodesOf(groupId)) {
             renderNode(node)
+            if (node.effect == AppearanceTree.Effect.PADDING_TRIPLE) {
+                sections.addAll(OptionalFeatures.optionalLayoutExtraSections(this))
+            }
             if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
                 note(getString(R.string.strict_style_preferences))
             }
@@ -851,10 +858,7 @@ class SettingGroupActivity : RefreshListActivity() {
                 refresh()
                 if (checked) MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_003))
             }
-            AppearanceTree.Effect.ROUND_LIST -> {
-                onRoundListToggled(checked)
-                refresh()
-            }
+            // 开关本身已由 SettingsAdapter 落盘；按带与整页安全框取的是不同的留白，必须重建
             AppearanceTree.Effect.IMMERSIVE -> ImmersiveMode.apply(this)
             AppearanceTree.Effect.PAGE_MOTION -> PageMotion.apply(this)
             else -> Unit
@@ -989,14 +993,6 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.putInt(key, value)
     }
 
-    private var calibrationDialog: CalibrationDialog? = null
-
-    override fun onDestroy() {
-        calibrationDialog?.dismiss()
-        calibrationDialog = null
-        super.onDestroy()
-    }
-
     private fun onNavEffect(node: AppearanceTree.Node) {
         when (node.effect) {
             AppearanceTree.Effect.MONET_PALETTE -> {
@@ -1009,12 +1005,6 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
             AppearanceTree.Effect.UI_SIZE -> showUiSizeDialog()
             AppearanceTree.Effect.FONT_SIZE_SCALE -> showFontSizeScaleDialog()
-            AppearanceTree.Effect.CALIBRATION -> {
-                calibrationDialog = CalibrationDialog(this).apply {
-                    setOnDismissListener { calibrationDialog = null }
-                    show()
-                }
-            }
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
             AppearanceTree.Effect.MANAGE_BACKGROUND ->
@@ -1119,7 +1109,7 @@ class SettingGroupActivity : RefreshListActivity() {
     /**
      * 打开 / 关闭「圆屏适配」（`player_ui_round`）的**全部**副作用：开关本身 + 配套边距。
      *
-     * 本页的「圆屏适配」开关与「实验室 → 圆屏列表」的联动都走这里，别各写一份。
+     * 本页的「圆屏适配」开关统一走这里（26.12.26 起已与「圆屏列表」开关合并）。
      * 边距不是可选项：`RoundInsets.compute` 只按「界面边距」的百分比算留白，圆屏开关本身
      * 只多让出底部 3%，只写 `putBoolean` 的话页面几乎看不出变化——那正是「开了和没开一样」
      * 的一半来源。
@@ -1132,23 +1122,6 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
-    }
-
-    /**
-     * 「实验室 → 圆屏列表」开关的联动（反馈 #172）。
-     *
-     * 打开「圆屏列表」时顺带打开「圆屏适配」——后者是 `RoundListEffect.isEnabled` 的前置条件，
-     * 用户只开前者时效果恒不生效。**关掉「圆屏列表」不回退「圆屏适配」**（用户可能本来就要圆屏）。
-     * 判据在 [RoundListSwitchPolicy]（纯函数，有单测），这里只负责写盘与提示。
-     *
-     * 两个开关现在同处「布局与尺寸」页（圆屏列表已从「高级与实验」挪过来），所以开关回调里会 `refresh()`，
-     * 让另一行跟着变。
-     */
-    private fun onRoundListToggled(enabled: Boolean) {
-        val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
-        if (!RoundListSwitchPolicy.turnsOnRoundMode(roundMode, enabled)) return
-        applyRoundMode(true)
-        MsgUtil.showMsg(getString(R.string.msg_round_list_enable_round_mode))
     }
 
     /**
@@ -1697,6 +1670,27 @@ class SettingGroupActivity : RefreshListActivity() {
                 SharedPreferencesUtil.putInt(SettingsKeys.DOWNLOAD_CONNECTIONS, DownloadTraffic.limit(it))
             }
         }
+        title(getString(R.string.smart_cache))
+        switch(getString(R.string.smart_cache), getString(R.string.smart_desc), SettingsKeys.SMART_CACHE, false) {
+            com.RobinNotBad.BiliClient.service.download.SmartCache.refresh()
+        }
+        val refreshSmart = { _: Boolean -> com.RobinNotBad.BiliClient.service.download.SmartCache.refresh() }
+        switch(getString(R.string.smart_unplugged), null, SettingsKeys.SMART_UNPLUGGED, false, onChange = refreshSmart)
+        switch(getString(R.string.smart_mobile), getString(R.string.smart_mobile_desc), SettingsKeys.SMART_MOBILE, false, onChange = refreshSmart)
+        switch(getString(R.string.smart_recycle), getString(R.string.smart_recycle_desc), SettingsKeys.SMART_RECYCLE, false, onChange = refreshSmart)
+        switch(getString(R.string.smart_later), null, SettingsKeys.SMART_LATER, true)
+        nav(R.drawable.icon_followings, getString(R.string.smart_pick), getString(R.string.smart_pick_desc)) {
+            val mid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+            if (mid <= 0L) {
+                MsgUtil.showMsg(getString(R.string.smart_pick_login))
+            } else {
+                startActivity(Intent(this, com.RobinNotBad.BiliClient.activity.user.FollowUsersActivity::class.java)
+                    .putExtra("mid", mid).putExtra("smart_pick", true))
+            }
+        }
+        input(getString(R.string.smart_up), getString(R.string.smart_up_desc), SettingsKeys.SMART_UP, "input_string", "")
+        input(getString(R.string.smart_limit), getString(R.string.smart_limit_desc), SettingsKeys.SMART_LIMIT, "input_int", "512")
+        switch(getString(R.string.smart_audio), getString(R.string.smart_audio_desc), SettingsKeys.SMART_AUDIO, false)
         title("缓存选项")
         switch(getString(R.string.cache_quick_mode), getString(R.string.cache_quick_mode_desc), SettingsKeys.CACHE_QUICK_MODE, true) {
             rebuild("download")
@@ -1732,6 +1726,12 @@ class SettingGroupActivity : RefreshListActivity() {
             getString(R.string.storage_refresh_auto_desc),
             FolderPagePrefs.AUTO_REFRESH,
             FolderPagePrefs.DEFAULT_AUTO_REFRESH
+        )
+        switch(
+            getString(R.string.storage_group_external_folder_title),
+            getString(R.string.storage_group_external_folder_desc),
+            SettingsKeys.CACHE_GROUP_EXTERNAL_FOLDER,
+            SettingsKeys.CACHE_GROUP_EXTERNAL_FOLDER_DEFAULT
         )
 
         // 下载通知（与「消息与通知」共用同一键，任意一处修改实时同步）
@@ -1796,7 +1796,7 @@ class SettingGroupActivity : RefreshListActivity() {
             R.drawable.icon_setting_shield_check,
             getString(R.string.setting_btn_storage_permission),
             getString(R.string.setting_desc_storage_permission)
-        ) { FileUtil.requestStoragePermission(this) }
+        ) { AllFilesAccessHelper.showGrantDialog(this) }
     }
 
     private fun buildLabGroup() {
@@ -1943,7 +1943,7 @@ class SettingGroupActivity : RefreshListActivity() {
             VirtualCollectionPrefs.CLICK_PLAY,
             VirtualCollectionPrefs.DEFAULT_CLICK_PLAY
         )
-        // 「圆屏列表」已挪进「界面与外观 → 布局与尺寸」（同一个 key 只能有一个入口）。
+        // 「圆屏列表」已与「界面与外观 → 布局与尺寸」里的「圆屏适配」合并。
         // 缓存页的文件夹从列表里搬到独立页（26.11.13；26.11.17 起默认开）：关着是原来的样子，
         // 开着缓存页顶部只多一行「文件夹 N」，点它进独立文件夹页
         switch(
@@ -1987,10 +1987,7 @@ class SettingGroupActivity : RefreshListActivity() {
             "检查更新",
             "检查新版本并更新",
             onClick = { startActivity(Intent(this, UpdateActivity::class.java)) },
-            onLongClick = {
-                showBetaCodeDialog()
-                true
-            }
+            onLongClick = { OptionalFeatures.showOptionalBetaCodePrompt(this) }
         )
         // 26.11.16 静默下载（默认关）：开了以后启动检查到更新就在 Wi-Fi 下先把安装包下好，
         // 下完才弹「已下载」，用户点确认再安装。蜂窝网络与下载失败都退回原来的更新页。
@@ -2028,104 +2025,35 @@ class SettingGroupActivity : RefreshListActivity() {
                 )
             )
         }
-        nav(R.drawable.icon_setting_megaphone, "公告列表", "查看哔哩终端发布公告") {
-            startActivity(Intent(this, AnnouncementsActivity::class.java))
+        OptionalFeatures.optionalAnnouncementEntryLabel(this)?.let { annTitle ->
+            nav(
+                R.drawable.icon_setting_megaphone,
+                annTitle,
+                OptionalFeatures.optionalAnnouncementEntryDesc(this).orEmpty()
+            ) {
+                OptionalFeatures.openOptionalAnnouncements(this)
+            }
         }
         nav(R.drawable.icon_setting_tutorial, "教程管理", "管理各页面的新手教程进度") {
             startActivity(Intent(this, TutorialManagerActivity::class.java))
         }
 
-        // 26.10.09：自建反馈通道 + 匿名统计/崩溃上报。
-        // 26.10.16：这 5 项原先平铺在本页，把「关于与帮助」撑得很长。改成与「外观设置」
-        // 同样的形态——上级只留一个入口卡片，点进去才是那些项（对用户同样是独立一屏）。
-        nav(
-            R.drawable.icon_setting_chat_bars,
-            "反馈与统计",
-            // 26.12.12：反馈与建议本身已提到设置首页第一层，这里只剩「我的反馈」与几个上报开关
-            "我的反馈、匿名统计与崩溃上报开关"
-        ) {
-            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
-                putExtra("group_type", GROUP_FEEDBACK)
-                putExtra("group_title", "反馈与统计")
-            })
-        }
-    }
-
-    /**
-     * 26.10.21：长按「检查更新」输入内测码，直接从内测分享站下载内测包。
-     *
-     * 内测码是纯数字（校验 + 数字键盘 + InputFilter 三层），拼成
-     * `https://share.lanol.cn/#/?code=<码>` 这种分享链接后由 [UpdateManager.resolveBetaShare]
-     * 解析出真实下载地址。解析、下载、安装都在 [UpdateActivity] 的 `beta_code` 模式里完成。
-     */
-    private fun showBetaCodeDialog() {
-        TerminalDialog.input(
-            this,
-            title = getString(R.string.text_update_beta_code_title),
-            hint = getString(R.string.text_update_beta_code_hint),
-            maxLength = 20,
-            digitsOnly = true,
-            confirmText = getString(R.string.btn_update_beta_download)
-        ) { raw ->
-            val code = BetaUpdate.normalizeCode(raw)
-            if (code == null) {
-                MsgUtil.showMsg(getString(R.string.msg_update_beta_code_invalid))
-            } else {
-                startActivity(
-                    Intent(this, UpdateActivity::class.java)
-                        .putExtra("beta_code", code)
-                )
+        OptionalFeatures.optionalAboutFeedbackGroupTitle(this)?.let { fbTitle ->
+            nav(
+                R.drawable.icon_setting_chat_bars,
+                fbTitle,
+                OptionalFeatures.optionalAboutFeedbackGroupDesc(this).orEmpty()
+            ) {
+                startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", GROUP_FEEDBACK)
+                    putExtra("group_title", fbTitle)
+                })
             }
-        }.show()
+        }
     }
 
-    /**
-     * 「反馈与统计」分组：我的反馈 + 匿名统计 / 崩溃上报的三个开关。
-     *
-     * <p>26.10.16 从 [buildAboutGroup] 整体迁来。**三个开关都能在这里关掉**——默认开是
-     * 用户拍板的取舍（真实留存数据），但「默认开」必须配一条明确的关闭路径，
-     * 否则就是偷偷摸摸收集。
-     *
-     * <p>26.12.12：「反馈与建议」（[FeedbackActivity]）提到设置首页第一层去了（用户要求
-     * 「反馈放到设置的首页」），这里那条已删——两个入口会让人猜哪个才是真的。
-     */
     private fun buildFeedbackGroup() {
-        // 26.10.16：「我的反馈」——看自己发过的反馈、与开发者一来一回的对话，并可追加说明。
-        // 挂在这里而不是加菜单项：菜单结构对老用户是缓存的，新菜单项不会自动出现
-        // （见 AGENTS.md「新增菜单页改三处」那条）。
-        nav(
-            R.drawable.icon_setting_chat_lines,
-            getString(R.string.feedback_mine_entry_title),
-            // 26.11.16：有开发者新回复时在描述后追加「· N 条新回复」（缓存值，打开列表会重算）
-            getString(R.string.feedback_mine_entry_desc) + FeedbackUnread.badgeSuffix()
-        ) {
-            startActivity(Intent(this, FeedbackListActivity::class.java))
-        }
-        switch(
-            getString(R.string.setting_telemetry),
-            getString(R.string.desc_setting_telemetry),
-            SettingsKeys.TELEMETRY_ENABLE,
-            TerminalReportPrefs.DEFAULT_TELEMETRY_ENABLED
-        ) { on ->
-            // 用户主动打开开关就是一次明确的意思表示，等同于重新同意隐私说明——
-            // 否则会出现「开关打开着、但因为之前点过不同意而一直不上报」这种说不通的状态。
-            // 只在打开时记；关掉开关纯粹是撤回，不该改变同意记录（关了就自然不再上报）。
-            if (on) TerminalApi.recordPrivacyConsentFromSettings()
-        }
-        switch(
-            getString(R.string.setting_crash_auto),
-            getString(R.string.desc_setting_crash_auto),
-            SettingsKeys.CRASH_REPORT_AUTO,
-            TerminalReportPrefs.DEFAULT_CRASH_REPORT_ENABLED
-        ) { on ->
-            if (on) TerminalApi.recordPrivacyConsentFromSettings()
-        }
-        switch(
-            getString(R.string.setting_feedback_attach_mid),
-            getString(R.string.desc_setting_feedback_attach_mid),
-            SettingsKeys.FEEDBACK_ATTACH_MID,
-            false
-        )
+        sections.addAll(OptionalFeatures.optionalFeedbackGroupSections(this) { rebuild(GROUP_FEEDBACK) })
     }
 
     /**

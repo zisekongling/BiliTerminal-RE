@@ -13,6 +13,14 @@ import org.junit.Test
  * 所以每条规则都钉住：外推、限幅蠕动、不连续硬对齐。
  */
 class MediaClockSyncTest {
+    @Test fun afterReverseSeekClockFollowsActualKeyframeAtDoubleSpeed() {
+        val target = 28272L
+        val landed = 24872L
+        assertTrue(MediaClockSync.isDiscontinuity(target, landed))
+        val sample = MediaClockSync.project(landed, 1000L, 1100L, 2f)
+        assertEquals(25072L, MediaClockSync.nextTimerValue(target, sample, 2f))
+    }
+
 
     // ---- project：两次采样之间按倍速外推 ----
 

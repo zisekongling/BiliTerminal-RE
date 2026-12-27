@@ -81,6 +81,15 @@ object AppearanceManager {
         SharedPreferencesUtil.putIntSync(PREF_KEY_VERSION, version() + 1)
     }
 
+    /** 批量设置迁移的版本项与所有设置在同一事务提交。 */
+    internal fun settingsTransferNextVersion(previous: Any?): Int =
+        ((previous as? Int) ?: INITIAL_VERSION) + 1
+
+    /** 批量事务落盘成功后再使色表失效，失败回滚时不刷新外观。 */
+    internal fun onSettingsTransferCommitted() {
+        ColorScheme.invalidateCache()
+    }
+
     // ==================== 读取 ====================
 
     /** 汇总当前外观。每次调用都会真实读取，见类注释「为什么不缓存」。 */

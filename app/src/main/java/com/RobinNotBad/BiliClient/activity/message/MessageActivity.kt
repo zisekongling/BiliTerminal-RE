@@ -37,6 +37,7 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MessageAuthorReadStore
 import com.RobinNotBad.BiliClient.util.MsgNotifier
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SessionSorter
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -102,6 +103,12 @@ class MessageActivity : InstanceActivity() {
             }
         }
 
+    /** 通知页可能消费服务端未读，返回后更新一键已读所用的分类快照。 */
+    private val noticeLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (::swipeRefreshLayout.isInitialized) loadSessions()
+        }
+
     /** 从某位作者的未读详情返回：那边加载成功即登记本地已读并回 RESULT_OK，这里重拉作者角标。 */
     private val authorUnreadLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -165,7 +172,7 @@ class MessageActivity : InstanceActivity() {
                 val intent = Intent()
                 intent.setClass(this, NoticeActivity::class.java)
                 intent.putExtra("type", "reply")
-                startActivity(intent)
+                noticeLauncher.launch(intent)
                 (findViewById<TextView>(R.id.reply_text)).text = UiText.of("回复我的")
             }
 
@@ -174,7 +181,7 @@ class MessageActivity : InstanceActivity() {
                 val intent = Intent()
                 intent.setClass(this, NoticeActivity::class.java)
                 intent.putExtra("type", "like")
-                startActivity(intent)
+                noticeLauncher.launch(intent)
                 (findViewById<TextView>(R.id.like_text)).text = UiText.of("收到的赞")
             }
 
@@ -199,7 +206,7 @@ class MessageActivity : InstanceActivity() {
                 val intent = Intent()
                 intent.setClass(this, NoticeActivity::class.java)
                 intent.putExtra("type", "at")
-                startActivity(intent)
+                noticeLauncher.launch(intent)
                 (findViewById<TextView>(R.id.at_text)).text = UiText.of("@我")
             }
 
@@ -208,7 +215,7 @@ class MessageActivity : InstanceActivity() {
                 val intent = Intent()
                 intent.setClass(this, NoticeActivity::class.java)
                 intent.putExtra("type", "system")
-                startActivity(intent)
+                noticeLauncher.launch(intent)
             }
 
             sessionsView = findViewById(R.id.sessions_list)
@@ -238,78 +245,89 @@ class MessageActivity : InstanceActivity() {
     /** 正在批量置读：确认框与结果提示期间再点不重复发请求 */
     private var markingAllRead = false
 
-    /** 点「一键已读消息」：会话列表空也算——回复/赞/@ 的本地角标也要清 */
+    /** 成功加载的当前页快照；刷新中或失败时不允许旧请求作为「全部已读」依据。 */
+    private var readSnapshot: MessageReadSnapshot? = null
+    private var loadAccount: MessageReadAccount? = null
+
+    private fun currentReadAccount() = MessageReadAccount(
+        SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L),
+        NetWorkUtil.getAccountGeneration()
+    )
+
     private fun promptMarkAllRead() {
         if (markingAllRead) return
-        // 用当前已加载的会话列表算未读数：没翻到的会话本来也看不到，不假装替用户读了
-        val requests = PrivateMsgApi.markAllReadRequests(sessionsList)
-        if (requests.isEmpty() && !hasLocalNoticeUnread()) {
-            MsgUtil.showMsg(getString(R.string.msg_read_no_unread))
+        val snapshot = readSnapshot
+        if (snapshot == null || !snapshot.owns(currentReadAccount(), loadGeneration)) {
+            MsgUtil.showMsg(getString(R.string.msg_read_unknown))
             return
         }
+        val plan = snapshot.plan(sessionsList)
+        if (!plan.hasAction) {
+            MsgUtil.showMsg(getString(when {
+                plan.incompleteSessions -> R.string.msg_read_unloaded
+                plan.unknownCounts -> R.string.msg_read_unknown
+                else -> R.string.msg_read_no_unread
+            }))
+            return
+        }
+        val message = ArrayList<String>()
+        if (plan.requests.isNotEmpty()) message.add(getString(R.string.msg_read_confirm_message, plan.requests.size))
+        if (plan.system) message.add(getString(R.string.msg_read_confirm_system))
+        if (plan.localOnly) message.add(getString(R.string.msg_read_fake_cleared))
+        if (plan.incompleteSessions) message.add(getString(R.string.msg_read_unloaded))
+        if (plan.unknownCounts) message.add(getString(R.string.msg_read_partial_unknown))
         TerminalDialog.confirm(
             context = this,
             title = getString(R.string.msg_read_confirm_title),
-            message = getString(R.string.msg_read_confirm_message, requests.size),
+            message = message.joinToString("\n"),
             confirmText = getString(R.string.msg_read_confirm_action),
             cancelText = getString(R.string.btn_cancel),
             confirmIsDanger = false
-        ) { markAllRead(requests) }.show()
+        ) {
+            if (!markingAllRead && snapshot.owns(currentReadAccount(), loadGeneration)) {
+                markAllRead(snapshot, plan)
+            } else if (!markingAllRead) {
+                MsgUtil.showMsg(getString(R.string.msg_read_unknown))
+            }
+        }.show()
     }
 
-    /**
-     * 本地角标里有没有「回复/赞/@ 的假未读」。
-     *
-     * <p>菜单角标（`MESSAGE_UPDATE_NUM`）混合了通知未读与私信未读两块（见 MessageUnreadRefresh.fetch）：
-     * 只要它比刚从服务端拿到的私信未读真值大，就说明还挂着通知那部分的数——这时即使会话列表
-     * 一条未读也没有，也有「假已读」可做。
-     */
-    private fun hasLocalNoticeUnread(): Boolean {
-        val badge = SharedPreferencesUtil.getInt(SharedPreferencesUtil.MESSAGE_UPDATE_NUM, 0)
-        var privateUnread = 0
-        for (session in sessionsList) privateUnread += session.unreadTotal()
-        return badge > privateUnread
-    }
-
-    /**
-     * 逐条 ack + 系统通知置读 + 清本地通知角标，完成后重拉列表。
-     *
-     * <p>失败按条计数，不让一条失败中断整批——会话之间互不相干。系统通知置读失败只提示、
-     * 不并进会话失败数。回复/赞/@ 没有服务端置读接口，只能把 `MESSAGE_UPDATE_NUM` 清掉并明确
-     * 提示用户「刷新后会恢复」——绝不假装服务端也清了。最后无条件 `loadSessions()`：服务端真值
-     * 才是唯一真相，重拉后会按私信未读把角标写回（这正是"通知假已读会恢复"的由来）。
-     */
-    private fun markAllRead(requests: List<PrivateMsgApi.AckRequest>) {
+    /** 不再无条件清总数：重拉后只用当前账号的私信真值更新菜单临时角标。 */
+    private fun markAllRead(snapshot: MessageReadSnapshot, plan: MessageReadPlan) {
         markingAllRead = true
+        readSnapshot = null
         CenterThreadPool.run {
-            var ok = 0
-            var failed = 0
-            for (req in requests) {
-                try {
-                    val result = PrivateMsgApi.updateAck(req.talkerId, req.sessionType, req.ackSeqno)
-                    if (result.optInt("code", -1) == 0) ok++ else failed++
-                } catch (e: Exception) {
-                    failed++
-                    Logu.w("MessageActivity", "一键已读会话失败: " + e.message)
+            val result = plan.execute(
+                isCurrent = { snapshot.account == currentReadAccount() },
+                ack = { req ->
+                    try {
+                        PrivateMsgApi.updateAck(req.talkerId, req.sessionType, req.ackSeqno)
+                            .optInt("code", -1) == 0
+                    } catch (e: Exception) {
+                        Logu.w("MessageActivity", "一键已读会话失败: " + e.message)
+                        false
+                    }
+                },
+                ackSystem = {
+                    try {
+                        MessageApi.acknowledgeSystem(true) {
+                            snapshot.account == currentReadAccount()
+                        } == 0
+                    } catch (e: Exception) {
+                        Logu.w("MessageActivity", "一键已读系统通知失败: " + e.message)
+                        false
+                    }
                 }
-            }
-            val systemOk = try {
-                MessageApi.acknowledgeSystem() == 0
-            } catch (e: Exception) {
-                Logu.w("MessageActivity", "一键已读系统通知失败: " + e.message)
-                false
-            }
-            // 假已读：清掉本地角标（回复/赞/@ 没有服务端置读接口）
-            SharedPreferencesUtil.putInt(SharedPreferencesUtil.MESSAGE_UPDATE_NUM, 0)
+            )
             runOnUiThread {
                 markingAllRead = false
-                if (isDestroyed) return@runOnUiThread
-                // 三条结果以前各发一次 showMsg：Snackbar 走 postSticky，同一帧连发时后一条会顶掉前一条，
-                // 用户只看得见最后那句「刷新会恢复」，读了多少、失败多少只剩日志里有。现在拼成一条再发，
-                // 用 showMsgLong 给足看完的时间。
-                val text = StringBuilder(getString(R.string.msg_read_result, ok, failed))
-                if (!systemOk) text.append('\n').append(getString(R.string.msg_read_system_failed))
-                text.append('\n').append(getString(R.string.msg_read_fake_cleared))
+                if (isDestroyed || result.interrupted || snapshot.account != currentReadAccount()) return@runOnUiThread
+                val text = StringBuilder(getString(R.string.msg_read_result, result.ok, result.failed))
+                if (result.systemOk == false) text.append('\n').append(getString(R.string.msg_read_system_failed))
+                if (result.systemOk == true) text.append('\n').append(getString(R.string.msg_read_system_done))
+                if (plan.localOnly) text.append('\n').append(getString(R.string.msg_read_fake_cleared))
+                if (plan.incompleteSessions) text.append('\n').append(getString(R.string.msg_read_unloaded))
+                if (plan.unknownCounts) text.append('\n').append(getString(R.string.msg_read_partial_unknown))
                 MsgUtil.showMsgLong(text.toString())
                 loadSessions()
             }
@@ -325,6 +343,7 @@ class MessageActivity : InstanceActivity() {
      * 失败保留上一次画面，不把角标误画成 0。
      */
     private fun loadUnreadAuthors(stats: JSONObject, parentGeneration: Int) {
+        val account = loadAccount ?: return
         CenterThreadPool.run {
             val groups = try {
                 MessageApi.loadUnreadAuthors(stats, MessageAuthorReadStore.getAcknowledged())
@@ -333,7 +352,7 @@ class MessageActivity : InstanceActivity() {
                 null
             }
             runOnUiThread {
-                if (isDestroyed || parentGeneration != loadGeneration) return@runOnUiThread
+                if (isDestroyed || parentGeneration != loadGeneration || account != currentReadAccount()) return@runOnUiThread
                 if (groups != null) renderUnreadAuthors(groups)
             }
         }
@@ -396,6 +415,9 @@ class MessageActivity : InstanceActivity() {
      */
     private fun loadSessions(scrollToListTop: Boolean = false, refreshFans: Boolean = false) {
         val generation = ++loadGeneration
+        val account = currentReadAccount()
+        loadAccount = account
+        readSnapshot = null
         CenterThreadPool.run {
             // #177：四个请求以前挤在同一个 try 里，任何一个挂了整页就是空白。
             // 现在按「通知计数 / 会话列表 / 头像昵称 / 私信未读」四段各自兜底：
@@ -411,10 +433,12 @@ class MessageActivity : InstanceActivity() {
                 PrivateMsgApi.getSessionsPage(PrivateMsgApi.SESSIONS_PAGE_SIZE, 0)
             } catch (e: Exception) {
                 Logu.w("MessageActivity", "会话列表加载失败：" + e.message)
-                onSessionsFailed(e)
+                onSessionsFailed(e, account, generation)
                 return@run
             }
             val list = page.sessions
+            // 必须在混入群会话前取得个人页自己的游标。
+            val individualEndTs = MessageSessionPageCursor.oldest(list)
             // 应援团 / 官方群（26.11.23）：它们在另一份列表里（get_sessions 的请求参数
             // session_type=3），用户会话那一页根本不含它们，所以原来一条都看不到。
             // 用户拍板「有未读才混排进主列表」：只并未读>0 的，免得一堆老群把手表那一屏塞满。
@@ -428,8 +452,7 @@ class MessageActivity : InstanceActivity() {
                 emptyList<PrivateMsgSession>()
             }
             for (group in groupSessions) {
-                // talker_id 是粉丝团 id，和用户 mid 不会撞，但仍去一次重更稳妥
-                if (list.none { it.talkerUid == group.talkerUid }) list.add(group)
+                if (list.none { it.talkerUid == group.talkerUid && it.sessionType == group.sessionType }) list.add(group)
             }
             // 置顶优先 → 未读优先 → 维持服务端原序。原先只按「未读优先」排，
             // 会把置顶但没未读的会话挤到下面去（见 SessionSorter 的类注释）。
@@ -453,7 +476,7 @@ class MessageActivity : InstanceActivity() {
             // 在这里清零就会「清零→回菜单又被刷新器恢复」地反复闪（26.11.20）。
             // 取不到真值时留 -1，回主线程就不写，保留原值。
             val privateUnread = try {
-                MessageApi.checkPrivateMsgUnread()
+                MessageApi.checkPrivateMsgUnread(true)
             } catch (e: Exception) {
                 MsgUtil.err(e)
                 -1
@@ -465,28 +488,31 @@ class MessageActivity : InstanceActivity() {
             )
             runOnUiThread {
                 // 晚到的旧响应直接丢，别把刚刷新出来的新顺序又盖回去
-                if (isDestroyed || generation != loadGeneration) return@runOnUiThread
+                if (isDestroyed || generation != loadGeneration || account != currentReadAccount()) return@runOnUiThread
                 swipeRefreshLayout.isRefreshing = false
                 // 成功路径同样要放开下拉刷新：只在失败时打开的话，首屏成功后它永远停在禁用态
                 swipeRefreshLayout.isEnabled = true
                 // #177：计数拉不到就保持按钮原样，不画「(0 未读)」
                 val unreadStats = stats
-                if (unreadStats != null) try {
-                    (findViewById<TextView>(R.id.reply_text)).text = UiText.of("回复我的") +
-                            (if ((unreadStats.getInt("reply") > 0)) ("(" + unreadStats.getInt("reply") + UiText.of("未读)")) else "")
-                    (findViewById<TextView>(R.id.like_text)).text =
-                        UiText.of("收到的赞") + (if ((unreadStats.getInt("like") > 0)) ("(" + unreadStats.getInt("like") + "未读)") else "")
-                    (findViewById<TextView>(R.id.at_text)).text =
-                        UiText.of("@我") + (if ((unreadStats.getInt("at") > 0)) ("(" + unreadStats.getInt("at") + "未读)") else "")
-                } catch (e: Exception) {
-                    MsgUtil.err(e)
+                val counts = NoticeReadCounts.from(unreadStats)
+                // 未返回的类别不覆盖旧提示；明确的 0 才能去掉分类数字。
+                fun paintNotice(id: Int, label: String, count: Int?) {
+                    if (count == null) return
+                    findViewById<TextView>(id).text = label +
+                            if (count > 0) ("(" + count + UiText.of("未读)")) else ""
                 }
-                // 作者条独立于会话列表异步加载，不拖慢首屏；stats 拉不到时保留原样。
-                if (unreadStats != null) loadUnreadAuthors(unreadStats, generation)
+                paintNotice(R.id.reply_text, UiText.of("回复我的"), counts?.reply)
+                paintNotice(R.id.like_text, UiText.of("收到的赞"), counts?.like)
+                paintNotice(R.id.at_text, UiText.of("@我"), counts?.at)
+                // 分类数据不完整不能把旧作者条画成空。
+                if (unreadStats != null && counts?.localCountsKnown == true) loadUnreadAuthors(unreadStats, generation)
                 sessionsList = list
                 userMap = users
                 hasMore = page.hasMore
-                nextEndTs = oldestSessionTs(list)
+                nextEndTs = individualEndTs
+                readSnapshot = MessageReadSnapshot(
+                    account, generation, counts, privateUnread.takeIf { it >= 0 }
+                )
                 isLoadingMore = false
                 endTipShown = false
                 sessionAdapter = adapter
@@ -551,7 +577,10 @@ class MessageActivity : InstanceActivity() {
      */
     override fun onResume() {
         super.onResume()
-        if (::swipeRefreshLayout.isInitialized) refreshFansNewCount(force = false)
+        if (::swipeRefreshLayout.isInitialized) {
+            if (loadAccount != currentReadAccount()) loadSessions()
+            else refreshFansNewCount(force = false)
+        }
     }
 
     /**
@@ -560,9 +589,9 @@ class MessageActivity : InstanceActivity() {
      * 不复位的话下拉刷新会一直转圈、SwipeRefreshLayout 还停在禁用态，用户除了杀进程没有别的办法；
      * 也不清空已有列表——已经看到的内容比空白页有用，下拉一次就是重试。
      */
-    private fun onSessionsFailed(e: Exception) {
+    private fun onSessionsFailed(e: Exception, account: MessageReadAccount, generation: Int) {
         runOnUiThread {
-            if (isDestroyed) return@runOnUiThread
+            if (isDestroyed || generation != loadGeneration || account != currentReadAccount()) return@runOnUiThread
             swipeRefreshLayout.isRefreshing = false
             swipeRefreshLayout.isEnabled = true
             MsgUtil.err(e)
@@ -592,14 +621,6 @@ class MessageActivity : InstanceActivity() {
     }
 
     /** 列表里最老的 session_ts，作为下一页的 end_ts 游标；都没有时间戳时返回 0。 */
-    private fun oldestSessionTs(list: List<PrivateMsgSession>): Long {
-        var oldest = 0L
-        for (item in list) {
-            if (item.sessionTs > 0 && (oldest == 0L || item.sessionTs < oldest)) oldest = item.sessionTs
-        }
-        return oldest
-    }
-
     /**
      * 加载下一页会话（反馈 #166：原来只拉一页 size=20，看着就是「十几个就不加载了」）。
      *
@@ -609,24 +630,28 @@ class MessageActivity : InstanceActivity() {
      */
     private fun loadMoreSessions() {
         if (isLoadingMore || !hasMore) return
+        // 整表刷新期间旧列表仍在屏幕上，不能用新代次替旧游标发请求。
+        if (readSnapshot?.owns(currentReadAccount(), loadGeneration) != true) return
         val cursor = nextEndTs
         if (cursor <= 0L) {
             // 一个 session_ts 都没拿到就没法翻页：宁可停下并提示，也别拿 0 反复拉同一页
-            markNoMore()
+            markNoMore(incomplete = true)
             return
         }
+        val account = loadAccount ?: return
+        if (account != currentReadAccount()) return
         isLoadingMore = true
         val generation = loadGeneration
         // 主线程先拍一份已显示会话的 uid 快照，后台线程只拿它过滤，不去读会变的 sessionsList
-        val knownUids = HashSet<Long>()
-        for (item in sessionsList) knownUids.add(item.talkerUid)
+        val knownSessions = sessionsList.mapTo(HashSet()) { it.sessionType to it.talkerUid }
         MsgUtil.showMsg(UiText.of("加载更多中..."))
         CenterThreadPool.run {
             try {
                 val page = PrivateMsgApi.getSessionsPage(PrivateMsgApi.SESSIONS_PAGE_SIZE, cursor)
+                val nextCursor = MessageSessionPageCursor.next(page.sessions, cursor)
                 val fresh = ArrayList<PrivateMsgSession>()
                 for (item in page.sessions) {
-                    if (knownUids.add(item.talkerUid)) fresh.add(item)
+                    if (knownSessions.add(item.sessionType to item.talkerUid)) fresh.add(item)
                 }
                 SessionSorter.sort(fresh)
                 val uidList = ArrayList<Long>()
@@ -634,24 +659,24 @@ class MessageActivity : InstanceActivity() {
                 val users =
                     if (uidList.isEmpty()) HashMap<Long, UserInfo>() else PrivateMsgApi.getUsersInfo(uidList)
                 runOnUiThread {
+                    if (isDestroyed || generation != loadGeneration || account != currentReadAccount()) return@runOnUiThread
                     isLoadingMore = false
-                    if (isDestroyed || generation != loadGeneration) return@runOnUiThread
-                    if (fresh.isEmpty()) {
-                        // 一趟没捞到新的：要么真到底了，要么服务端忽略了 end_ts（防御写法），
-                        // 两种情况都该停下——继续拿同一个游标请求只会原地打转
-                        markNoMore()
-                        return@runOnUiThread
-                    }
                     userMap.putAll(users)
                     sessionAdapter?.appendSessions(fresh)
-                    val freshOldest = oldestSessionTs(fresh)
-                    if (freshOldest > 0) nextEndTs = freshOldest
+                    // 即使这一页全是重复行，只要原始个人页游标正常推进，就继续。
+                    // 相等或逆向游标不能再发同一页；保留新行，明确提示未能继续。
+                    if (page.hasMore && nextCursor == null) {
+                        markNoMore(incomplete = true)
+                        return@runOnUiThread
+                    }
+                    if (nextCursor != null) nextEndTs = nextCursor
                     hasMore = page.hasMore
                     if (hasMore) sessionsView.post { maybeLoadMoreIfNearBottom() } else markNoMore()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    // 失败要复位，滚到底再触发一次就能重试
+                    // 失败要复位，滚到底再触发一次就能重试；旧页不能改新页状态。
+                    if (isDestroyed || generation != loadGeneration || account != currentReadAccount()) return@runOnUiThread
                     isLoadingMore = false
                     MsgUtil.err(e)
                 }
@@ -660,11 +685,11 @@ class MessageActivity : InstanceActivity() {
     }
 
     /** 到底了：关掉继续加载，并且只提示一次。 */
-    private fun markNoMore() {
+    private fun markNoMore(incomplete: Boolean = false) {
         hasMore = false
         if (endTipShown) return
         endTipShown = true
-        MsgUtil.showMsg(UiText.of("没有更多会话了"))
+        MsgUtil.showMsg(if (incomplete) getString(R.string.msg_read_pagination_stalled) else UiText.of("没有更多会话了"))
     }
 
     /**

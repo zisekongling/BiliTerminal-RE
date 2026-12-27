@@ -1,0 +1,49 @@
+{
+  "profileVersion": 1,
+  "name": "phone-uiscale-1.5-720x1600",
+  "category": "phones",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-phone-uiscale-large",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 720,
+    "physicalHeightPx": 1600,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.5,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 64,
+      "right": 0,
+      "bottom": 32
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 64,
+      "right": 0,
+      "bottom": 32
+    },
+    "radii": [
+      48,
+      48,
+      48,
+      48
+    ]
+  },
+  "expect": {
+    "notes": "界面缩放 1.5 + 小屏 720×1600：行高阈值按 24×1.5=36px 收紧（样本自定），列表首尾行不得与顶栏/底栏重叠。",
+    "scenarios": [
+      "shape-rounded",
+      "ui-scale"
+    ],
+    "minRowHeightPx": 36
+  }
+}

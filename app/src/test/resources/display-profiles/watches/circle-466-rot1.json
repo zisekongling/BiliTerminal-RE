@@ -1,0 +1,50 @@
+{
+  "profileVersion": 1,
+  "name": "circle-466-rot1",
+  "category": "watches",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-round-466",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 466,
+    "physicalHeightPx": 466,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 1,
+    "systemReportsRound": true,
+    "insets": {
+      "left": 3,
+      "top": 6,
+      "right": 9,
+      "bottom": 6
+    }
+  },
+  "calibration": {
+    "shape": "circle",
+    "bounds": {
+      "left": 3,
+      "top": 6,
+      "right": 9,
+      "bottom": 6
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "466×466 圆屏横屏档（rotation=1）：与 circle-466 是同一台设备的另一档旋转，四边与 insets 必须由 atRotation 换算得到，控件同样不得越出圆。",
+    "scenarios": [
+      "shape-circle",
+      "circle-466",
+      "rotation-pair"
+    ],
+    "rotationPair": "circle-466"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "profileVersion": 1,
+  "name": "rounded-480x480-highdpi",
+  "category": "watches",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-rounded-480-hdpi",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 480,
+    "physicalHeightPx": 480,
+    "densityDpi": 480,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      64,
+      64,
+      64,
+      64
+    ]
+  },
+  "expect": {
+    "notes": "高 DPI（480）方屏：物理像素多但控件高度是固定 px，band 只按 px 几何算，不随 density 缩放。",
+    "scenarios": [
+      "shape-rounded",
+      "high-dpi"
+    ]
+  }
+}

@@ -12,6 +12,33 @@ import org.junit.rules.TemporaryFolder
 class DownloadFileArtifactsTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun incompletePairPreservesOldMediaAndResumableTrack() {
+        for (emptyVideo in listOf(true, false)) {
+            val dir = temporary.newFolder()
+            val video = fixture(dir, "video", "旧视频")
+            val audio = fixture(dir, "audio", "旧音频")
+            val vt = fixture(dir, "video.tmp", if (emptyVideo) "" else "新视频")
+            val at = fixture(dir, "audio.tmp", if (emptyVideo) "新音频" else "")
+            assertFalse(DownloadFileArtifacts.replaceDashPair(vt, video, at, audio))
+            assertEquals("旧视频", video.readText())
+            assertEquals("旧音频", audio.readText())
+            assertTrue(vt.exists() && at.exists())
+        }
+    }
+
+    @Test fun backupFailureCannotOverwriteOldVideo() {
+        val dir = temporary.newFolder()
+        val video = fixture(dir, "video", "旧视频")
+        val audio = fixture(dir, "audio", "旧音频")
+        assertTrue(File(dir, "video.bak").mkdir())
+        val vt = fixture(dir, "video.tmp", "新视频")
+        val at = fixture(dir, "audio.tmp", "新音频")
+        assertFalse(DownloadFileArtifacts.replaceDashPair(vt, video, at, audio))
+        assertEquals("旧视频", video.readText())
+        assertEquals("旧音频", audio.readText())
+        assertEquals("新视频", vt.readText())
+    }
+
     @Test fun publishesBothDashStreamsAndRemovesBackups() {
         val dir = temporary.newFolder()
         val video = fixture(dir, DownloadPathSpec.FILE_VIDEO, "旧视频")

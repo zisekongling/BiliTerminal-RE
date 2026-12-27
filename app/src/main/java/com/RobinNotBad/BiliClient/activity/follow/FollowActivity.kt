@@ -115,7 +115,7 @@ class FollowActivity : RefreshMainActivity() {
         videoList.addAll(list)
         val adapter = videoAdapter
         if (adapter == null) {
-            videoAdapter = VideoCardAdapter(this, videoList)
+            videoAdapter = VideoCardAdapter(this, videoList, allowVideoBatch = true)
             setAdapter(videoAdapter!!)
         } else if (refresh) {
             adapter.notifyDataSetChanged()

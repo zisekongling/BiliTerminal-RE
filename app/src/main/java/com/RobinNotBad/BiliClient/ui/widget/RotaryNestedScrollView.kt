@@ -54,20 +54,20 @@ class RotaryNestedScrollView @JvmOverloads constructor(
         // 不在兼容模式、或框架这次真的会处理时它返回 false，下面两条老路径一点不变。
         if (RotaryEncoderSupport.handleCompatWheelFallback(
                 this, event,
-                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
+                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this)
             ) { smoothScrollBy(0, it) }
         ) return true
         if (RotaryEncoderSupport.isSystemFirstMode()) {
             return RotaryEncoderSupport.handleSystemFirst(
                 this, event,
-                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL),
+                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
                 { scrollY },
                 { super.dispatchGenericMotionEvent(event) }
             ) { smoothScrollBy(0, it) }
         }
         val handled = RotaryEncoderSupport.handle(
             this, event,
-            RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL),
+            RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
             requestFocus = false
         ) { smoothScrollBy(0, it) }
         if (handled) return true

@@ -19,6 +19,8 @@ import com.RobinNotBad.BiliClient.player.audio.LyricLine
 import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.model.DmSegMobileReply
 import master.flame.danmaku.danmaku.parser.BaseDanmakuParser
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
 
 /**
  * 可选私有功能的反射门面。
@@ -29,7 +31,7 @@ import master.flame.danmaku.danmaku.parser.BaseDanmakuParser
  *
  * 规则：
  *  - **这里绝不写实现**，只反射转发到 `com.RobinNotBad.BiliClient.feature.FeatureHolder`；
- *  - 所有方法都吞异常：私有代码不在场时返回 null / no-op，公共构建的行为与从前完全一致；
+ *  - 私有代码不在场时返回 null / no-op；有明确失败约定的请求交给调用方处理异常，其他方法保持容错默认值；
  *  - 于是公开仓库能编、能跑、能发版，私有构建才多出这些功能。
  *
  * 私有侧的 FeatureHolder 用 @JvmStatic 暴露同名静态方法，参数只有框架类型。
@@ -96,6 +98,12 @@ object OptionalFeatures {
             ?.invoke(null, kind, fallback) as? Float
     }.getOrNull() ?: fallback
 
+    /** 可选实现可以依据实际目标取值，旧版本继续使用原接口。 */
+    fun inputSensitivity(target: View, kind: Int, fallback: Float): Float = runCatching {
+        holderMethod("inputTargetSensitivity", View::class.java, Integer.TYPE, java.lang.Float.TYPE)
+            ?.invoke(null, target, kind, fallback) as? Float
+    }.getOrNull() ?: inputSensitivity(kind, fallback)
+
     /** 编码器一格的基准倍率。 */
     fun inputScrollScale(): Float = runCatching {
         holderMethod("inputScrollScale")?.invoke(null) as? Float
@@ -138,6 +146,11 @@ object OptionalFeatures {
     fun inputZoomEnabled(kind: Int): Boolean = runCatching {
         holderMethod("inputZoomEnabled", Integer.TYPE)?.invoke(null, kind) == true
     }.getOrDefault(false)
+
+    /** 只在缩放事件已被识别后映射其轴值；没有可选实现的旧包按原方向处理。 */
+    fun inputZoomAxis(axis: Float): Float = runCatching {
+        holderMethod("inputZoomAxis", java.lang.Float.TYPE)?.invoke(null, axis) as? Float
+    }.getOrNull() ?: axis
 
     /** 某类页面的每格缩放倍数。 */
     fun inputZoomStep(kind: Int): Float = runCatching {
@@ -222,16 +235,31 @@ object OptionalFeatures {
      *
      * <p>同步阻塞，调用方要在后台线程；抛异常表示请求失败（与「没有译文」区分）。
      */
-    fun translateReply(type: Int, oid: Long, rpid: Long, message: String, isTop: Boolean): String? = runCatching {
-        holderMethod(
-            "translateReply",
-            Integer.TYPE,
-            java.lang.Long.TYPE,
-            java.lang.Long.TYPE,
-            String::class.java,
-            java.lang.Boolean.TYPE
-        )?.invoke(null, type, oid, rpid, message, isTop) as? String
-    }.getOrNull()
+    fun translateReply(type: Int, oid: Long, rpid: Long, message: String, isTop: Boolean): String? =
+        invokeReplyTranslation(
+            holderMethod(
+                "translateReply",
+                Integer.TYPE,
+                java.lang.Long.TYPE,
+                java.lang.Long.TYPE,
+                String::class.java,
+                java.lang.Boolean.TYPE
+            ),
+            type, oid, rpid, message, isTop
+        )
+
+    /**
+     * 可选入口缺失时仍返回 null；已经调用的请求异常不能当作空结果。
+     * 反射会包装目标异常，交回原 Exception 便于调用方按类型处理；目标 Error
+     * 则保留反射包装，让后台请求的 Exception 兜底仍能保护宿主。
+     */
+    internal fun invokeReplyTranslation(
+        method: Method?, type: Int, oid: Long, rpid: Long, message: String, isTop: Boolean
+    ): String? = try {
+        method?.invoke(null, type, oid, rpid, message, isTop) as String?
+    } catch (e: InvocationTargetException) {
+        throw (e.targetException as? Exception ?: e)
+    }
 
     fun translateNoneText(context: Context): String? =
         runCatching {
@@ -2043,6 +2071,26 @@ object OptionalFeatures {
         }
     }
 
+    /** 真实互动节点的元数据已绑定；可选实现与媒体准备事件配对。fromEdge 仅用于真实选项。 */
+    fun interactionNodeArrived(activity: Activity, fromEdge: Long, accountGeneration: Long) {
+        try {
+            holderMethod("interactionNodeArrived", Activity::class.java, java.lang.Long.TYPE, java.lang.Long.TYPE)
+                ?.invoke(null, activity, fromEdge, accountGeneration)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "interactionNodeArrived failed: " + e.message)
+        }
+    }
+
+    /** 保持媒体实例身份；0=提交准备、1=准备成功、2=失败。公开侧没有实现时是 no-op。 */
+    fun interactionMediaEvent(activity: Activity, player: Any, event: Int) {
+        try {
+            holderMethod("interactionMediaEvent", Activity::class.java, Any::class.java, Integer.TYPE)
+                ?.invoke(null, activity, player, event)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "interactionMediaEvent failed: " + e.message)
+        }
+    }
+
     /**
      * 旧播放器弹出互动选项后调用：让私有实现把原生大选项板换成手表可用的紧凑样式。
      *
@@ -2477,4 +2525,358 @@ object OptionalFeatures {
             holderMethod("onAccountRemoved", java.lang.Long.TYPE)?.invoke(null, mid)
         }
     }
+
+    // ==================== 显示数据可选扩展挂点 ====================
+
+    /** 启动期后台补传可选队列；公开构建空操作。 */
+    @JvmStatic
+    fun retryOptionalDisplayUploads(context: Context) {
+        runCatching {
+            holderMethod("retryOptionalDisplayUploads", Context::class.java)?.invoke(null, context)
+        }
+    }
+
+    /** 布局分组的可选扩展设置行；公开构建返回空表。 */
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun optionalLayoutExtraSections(activity: Activity): List<SettingSection> = runCatching {
+        holderMethod("optionalLayoutExtraSections", Activity::class.java)
+            ?.invoke(null, activity) as? List<SettingSection>
+    }.getOrNull().orEmpty()
+
+    /** 反馈与支持分组的可选扩展设置行；公开构建返回空表。 */
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun optionalDisplayContribSettingsSections(activity: Activity, onRebuild: Runnable): List<SettingSection> = runCatching {
+        holderMethod("optionalDisplayContribSettingsSections", Activity::class.java, Runnable::class.java)
+            ?.invoke(null, activity, onRebuild) as? List<SettingSection>
+    }.getOrNull().orEmpty()
+
+    /** 可选扩展设置行的全局搜索标签；公开构建返回空表。 */
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun optionalDisplayContribSearchLabels(context: Context): List<String> = runCatching {
+        holderMethod("optionalDisplayContribSearchLabels", Context::class.java)
+            ?.invoke(null, context) as? List<String>
+    }.getOrNull().orEmpty()
+
+    // ==================== 可选更新口令解析挂点 ====================
+
+    interface OptionalBetaShareCallback {
+        fun onApk(title: String, versionLine: String, desc: String, fileName: String, downloadUrl: String)
+        fun onText(title: String, loadingText: String, downloadUrl: String)
+        fun onError(message: String)
+    }
+
+    interface OptionalTextCallback {
+        fun onText(text: String)
+        fun onError(message: String)
+    }
+
+    /** 长按检查更新时的可选输入入口；公开构建返回 false。 */
+    @JvmStatic
+    fun showOptionalBetaCodePrompt(activity: Activity): Boolean = runCatching {
+        holderMethod("showOptionalBetaCodePrompt", Activity::class.java)
+            ?.invoke(null, activity) == true
+    }.getOrDefault(false)
+
+    /** 可选口令解析中的提示文案；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalBetaCheckingText(context: Context): String? = runCatching {
+        holderMethod("optionalBetaCheckingText", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()
+
+    /** 解析可选更新口令；返回 true 表示已接管，false 表示公开构建无实现。 */
+    @JvmStatic
+    fun resolveOptionalBetaShare(
+        context: Context,
+        code: String,
+        callback: OptionalBetaShareCallback
+    ): Boolean = runCatching {
+        holderMethod(
+            "resolveOptionalBetaShare",
+            Context::class.java,
+            String::class.java,
+            OptionalBetaShareCallback::class.java
+        )?.invoke(null, context, code, callback) == true
+    }.getOrDefault(false)
+
+    /** 拉取可选口令指向的纯文本内容；返回 true 表示已接管。 */
+    @JvmStatic
+    fun downloadOptionalBetaText(url: String, callback: OptionalTextCallback): Boolean = runCatching {
+        holderMethod("downloadOptionalBetaText", String::class.java, OptionalTextCallback::class.java)
+            ?.invoke(null, url, callback) == true
+    }.getOrDefault(false)
+
+    // ==================== DASH 可选远端配置挂点 ====================
+
+    /** 获取可选远端配置缓存 JSON；公开构建返回 null（沿用内置默认）。 */
+    @JvmStatic
+    fun optionalDashCloudConfigJson(): String? = runCatching {
+        holderMethod("optionalDashCloudConfigJson")?.invoke(null) as? String
+    }.getOrNull()
+
+    /** 后台按节流刷新可选远端配置；公开构建空操作。 */
+    @JvmStatic
+    fun refreshOptionalDashConfig() {
+        runCatching {
+            holderMethod("refreshOptionalDashConfig")?.invoke(null)
+        }
+    }
+
+    /** DASH 设置页顶部的可选状态说明文案；公开构建返回 null（不展示）。 */
+    @JvmStatic
+    fun optionalDashCloudNote(context: Context, forceDisable: Boolean): String? = runCatching {
+        holderMethod("optionalDashCloudNote", Context::class.java, java.lang.Boolean.TYPE)
+            ?.invoke(null, context, forceDisable) as? String
+    }.getOrNull()
+
+    // ==================== 可选启动说明、统计与崩溃上报挂点 ====================
+
+    /** 启动期可选说明弹窗；返回 true 表示弹窗已展示并将在完成后调用 [onContinue]。 */
+    @JvmStatic
+    fun showOptionalPrivacyGate(activity: Activity, onContinue: Runnable): Boolean = runCatching {
+        holderMethod("showOptionalPrivacyGate", Activity::class.java, Runnable::class.java)
+            ?.invoke(null, activity, onContinue) == true
+    }.getOrDefault(false)
+
+    /** 启动期可选统计上报；公开构建空操作。 */
+    @JvmStatic
+    fun reportOptionalTelemetry() {
+        runCatching {
+            holderMethod("reportOptionalTelemetry")?.invoke(null)
+        }
+    }
+
+    /** 启动期可选待传崩溃补传；公开构建空操作。 */
+    @JvmStatic
+    fun retryOptionalCrashUploads(context: Context) {
+        runCatching {
+            holderMethod("retryOptionalCrashUploads", Context::class.java)?.invoke(null, context)
+        }
+    }
+
+    /** 崩溃页可选自动上报区绑定；公开构建返回 false（隐藏相关控件）。 */
+    @JvmStatic
+    fun attachOptionalCrashReport(
+        activity: Activity,
+        cardView: View,
+        autoStatusView: android.widget.TextView,
+        attachLogBox: android.widget.CheckBox,
+        exception: String?,
+        message: String?,
+        crashThread: String?,
+        stack: String?,
+        trail: String?,
+        ringLog: String?,
+        uptime: Long
+    ): Boolean = runCatching {
+        holderMethod(
+            "attachOptionalCrashReport",
+            Activity::class.java,
+            View::class.java,
+            android.widget.TextView::class.java,
+            android.widget.CheckBox::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            java.lang.Long.TYPE
+        )?.invoke(
+            null,
+            activity,
+            cardView,
+            autoStatusView,
+            attachLogBox,
+            exception,
+            message,
+            crashThread,
+            stack,
+            trail,
+            ringLog,
+            uptime
+        ) == true
+    }.getOrDefault(false)
+
+    /** 原生播放库加载失败的可选上报；公开构建返回 false。 */
+    @JvmStatic
+    fun reportOptionalNativeLibFailure(
+        context: Context,
+        throwable: Throwable,
+        trail: String,
+        ringLog: String
+    ): Boolean = runCatching {
+        holderMethod(
+            "reportOptionalNativeLibFailure",
+            Context::class.java,
+            Throwable::class.java,
+            String::class.java,
+            String::class.java
+        )?.invoke(null, context, throwable, trail, ringLog) == true
+    }.getOrDefault(false)
+
+    /** 设置页可选统计与崩溃开关行；公开构建返回空表。 */
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun optionalTelemetrySettingsSections(context: Context): List<SettingSection> = runCatching {
+        holderMethod("optionalTelemetrySettingsSections", Context::class.java)
+            ?.invoke(null, context) as? List<SettingSection>
+    }.getOrNull().orEmpty()
+
+    // ==================== 可选公告挂点 ====================
+
+    /** 启动期可选公告拉取；公开构建空操作。 */
+    @JvmStatic
+    fun checkOptionalAnnouncement() {
+        runCatching {
+            holderMethod("checkOptionalAnnouncement")?.invoke(null)
+        }
+    }
+
+    /** 设置页可选公告入口标题；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalAnnouncementEntryLabel(context: Context): String? = runCatching {
+        holderMethod("optionalAnnouncementEntryLabel", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** 设置页可选公告入口描述；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalAnnouncementEntryDesc(context: Context): String? = runCatching {
+        holderMethod("optionalAnnouncementEntryDesc", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()
+
+    /** 打开可选公告列表页；公开构建返回 false。 */
+    @JvmStatic
+    fun openOptionalAnnouncements(context: Context): Boolean = runCatching {
+        holderMethod("openOptionalAnnouncements", Context::class.java)
+            ?.invoke(null, context) == true
+    }.getOrDefault(false)
+
+    // ==================== 可选支持通道与图片扩展头挂点 ====================
+
+    /** 针对指定图片 URL 附加的可选请求头；公开构建返回空表。 */
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun optionalImageHeaders(url: String?): Map<String, String> = runCatching {
+        holderMethod("optionalImageHeaders", String::class.java)
+            ?.invoke(null, url) as? Map<String, String>
+    }.getOrNull().orEmpty()
+
+    /** 跨主机图片请求需统一剥离的可选头名列表；公开构建返回空表。 */
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun optionalImageHeadersToStrip(): List<String> = runCatching {
+        holderMethod("optionalImageHeadersToStrip")
+            ?.invoke(null) as? List<String>
+    }.getOrNull().orEmpty()
+
+    /** 应用冷启动的可选后台任务；公开构建空操作。 */
+    @JvmStatic
+    fun onAppOptionalColdStart(context: Context) {
+        runCatching {
+            holderMethod("onAppOptionalColdStart", Context::class.java)?.invoke(null, context)
+        }
+    }
+
+    /** Activity 回到前台的可选回调；公开构建空操作。 */
+    @JvmStatic
+    fun onAppOptionalActivityResumed(activity: Activity) {
+        runCatching {
+            holderMethod("onAppOptionalActivityResumed", Activity::class.java)?.invoke(null, activity)
+        }
+    }
+
+    /** Activity 离开前台的可选回调；公开构建空操作。 */
+    @JvmStatic
+    fun onAppOptionalActivityPaused(activity: Activity) {
+        runCatching {
+            holderMethod("onAppOptionalActivityPaused", Activity::class.java)?.invoke(null, activity)
+        }
+    }
+
+    /** 设置首页可选入口标题；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalMainFeedbackTitle(context: Context): String? = runCatching {
+        holderMethod("optionalMainFeedbackTitle", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** 设置首页可选入口描述；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalMainFeedbackDesc(context: Context): String? = runCatching {
+        holderMethod("optionalMainFeedbackDesc", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()
+
+    /** 打开设置首页可选入口；公开构建返回 false。 */
+    @JvmStatic
+    fun openOptionalFeedbackForm(context: Context): Boolean = runCatching {
+        holderMethod("openOptionalFeedbackForm", Context::class.java)
+            ?.invoke(null, context) == true
+    }.getOrDefault(false)
+
+    /** 可选子入口标题；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalMineFeedbackTitle(context: Context): String? = runCatching {
+        holderMethod("optionalMineFeedbackTitle", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** 可选子入口描述；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalMineFeedbackDesc(context: Context): String? = runCatching {
+        holderMethod("optionalMineFeedbackDesc", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()
+
+    /** 打开可选子入口页；公开构建返回 false。 */
+    @JvmStatic
+    fun openOptionalFeedbackList(context: Context): Boolean = runCatching {
+        holderMethod("openOptionalFeedbackList", Context::class.java)
+            ?.invoke(null, context) == true
+    }.getOrDefault(false)
+
+    /** 关于分组中的可选子组标题；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalAboutFeedbackGroupTitle(context: Context): String? = runCatching {
+        holderMethod("optionalAboutFeedbackGroupTitle", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** 关于分组中的可选子组描述；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalAboutFeedbackGroupDesc(context: Context): String? = runCatching {
+        holderMethod("optionalAboutFeedbackGroupDesc", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()
+
+    /** 关于页的可选入口卡片绑定；公开构建返回 false（保持隐藏）。 */
+    @JvmStatic
+    fun bindOptionalAboutFeedbackEntry(
+        activity: Activity,
+        card: View,
+        titleView: android.widget.TextView,
+        descView: android.widget.TextView
+    ): Boolean = runCatching {
+        holderMethod(
+            "bindOptionalAboutFeedbackEntry",
+            Activity::class.java,
+            View::class.java,
+            android.widget.TextView::class.java,
+            android.widget.TextView::class.java
+        )?.invoke(null, activity, card, titleView, descView) == true
+    }.getOrDefault(false)
+
+    /** 可选支持与偏好分组的整组行；公开构建返回空表。 */
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun optionalFeedbackGroupSections(activity: Activity, onRebuild: Runnable): List<SettingSection> = runCatching {
+        holderMethod("optionalFeedbackGroupSections", Activity::class.java, Runnable::class.java)
+            ?.invoke(null, activity, onRebuild) as? List<SettingSection>
+    }.getOrNull().orEmpty()
 }

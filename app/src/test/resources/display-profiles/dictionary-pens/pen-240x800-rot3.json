@@ -1,0 +1,49 @@
+{
+  "profileVersion": 1,
+  "name": "pen-240x800-rot3",
+  "category": "dictionary-pens",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-pen-800x240",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 240,
+    "physicalHeightPx": 800,
+    "densityDpi": 240,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 3,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      32,
+      32,
+      32,
+      32
+    ]
+  },
+  "expect": {
+    "notes": "同一支词典笔的竖屏档（rotation=3）：四边与 insets 必须由 atRotation 换算得到，竖屏下可用宽度只剩 222px，仍要 ≥120px 且文字不贴边。",
+    "scenarios": [
+      "shape-rounded",
+      "rotation-pair"
+    ],
+    "rotationPair": "pen-800x240"
+  }
+}

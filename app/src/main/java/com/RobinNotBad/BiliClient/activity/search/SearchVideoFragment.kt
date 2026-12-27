@@ -58,7 +58,7 @@ class SearchVideoFragment : SearchFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         videoCardList = ArrayList()
-        videoCardAdapter = VideoCardAdapter(requireContext(), videoCardList).also { attachBlockAuthor(it) }
+        videoCardAdapter = VideoCardAdapter(requireContext(), videoCardList, allowVideoBatch = true).also { attachBlockAuthor(it) }
         setAdapter(videoCardAdapter!!)
 
         setOnRefreshListener { refreshInternal() }
@@ -152,7 +152,7 @@ class SearchVideoFragment : SearchFragment() {
             skippedPages = 0
             if (this.videoCardAdapter == null)
                 this.videoCardAdapter =
-                    VideoCardAdapter(this.requireContext(), this.videoCardList).also { attachBlockAuthor(it) }
+                    VideoCardAdapter(this.requireContext(), this.videoCardList, allowVideoBatch = true).also { attachBlockAuthor(it) }
             val size_old = this.videoCardList.size
             this.videoCardList.clear()
             if (size_old != 0) this.videoCardAdapter!!.notifyItemRangeRemoved(0, size_old)

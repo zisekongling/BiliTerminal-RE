@@ -19,6 +19,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:textSize="?attr/reBiliTextSizeCardTitle"
             android:textAppearance="@style/TextAppearance.ReBili.CardTitle" />
 
         <TextView
@@ -27,6 +28,7 @@
             android:layout_height="wrap_content"
             android:paddingStart="8dp"
             android:text="@string/desc_menu_fixed"
+            android:textSize="?attr/reBiliTextSizeCardCaption"
             android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:visibility="gone" />
 
@@ -40,6 +42,7 @@
             android:background="?attr/selectableItemBackground"
             android:focusable="true"
             android:text="@string/myspace_pin_remove"
+            android:textSize="?attr/reBiliTextSizeCardCaption"
             android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:visibility="gone" />
 

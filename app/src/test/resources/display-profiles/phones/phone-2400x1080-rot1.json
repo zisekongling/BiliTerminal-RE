@@ -1,0 +1,51 @@
+{
+  "profileVersion": 1,
+  "name": "phone-2400x1080-rot1",
+  "category": "phones",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-phone-1080x2400",
+    "sdkInt": 33
+  },
+  "display": {
+    "physicalWidthPx": 2400,
+    "physicalHeightPx": 1080,
+    "densityDpi": 480,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 1,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 88,
+      "top": 0,
+      "right": 48,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rect",
+    "bounds": {
+      "left": 88,
+      "top": 0,
+      "right": 48,
+      "bottom": 0
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "同一台手机的横屏档（rotation=1）：四边与 insets 必须由 atRotation 换算得到，横屏下可用宽度变大但纵向区间变窄，控件不得越界。",
+    "scenarios": [
+      "shape-rect",
+      "high-dpi",
+      "insets-nonzero",
+      "rotation-pair"
+    ],
+    "rotationPair": "phone-1080x2400"
+  }
+}

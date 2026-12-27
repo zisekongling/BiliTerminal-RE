@@ -49,16 +49,6 @@ class SettingsKeysTest {
             "player_last_autonext_list" to SettingsKeys.PLAYER_LAST_AUTONEXT_LIST,
             "player_default_loop_list" to SettingsKeys.PLAYER_DEFAULT_LOOP_LIST,
             "player_default_autonext_list" to SettingsKeys.PLAYER_DEFAULT_AUTONEXT_LIST,
-            // 自建终端服务：遥测 / 隐私同意 / 崩溃报告 / 公告
-            "terminal_telemetry_enable" to SettingsKeys.TELEMETRY_ENABLE,
-            "terminal_install_id" to SettingsKeys.TELEMETRY_INSTALL_ID,
-            "terminal_telemetry_last_day" to SettingsKeys.TELEMETRY_LAST_REPORT_DAY,
-            "terminal_device_key" to SettingsKeys.TELEMETRY_DEVICE_KEY,
-            "terminal_privacy_consent_version" to SettingsKeys.PRIVACY_CONSENT_VERSION,
-            "terminal_privacy_prompted_version" to SettingsKeys.PRIVACY_PROMPTED_VERSION,
-            "terminal_crash_report_auto" to SettingsKeys.CRASH_REPORT_AUTO,
-            "terminal_feedback_attach_mid" to SettingsKeys.FEEDBACK_ATTACH_MID,
-            "terminal_announcement_last" to SettingsKeys.TERMINAL_ANNOUNCEMENT_LAST,
             // 追番更新快照（整份 JSON 就存在这个键下，丢了会把老集当新集报）
             "bangumi_update_snapshot" to SharedPreferencesUtil.BANGUMI_UPDATE_SNAPSHOT,
             // 详情页动作区的两个默认隐藏入口（26.11.07）

@@ -85,7 +85,7 @@ class RecommendPageFeedSource(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentIndex = 0
     private var trimHighWater = 0
-    private val preloadCount = 3
+    private val preloadCount = shortPreloadCount()
 
     // 与 VideoPreloadManager 同款：newKeySet 是 API 24，minSdk 21 用 newSetFromMap
     private val inFlightPreloads =

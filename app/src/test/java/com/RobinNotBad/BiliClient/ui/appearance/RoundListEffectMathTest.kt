@@ -15,6 +15,37 @@ import org.junit.Test
  */
 class RoundListEffectMathTest {
 
+    @Test fun 缩小后圆心两侧不同高度的卡片仍保持原始行距() {
+        val spacing = RoundListEffectMath.RowSpacing()
+        for (direction in listOf(-1, 1)) {
+            for (start in 0..100) {
+                spacing.reset()
+                var distance = start
+                var previousEdge = 0f
+                for (height in listOf(75, 82, 54, 93)) {
+                    val top = if (direction > 0) 233 + distance else 233 - distance - height
+                    val t = RoundListEffectMath.tFor(top.toFloat(), height, 233f, 233f, 466)!!
+                    val scale = RoundListEffectMath.scaleFor(t)
+                    val center = top + height * .5f - direction * spacing.offset(height, scale)
+                    val inner = center - direction * height * scale * .5f
+                    if (distance == start) assertEquals(233f + direction * start, inner, .001f)
+                    else assertEquals(6f, direction * (inner - previousEdge), .001f)
+                    previousEdge = center + direction * height * scale * .5f
+                    distance += height + 6
+                }
+            }
+        }
+    }
+
+    @Test fun 换方向或重新布局不会沿用上一轮偏移() {
+        val spacing = RoundListEffectMath.RowSpacing()
+        assertEquals(25f, spacing.offset(100, .5f), 0f)
+        assertEquals(60f, spacing.offset(80, .75f), 0f)
+        spacing.reset()
+        assertEquals(0f, spacing.offset(100, 1f), 0f)
+        assertEquals(10f, spacing.offset(80, .75f), 0f)
+    }
+
     // 手表圆屏的典型数值：466×466 屏、中心 233、半径 233
     private val winH = 466
     private val centerY = 233f

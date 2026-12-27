@@ -8,6 +8,7 @@ import android.os.Build
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.PlayerLongPressPolicy
 import com.RobinNotBad.BiliClient.activity.player.PlayerSwipeSeekScalePolicy
+import com.RobinNotBad.BiliClient.activity.player.PlayerQuickScaleHold
 import com.RobinNotBad.BiliClient.activity.player.PlayerZoomDiagnostics
 import com.RobinNotBad.BiliClient.activity.player.PlayerZoomLastSnapshot
 import com.RobinNotBad.BiliClient.activity.settings.SettingSkipActivity
@@ -327,6 +328,9 @@ object PlayerSettingsGroups {
             SettingsKeys.PLAYER_DEFAULT_AUDIO_ONLY,
             context.getString(R.string.desc_audio_only),
             audioOnlyDefault, triStateNames(context), triStateValues),
+        SettingSection("switch", context.getString(R.string.setting_player_listen_video_keep_screen_on),
+            SettingsKeys.PLAYER_LISTEN_VIDEO_KEEP_SCREEN_ON,
+            context.getString(R.string.desc_player_listen_video_keep_screen_on), "false"),
         listChoose(context.getString(R.string.setting_player_default_loop),
             SettingsKeys.PLAYER_DEFAULT_LOOP,
             context.getString(R.string.desc_setting_player_default_loop),
@@ -421,6 +425,14 @@ object PlayerSettingsGroups {
             "false"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_scale),
             SettingsKeys.PLAYER_SCALE, context.getString(R.string.desc_scale), "true"))
+        out.add(SettingSection("switch", context.getString(R.string.player_quick_scale_title),
+            SettingsKeys.PLAYER_QUICK_SCALE, context.getString(R.string.player_quick_scale_desc), "true"))
+        out.add(listChoose(context.getString(R.string.player_quick_hold_title),
+            SettingsKeys.PLAYER_QUICK_SCALE_HOLD_MS, context.getString(R.string.player_quick_hold_desc),
+            PlayerQuickScaleHold.DEFAULT, PlayerQuickScaleHold.values.map {
+                if (it == PlayerQuickScaleHold.DEFAULT) context.getString(R.string.player_quick_hold_default)
+                else context.getString(R.string.player_quick_hold_ms, it)
+            }, PlayerQuickScaleHold.values))
         // 紧挨着缩放开关（反馈 #479）：缩放到上下限时轻震一下，提示已经到头了
         // 默认关（26.12.14 由用户拍板从「开」改回「关」）：默认就震会在日常拖动进度/缩放时频繁误触。
         out.add(SettingSection("switch", context.getString(R.string.setting_player_zoom_boundary_hint),
@@ -706,12 +718,14 @@ object PlayerSettingsGroups {
      * 改完即生效（无需重进播放页）。
      */
     private fun dash(context: Context): List<SettingSection> {
-        // 26.12.17 起这组接入云控：回显与生效值统一走 DashSettings（本机显式值优先，否则云端默认；
-        // 总开关另受「紧急熔断」压制成关）。首行说明当前是普通模式还是熔断模式。
-        val cloud = DashCloudConfig.current()
-        val cloudNote = if (cloud.forceDisable) R.string.reorganize_player_dash_forced else R.string.note_player_dash_cloud
-        return listOf(
-            SettingSection("note", "", "", context.getString(cloudNote), ""),
+        val cloud = DashSettings.currentConfig()
+        val cloudNote = OptionalFeatures.optionalDashCloudNote(context, cloud.forceDisable)
+        val header = if (cloudNote.isNullOrEmpty()) {
+            emptyList()
+        } else {
+            listOf(SettingSection("note", "", "", cloudNote, ""))
+        }
+        return header + listOf(
             dashSwitch(
                 context.getString(R.string.setting_player_dash_enable), DashSettings.KEY_ENABLED,
                 context.getString(R.string.reorganize_player_dash_desc), "true", {

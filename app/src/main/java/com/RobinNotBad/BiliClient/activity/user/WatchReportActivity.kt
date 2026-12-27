@@ -46,9 +46,7 @@ class WatchReportActivity : WatchReportBaseActivity() {
     private var heroDuration: TextView? = null
     private var heroTrend: TextView? = null
     private var heroCount: TextView? = null
-    private var heroAverage: TextView? = null
     private var heroActive: TextView? = null
-    private var heroActiveLabel: TextView? = null
 
     private var usageCard: View? = null
     private var usageValue: TextView? = null
@@ -92,9 +90,7 @@ class WatchReportActivity : WatchReportBaseActivity() {
         heroDuration = findViewById(R.id.watch_hero_duration)
         heroTrend = findViewById(R.id.watch_hero_trend)
         heroCount = findViewById(R.id.watch_hero_count)
-        heroAverage = findViewById(R.id.watch_hero_average)
         heroActive = findViewById(R.id.watch_hero_active)
-        heroActiveLabel = findViewById(R.id.watch_hero_active_label)
 
         usageCard = findViewById(R.id.watch_usage_card)
         usageValue = findViewById(R.id.watch_usage_value)
@@ -214,16 +210,13 @@ class WatchReportActivity : WatchReportBaseActivity() {
         heroCard?.visibility = View.VISIBLE
         heroRange?.text = getString(R.string.watch_report_range_label, rangeText)
         heroDuration?.text = formatDuration(summary.seconds)
-        heroCount?.text = getString(R.string.watch_report_count_value, summary.total)
-        heroAverage?.text = formatDuration(summary.averageSeconds)
-
-        // 活跃：24 小时档说「几个小时有看」，天档说「几天有看」——「1 天」在 24 小时档太没信息量
-        if (range == WatchReport.Range.LAST_24_HOURS) {
-            heroActiveLabel?.text = getString(R.string.watch_report_mini_active_hours)
-            heroActive?.text = getString(R.string.watch_report_active_hours_value, summary.activeHours)
+        heroCount?.text = getString(
+            R.string.watch_report_count_value, summary.total, formatDuration(summary.averageSeconds)
+        )
+        heroActive?.text = if (range == WatchReport.Range.LAST_24_HOURS) {
+            getString(R.string.watch_report_active_hours_value, summary.activeHours)
         } else {
-            heroActiveLabel?.text = getString(R.string.watch_report_mini_active_days)
-            heroActive?.text = getString(R.string.watch_report_active_days_value, summary.activeDays)
+            getString(R.string.watch_report_active_days_value, summary.activeDays)
         }
 
         val trend = heroTrend ?: return
@@ -286,10 +279,7 @@ class WatchReportActivity : WatchReportBaseActivity() {
         } else {
             getString(R.string.watch_report_axis_days_ago, days / 2)
         }
-        rhythmAxisEnd?.text = getString(
-            if (range == WatchReport.Range.LAST_24_HOURS) R.string.watch_report_axis_now
-            else R.string.watch_report_axis_today
-        )
+        rhythmAxisEnd?.text = getString(R.string.watch_report_axis_now)
 
         val peak = rhythmPeak ?: return
         if (summary.peakHour < 0) {

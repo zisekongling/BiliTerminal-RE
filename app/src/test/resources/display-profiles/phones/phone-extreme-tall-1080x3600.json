@@ -1,0 +1,49 @@
+{
+  "profileVersion": 1,
+  "name": "phone-extreme-tall-1080x3600",
+  "category": "phones",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-phone-tall",
+    "sdkInt": 33
+  },
+  "display": {
+    "physicalWidthPx": 1080,
+    "physicalHeightPx": 3600,
+    "densityDpi": 480,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 88,
+      "right": 0,
+      "bottom": 48
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 88,
+      "right": 0,
+      "bottom": 48
+    },
+    "radii": [
+      60,
+      60,
+      60,
+      60
+    ]
+  },
+  "expect": {
+    "notes": "极端长宽比 1080×3600（3.33:1）：纵向空间充裕但横向不能因此放松，控件仍须收进 band；行高不得因屏高被拉高到超过规则上限。",
+    "scenarios": [
+      "shape-rounded",
+      "extreme-aspect",
+      "high-dpi"
+    ]
+  }
+}

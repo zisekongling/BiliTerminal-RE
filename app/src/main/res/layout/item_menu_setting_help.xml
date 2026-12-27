@@ -18,6 +18,7 @@
     android:paddingHorizontal="16dp"
     android:paddingVertical="14dp"
     android:text="@string/desc_menu_help_title"
+    android:textSize="?attr/reBiliTextSizeCardTitle"
     android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
     android:textAllCaps="false"
     app:autoSizeTextType="none" />

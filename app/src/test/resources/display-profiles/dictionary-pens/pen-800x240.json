@@ -1,0 +1,50 @@
+{
+  "profileVersion": 1,
+  "name": "pen-800x240",
+  "category": "dictionary-pens",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-pen-800x240",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 800,
+    "physicalHeightPx": 240,
+    "densityDpi": 240,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      32,
+      32,
+      32,
+      32
+    ]
+  },
+  "expect": {
+    "notes": "词典笔横屏 800×240：底栏不得越出圆角；旋转到竖屏（rotation=3）后四边与 insets 必须换算。",
+    "scenarios": [
+      "shape-rounded",
+      "pen-landscape-800x240",
+      "rotation-pair"
+    ],
+    "rotationPair": "pen-240x800-rot3"
+  }
+}

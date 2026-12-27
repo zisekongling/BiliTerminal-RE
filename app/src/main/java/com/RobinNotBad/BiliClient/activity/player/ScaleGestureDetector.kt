@@ -32,6 +32,10 @@ class ScaleGestureDetector {
     @JvmField var mFocusY: Float = 0f
 
     private var mQuickScaleEnabled: Boolean = false
+    private val quickHold = PlayerQuickScaleHold()
+    private var quickHoldMs = 0
+    internal var quickDragRejected = false
+        private set
 
     @JvmField var mCurrSpan: Float = 0f
     @JvmField var mPrevSpan: Float = 0f
@@ -76,8 +80,33 @@ class ScaleGestureDetector {
 
         val action = event.actionMasked
 
+        quickDragRejected = false
+        if (action == MotionEvent.ACTION_DOWN) quickHold.reset()
         if (mQuickScaleEnabled) {
             mGestureDetector!!.onTouchEvent(event)
+        }
+
+        if (mAnchoredScaleMode == ANCHORED_SCALE_MODE_DOUBLE_TAP && quickHoldMs > 0) {
+            when (action) {
+                // GestureDetector 的 onDoubleTap(e) 给的是第一次 DOWN；计时和防抖都从第二次 DOWN 算。
+                MotionEvent.ACTION_DOWN -> quickHold.begin(mCurrTime, event.x, event.y, quickHoldMs)
+                MotionEvent.ACTION_MOVE -> when (quickHold.move(mCurrTime, event.x, event.y, mSpanSlop / 2)) {
+                    PlayerQuickScaleHold.Decision.WAIT -> return
+                    PlayerQuickScaleHold.Decision.REJECT -> {
+                        mAnchoredScaleMode = ANCHORED_SCALE_MODE_NONE
+                        mInitialSpan = 0f
+                        quickDragRejected = true
+                        return
+                    }
+                    PlayerQuickScaleHold.Decision.PASS -> Unit
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // 两指立即接管，不能沿用单指锚点或等待时间。
+                    quickHold.reset()
+                    mAnchoredScaleMode = ANCHORED_SCALE_MODE_NONE
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> quickHold.reset()
+            }
         }
 
         val count = event.pointerCount
@@ -202,6 +231,19 @@ class ScaleGestureDetector {
 
     private fun inAnchoredScaleMode(): Boolean {
         return mAnchoredScaleMode != ANCHORED_SCALE_MODE_NONE
+    }
+
+    internal fun configureQuickScale(enabled: Boolean, holdMs: Int) {
+        if (mQuickScaleEnabled == enabled && quickHoldMs == holdMs) return
+        quickHold.reset()
+        if (mAnchoredScaleMode == ANCHORED_SCALE_MODE_DOUBLE_TAP) {
+            if (mInProgress) mListener.onScaleEnd(this)
+            mInProgress = false
+            mAnchoredScaleMode = ANCHORED_SCALE_MODE_NONE
+        }
+        mGestureDetector = null
+        quickHoldMs = holdMs
+        setQuickScaleEnabled(enabled)
     }
 
     fun setQuickScaleEnabled(scales: Boolean) {

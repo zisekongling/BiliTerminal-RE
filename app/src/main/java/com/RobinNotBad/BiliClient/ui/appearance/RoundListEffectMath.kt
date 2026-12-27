@@ -26,6 +26,20 @@ object RoundListEffectMath {
     /** 屏缘条目最多淡掉多少（1.0 - 0.85 = 0.15）。 */
     const val ALPHA_FADE = 0.85f
 
+    /** 从圆心向一侧逐行累加。内侧行让出全部缩短量，当前行只让出靠圆心的一半。 */
+    class RowSpacing {
+        private var saved = 0f
+
+        fun reset() { saved = 0f }
+
+        fun offset(height: Int, scale: Float): Float {
+            val loss = height * (1f - scale)
+            val shift = saved + loss * .5f
+            saved += loss
+            return shift
+        }
+    }
+
     /**
      * 条目纵向跨度离 [centerY] 的最近距离；跨度覆盖中心返回 0。
      *

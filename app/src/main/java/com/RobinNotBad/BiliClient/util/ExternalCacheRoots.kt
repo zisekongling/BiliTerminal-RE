@@ -2,6 +2,8 @@ package com.RobinNotBad.BiliClient.util
 
 import android.os.Build
 import android.os.Environment
+import androidx.core.content.ContextCompat
+import com.RobinNotBad.BiliClient.BiliTerminal
 import java.io.File
 
 /**
@@ -11,7 +13,8 @@ import java.io.File
  *
  * 分叉仓库改 applicationId 是常规操作（本仓库自己的共存版就是 `com.RobinNotBad.BiliClient.re`），
  * 名单里只要少一个名字，那台机器上就什么都扫不到。所以这里**不认识任何包名**：
- * `Android/media/<包名形式>` 与 `Android/data/<任意>` 下的目录作为候选，**是不是缓存目录由内容决定**
+ * 各存储卷（主卷 + 外置 SD 卡 / OTG）上的 `Android/media/<包名形式>` 与 `Android/data/<任意>`
+ * 下的目录作为候选，**是不是缓存目录由内容决定**
  * （注意：Kotlin 的块注释会嵌套，注释里写「斜杠加星号」会把后面全吞掉，所以这里一律写 <任意>）
  * （判据统一走 [CacheMediaPolicy]，与本地扫描同源，改判据不会两边打架）。
  *
@@ -23,7 +26,8 @@ import java.io.File
  * ## 为什么不做成用户维护的路径列表
  *
  * 用户拍板「只自动扫」。多一个路径列表就多一处会过期、要解释、要清理的状态，
- * 而候选目录本身每次进缓存页现算一遍只有几十次 `stat`，手表上也看不出耗时。
+ * 而候选目录本身每次进缓存页在后台现算一遍只有几十次 `stat`，没插 SD 卡时零额外开销，
+ * 插卡时也只扫 `Android/media`（以及有权限时的 `Android/data`），绝不扫整张卡根目录。
  */
 object ExternalCacheRoots {
 
@@ -47,21 +51,51 @@ object ExternalCacheRoots {
     private val MEDIA_SUBDIRS = listOf("video", "download", "files", "media", "movies")
 
     /**
-     * 所有可能的「别人的缓存根」。
+     * 所有可能的「别人的缓存根」（覆盖主卷与已挂载的外置存储卷）。
+     *
+     * **会触盘枚举目录，请只在后台线程调用。**
      *
      * @param exclude 本机的下载根：扫到自己等于把同一批视频列两遍（导过的内容还会重复），
      *        按**规范路径**比较，符号链接、`/sdcard` 与 `/storage/emulated/0` 的写法差异都不影响
      */
     @JvmStatic
-    fun candidateRoots(exclude: File?): List<File> {
+    fun candidateRoots(exclude: File?): List<File> =
+        candidateRootsIn(externalStorageDirs(), exclude, canAccessExternalAppData())
+
+    /**
+     * 在给定的一组存储卷根里枚举候选缓存根（纯文件系统逻辑，便于 JVM 单测直接造多卷验证）。
+     */
+    internal fun candidateRootsIn(
+        volumes: List<File>,
+        exclude: File?,
+        allowAppData: Boolean = canAccessExternalAppData()
+    ): List<File> {
         val out = ArrayList<File>()
         val seen = HashSet<String>()
-        val external = externalStorageDir() ?: return out
+        val seenVolumes = HashSet<String>()
         if (exclude != null) seen.add(canonical(exclude))
 
+        for (volume in volumes) {
+            // /sdcard 与 /storage/emulated/0 指向同一块主卷，按规范路径去重避免整卷扫两遍
+            if (!seenVolumes.add(canonical(volume))) continue
+            scanVolume(volume, allowAppData, seen, out)
+        }
+        return out
+    }
+
+    private fun scanVolume(
+        external: File,
+        allowAppData: Boolean,
+        seen: MutableSet<String>,
+        out: MutableList<File>
+    ) {
         // Android/media/<包名>：本仓库自己的下载根就在这一层；再套了 video/ 之类的则钻进去
         val mediaContainer = File(external, "Android/media")
-        val mediaChildren = mediaContainer.listFiles() ?: emptyArray()
+        val mediaChildren = try {
+            mediaContainer.listFiles()
+        } catch (_: Throwable) {
+            null
+        } ?: emptyArray()
         for (child in mediaChildren) {
             if (!child.isDirectory) continue
             // 限制继续枚举的范围，避免深入不相关目录。无法防护上一级 listFiles 本身的失败。
@@ -76,15 +110,18 @@ object ExternalCacheRoots {
 
         // Android/data/<包名>/files[...]：仅在有全盘访问权限（API < 30 或已授 MANAGE_EXTERNAL_STORAGE）时扫描，
         // 无权限的 Android 11+ 设备上百个包目录全不可读，枚举只会白白触发数百次 stat
-        if (canAccessExternalAppData()) {
+        if (allowAppData) {
             val dataContainer = File(external, "Android/data")
-            val dataChildren = dataContainer.listFiles() ?: emptyArray()
+            val dataChildren = try {
+                dataContainer.listFiles()
+            } catch (_: Throwable) {
+                null
+            } ?: emptyArray()
             for (pkgDir in dataChildren) {
                 if (!pkgDir.isDirectory) continue
                 for (sub in DATA_SUBDIRS) addRoot(File(pkgDir, sub), seen, out)
             }
         }
-        return out
     }
 
     /**
@@ -154,10 +191,38 @@ object ExternalCacheRoots {
         out.add(dir)
     }
 
-    private fun externalStorageDir(): File? = try {
-        Environment.getExternalStorageDirectory()
-    } catch (e: Exception) {
-        null
+    /**
+     * 收集所有存储卷根：主卷在最前，外置 SD 卡 / OTG 通过应用专属外部目录反推（复用 [SharedFilePolicy]）。
+     *
+     * 只读路径、不创建目录；单次获取异常或外置卷刚拔出时跳过，不影响主卷与其他卷。
+     */
+    internal fun externalStorageDirs(): List<File> {
+        val volumes = ArrayList<File>()
+        try {
+            Environment.getExternalStorageDirectory()?.let { volumes.add(it) }
+        } catch (_: Throwable) {
+        }
+
+        val ctx = BiliTerminal.context ?: return volumes
+        val appDirPaths = ArrayList<String?>()
+        try {
+            ContextCompat.getExternalFilesDirs(ctx, null)?.forEach { dir ->
+                appDirPaths.add(dir?.absolutePath)
+            }
+        } catch (_: Throwable) {
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                ctx.externalMediaDirs?.forEach { dir ->
+                    appDirPaths.add(dir?.absolutePath)
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        for (rootPath in SharedFilePolicy.volumeRoots(appDirPaths)) {
+            volumes.add(File(rootPath))
+        }
+        return volumes
     }
 
     private fun canonical(file: File): String = try {

@@ -28,6 +28,7 @@ import com.RobinNotBad.BiliClient.activity.ListChooseActivity
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.ui.appearance.ClassicSwitchFactory
+import com.RobinNotBad.BiliClient.ui.appearance.StandardTypography
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
@@ -37,6 +38,18 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
 import androidx.appcompat.widget.SwitchCompat
 import java.io.Serializable
+
+internal fun inflateSettingSwitch(context: Context, parent: ViewGroup): View {
+    val row = LayoutInflater.from(context).inflate(R.layout.cell_setting_switch, parent, false)
+    if (UiStyle.current() == UiStyle.M3) {
+        // 标题与说明各自已有 6dp 缩进，去掉外层重复留白，保留开关的最小触控高度。
+        val content = row.findViewById<View>(R.id.setting_switch).parent as View
+        content.setPaddingRelative(0, 0, 0, 0)
+    } else {
+        ClassicSwitchFactory.applyTo(row)
+    }
+    return row
+}
 
 class SettingsAdapter(
     val context: Context,
@@ -94,7 +107,10 @@ class SettingsAdapter(
          */
         val readValue: (() -> Boolean)? = null,
         val onChange: (Boolean) -> Unit = { _ -> }
-    )
+    ) {
+        /** 开启前可选的确认步骤：只有明确确认才允许写入；取消不需要回滚。 */
+        var confirmEnable: ((() -> Unit) -> Unit)? = null
+    }
 
     class InputExtra(
         val save: (String) -> Unit,
@@ -179,6 +195,8 @@ class SettingsAdapter(
             )
             TYPE_BUTTON -> {
                 val button = MaterialButton(this.context)
+                // 与相邻的导航、开关等设置卡片同属主标签；保留按钮长文案自动收字。
+                StandardTypography.applyRole(button, R.attr.reBiliTextSizeCardTitle)
                 val lp = RecyclerView.LayoutParams(
                     RecyclerView.LayoutParams.MATCH_PARENT,
                     RecyclerView.LayoutParams.WRAP_CONTENT
@@ -198,11 +216,7 @@ class SettingsAdapter(
                 LayoutInflater.from(this.context).inflate(R.layout.cell_setting_note, parent, false)
             )
             else -> {
-                val view = LayoutInflater.from(this.context)
-                    .inflate(R.layout.cell_setting_switch, parent, false)
-                // 经典风格下把 M3 开关换成旧开关（见 ClassicSwitchFactory 的说明）
-                ClassicSwitchFactory.applyTo(view)
-                return SwitchHolder(view)
+                return SwitchHolder(inflateSettingSwitch(context, parent))
             }
         }
     }
@@ -370,14 +384,28 @@ class SettingsAdapter(
                 settingSection.defaultValue.toBoolean()
             )
             if (strict) itemView.isActivated = switchMaterial.isChecked
-            switchMaterial.setOnCheckedChangeListener { _, isChecked ->
-                if (strict) itemView.isActivated = isChecked
+            fun commit(isChecked: Boolean) {
                 SharedPreferencesUtil.putBoolean(settingSection.id, isChecked)
                 if (isChecked && settingSection.oppositeKey != null) {
                     SharedPreferencesUtil.putBoolean(settingSection.oppositeKey, false)
                 }
                 adapter?.onSettingChanged?.invoke(settingSection.id, isChecked)
-                (settingSection.extra as? SwitchExtra)?.onChange?.invoke(isChecked)
+                extra?.onChange?.invoke(isChecked)
+            }
+            switchMaterial.setOnCheckedChangeListener { _, isChecked ->
+                val confirm = extra?.confirmEnable
+                if (isChecked && confirm != null) {
+                    // 控件先自行切换才会回调；立刻按原值回显，不写盘、不刷新主题。
+                    bind(settingSection)
+                    confirm {
+                        commit(true)
+                        // 弹窗期间视图可能已复用，不能改到别的开关。
+                        if (this.settingSection === settingSection) bind(settingSection)
+                    }
+                } else {
+                    if (strict) itemView.isActivated = isChecked
+                    commit(isChecked)
+                }
             }
         }
 

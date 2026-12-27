@@ -52,18 +52,16 @@ object ImageRequestPolicy {
     /** 单次请求内复用的 URL 解析结果，避免同一跳重复构造 [URI]。 */
     data class ParsedUrl(
         val host: String?,
-        val attachSession: Boolean,
-        val attachInstallId: Boolean
+        val attachSession: Boolean
     )
 
-    /** 一次解析出 host 及所有鉴权判定，不跨请求缓存。 */
+    /** 一次解析出 host 及会话鉴权判定，不跨请求缓存。 */
     @JvmStatic
     fun parse(url: String?): ParsedUrl {
         val host = hostOf(url)
         return ParsedUrl(
             host = host,
-            attachSession = host != null && NetWorkUtil.isBilibiliHost(host),
-            attachInstallId = host == TERMINAL_HOST
+            attachSession = host != null && NetWorkUtil.isBilibiliHost(host)
         )
     }
 
@@ -72,27 +70,6 @@ object ImageRequestPolicy {
         val host = hostOf(url) ?: return false
         return NetWorkUtil.isBilibiliHost(host)
     }
-
-    /**
-     * 自建终端服务的域名。反馈配图不经过 B 站，读图走这里（`/terminal/media/<key>`）。
-     *
-     * 26.11.27 起读图要认身份：服务端只让「这张图所属反馈的那个人」和开发者读，
-     * 别人拿到 key 也是 404（G5）。App 侧靠请求头 [INSTALL_ID_HEADER] 证明身份。
-     */
-    const val TERMINAL_HOST = "rebiliterminal.zsapp.asia"
-
-    /** 反馈配图读图的身份头，值取自 `TerminalApi.getInstallId()`。 */
-    const val INSTALL_ID_HEADER = "X-Install-Id"
-
-    /**
-     * 该图片 URL 是否要带 [INSTALL_ID_HEADER]。
-     *
-     * 只认与 [TERMINAL_HOST] 完全相等：
-     * - 不能用 endsWith —— `rebiliterminal.zsapp.asia.evil.com` 这类域也能骗到设备标识；
-     * - 也不能用 [shouldAttachSession] 那套 B 站白名单 —— 自建域名本来就不在里面。
-     */
-    @JvmStatic
-    fun shouldAttachInstallId(url: String?): Boolean = hostOf(url) == TERMINAL_HOST
 
     /**
      * 认 `@0e_75q_640w.webp`（`@…q_…w.jpeg`）这类缩放后缀的 B 站图床主机。

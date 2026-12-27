@@ -28,7 +28,6 @@ import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
-import com.RobinNotBad.BiliClient.util.FeedbackImage
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
@@ -102,6 +101,16 @@ class WriteReplyActivity : BaseActivity() {
         /** 正文长度上限，0 表示不限。 */
         const val EXTRA_MAX_LENGTH = "max_length"
 
+        /** 回传模式允许选图的最大张数。 */
+        const val EXTRA_NOTE_MAX_IMAGES = "note_max_images"
+        const val EXTRA_NOTE_TITLE = "note_title"
+        const val EXTRA_NOTE_HINT = "note_hint"
+        const val EXTRA_NOTE_EMPTY_MSG = "note_empty_msg"
+        const val EXTRA_NOTE_IMAGE_LIMIT_MSG = "note_image_limit_msg"
+        const val EXTRA_NOTE_IMAGE_COUNT_FMT = "note_image_count_fmt"
+        const val EXTRA_NOTE_REMOVE_TITLE = "note_remove_title"
+        const val EXTRA_NOTE_REMOVE_BODY = "note_remove_body"
+
         /** 回传的正文。 */
         const val RESULT_NOTE_TEXT = "note_text"
 
@@ -120,9 +129,6 @@ class WriteReplyActivity : BaseActivity() {
 
         /**
          * 判断当前编辑模式是否需要 B 站登录态。
-         *
-         * 开屏文字编辑（反馈 #471）只写本地配置；反馈追加说明（反馈 #729）只把正文和截图
-         * 回传给详情页，由详情页走不带 Cookie 的自建反馈接口提交，两者都不应被登录闸门拦回。
          */
         internal fun requiresLogin(isSplashText: Boolean, feedbackId: Int): Boolean =
             !isSplashText && feedbackId <= 0
@@ -137,16 +143,22 @@ class WriteReplyActivity : BaseActivity() {
     private val isPrivateMsg: Boolean
         get() = privateUid > 0L
 
-    /** 反馈 id；0 表示这个页面不是「反馈追加说明」模式。 */
+    /** 通用编辑回传模式标识；>0 表示走纯编辑回传（不发 B 站评论）。 */
     private var feedbackId: Int = 0
 
-    /** 追加说明模式允许选图（受服务端开关控制）。 */
+    /** 编辑回传模式允许选图。 */
     private var allowNoteImages: Boolean = false
+    private var noteMaxImages: Int = 3
+    private var noteEmptyMsg: String = ""
+    private var noteImageLimitMsg: String = ""
+    private var noteImageCountFmt: String = "%1\$d/%2\$d"
+    private var noteRemoveTitle: String = ""
+    private var noteRemoveBody: String = ""
 
     private val isFeedbackNote: Boolean
         get() = feedbackId > 0
 
-    /** 追加说明选好的图。这里只挑不传：压缩与上传由详情页统一做，重试链路在那边。 */
+    /** 编辑回传模式选好的图 uri。 */
     private val noteImages = ArrayList<String>()
 
     /** 开屏文字编辑模式（反馈 #471）。登录闸门要按它决定放不放行，所以必须在闸门之前读出来。 */
@@ -158,15 +170,11 @@ class WriteReplyActivity : BaseActivity() {
     private val imageList = ArrayList<String>()
     private val uploadDataList = ArrayList<ReplyApi.UploadImageData>()
 
-    /**
-     * 追加说明的选图回调。与评论不同，这里**不上传**：选完只记下 uri，点发送时连同文字一起回传给详情页，
-     * 由那边走 FeedbackImage.uploadAll（压缩、限额、失败提示都在那一套里）。
-     */
     private val noteImageLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         if (result.resultCode == RESULT_OK && data != null && data.data != null) {
-            if (noteImages.size >= FeedbackImage.MAX_COUNT) {
-                MsgUtil.showMsg(getString(R.string.msg_feedback_image_limit, FeedbackImage.MAX_COUNT))
+            if (noteImages.size >= noteMaxImages) {
+                MsgUtil.showMsg(noteImageLimitMsg.ifBlank { "最多只能选 $noteMaxImages 张图" })
                 return@registerForActivityResult
             }
             noteImages.add(data.data!!.toString())
@@ -407,8 +415,8 @@ class WriteReplyActivity : BaseActivity() {
                 imageEntry.visibility = android.view.View.GONE
                 imageText.visibility = android.view.View.GONE
             } else imageEntry.setOnClickListener {
-                if (noteImages.size >= FeedbackImage.MAX_COUNT) {
-                    MsgUtil.showMsg(getString(R.string.msg_feedback_image_limit, FeedbackImage.MAX_COUNT))
+                if (noteImages.size >= noteMaxImages) {
+                    MsgUtil.showMsg(noteImageLimitMsg.ifBlank { "最多只能选 $noteMaxImages 张图" })
                 } else noteImageLauncher.launch(ImagePickerActivity.intent(this))
             }
         } else if (!isPrivateMsg && !isRootCommentBox) {
@@ -501,19 +509,21 @@ class WriteReplyActivity : BaseActivity() {
         finish()
     }
 
-    /**
-     * 进入「反馈追加说明」模式：只换标题、输入提示与预填内容，发送链路整个不碰。
-     *
-     * 这个模式**不发请求**：点发送只是把正文与选好的图回传给详情页（[RESULT_NOTE_TEXT] / [RESULT_NOTE_IMAGES]），
-     * 由那边走现成的 FeedbackImage.uploadAll + TerminalApi.submitFeedbackReply。这样图的上传、压缩与失败重试
-     * 只有一套，不会因为多一个入口而分叉。
-     */
     private fun setupFeedbackNoteMode(intent: Intent) {
-        findViewById<TextView>(R.id.pageName).setText(R.string.pagename_feedback_note)
-        editText.hint = getString(R.string.hint_feedback_note)
+        intent.getStringExtra(EXTRA_NOTE_TITLE)?.takeIf { it.isNotBlank() }?.let {
+            findViewById<TextView>(R.id.pageName).text = it
+        }
+        intent.getStringExtra(EXTRA_NOTE_HINT)?.takeIf { it.isNotBlank() }?.let {
+            editText.hint = it
+        }
         allowNoteImages = intent.getBooleanExtra(EXTRA_ALLOW_IMAGES, false)
+        noteMaxImages = intent.getIntExtra(EXTRA_NOTE_MAX_IMAGES, 3).coerceAtLeast(1)
+        noteEmptyMsg = intent.getStringExtra(EXTRA_NOTE_EMPTY_MSG).orEmpty()
+        noteImageLimitMsg = intent.getStringExtra(EXTRA_NOTE_IMAGE_LIMIT_MSG).orEmpty()
+        noteImageCountFmt = intent.getStringExtra(EXTRA_NOTE_IMAGE_COUNT_FMT)?.takeIf { it.isNotBlank() } ?: "%1\$d/%2\$d"
+        noteRemoveTitle = intent.getStringExtra(EXTRA_NOTE_REMOVE_TITLE).orEmpty()
+        noteRemoveBody = intent.getStringExtra(EXTRA_NOTE_REMOVE_BODY).orEmpty()
 
-        // 长度上限来自服务端配置（0 = 不限）。过滤器要在 setText 之前装好，否则预填内容会绕过限制
         val maxLength = intent.getIntExtra(EXTRA_MAX_LENGTH, 0)
         if (maxLength > 0) editText.filters = arrayOf(InputFilter.LengthFilter(maxLength))
 
@@ -522,19 +532,14 @@ class WriteReplyActivity : BaseActivity() {
             editText.setText(initialText)
             editText.setSelection(editText.text.length)
         }
-        intent.getStringArrayListExtra(EXTRA_INITIAL_IMAGES)?.let { noteImages.addAll(it) }
+        intent.getStringArrayListExtra(EXTRA_INITIAL_IMAGES)?.let { noteImages.addAll(it.take(noteMaxImages)) }
         renderNoteImages()
     }
 
-    /**
-     * 回传追加说明的内容并关页面。
-     *
-     * 空内容和「连图都没有」都挡下来：空追加说明发到服务端只会让开发者收到一条空白。
-     */
     private fun submitFeedbackNote() {
         val text = editText.text.toString().trim()
         if (text.isEmpty() && noteImages.isEmpty()) {
-            MsgUtil.showMsg(getString(R.string.feedback_note_empty))
+            MsgUtil.showMsg(noteEmptyMsg.ifBlank { "请先输入内容" })
             return
         }
         val data = Intent()
@@ -544,12 +549,6 @@ class WriteReplyActivity : BaseActivity() {
         finish()
     }
 
-    /**
-     * 重画已选截图的缩略图行。
-     *
-     * 点缩略图是**移除**（还没发出去，用户唯一想做的就是「这张挑错了」），走确认弹窗防误触。
-     * 关掉选图开关时整块不出现 —— 留一个点了没反应的入口比没有更糟。
-     */
     private fun renderNoteImages() {
         val row = findViewById<LinearLayout>(R.id.note_image_row)
         if (!allowNoteImages) {
@@ -558,7 +557,11 @@ class WriteReplyActivity : BaseActivity() {
             return
         }
         imageText.visibility = android.view.View.VISIBLE
-        imageText.text = getString(R.string.feedback_note_image_add, noteImages.size, FeedbackImage.MAX_COUNT)
+        imageText.text = try {
+            String.format(noteImageCountFmt, noteImages.size, noteMaxImages)
+        } catch (_: Exception) {
+            "${noteImages.size}/$noteMaxImages"
+        }
         row.removeAllViews()
         if (noteImages.isEmpty()) {
             row.visibility = android.view.View.GONE
@@ -577,15 +580,13 @@ class WriteReplyActivity : BaseActivity() {
         }
     }
 
-    /** 移除一张已选截图。手表上手指粗，误触概率不低，所以走确认弹窗。 */
     private fun confirmRemoveNoteImage(index: Int) {
         if (index < 0 || index >= noteImages.size) return
         TerminalDialog.confirm(
             this,
-            getString(R.string.msg_feedback_image_remove_title),
-            getString(R.string.msg_feedback_image_remove_body),
+            noteRemoveTitle.ifBlank { "移除图片" },
+            noteRemoveBody.ifBlank { "确定移除这张已选图片？" },
             onConfirm = {
-                // 弹窗是异步的，回来时集合可能已经变了，按下标再确认一次
                 if (index < noteImages.size) {
                     noteImages.removeAt(index)
                     renderNoteImages()

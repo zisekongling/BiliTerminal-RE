@@ -47,6 +47,7 @@ object VideoCardMenu {
 
         /** 沿用旧的快速缓存链路（[VideoQuickCache]），按 `cache_default_quality` 决定细节。 */
         CACHE,
+        MULTI_SELECT,
 
         /**
          * 全屏看封面大图（[ImageViewerActivity]）。
@@ -85,13 +86,15 @@ object VideoCardMenu {
     fun actionsFor(
         videoCard: VideoCard,
         reduceRecommendAvailable: Boolean,
-        blockAuthorAvailable: Boolean = false
+        blockAuthorAvailable: Boolean = false,
+        batchAvailable: Boolean = false
     ): List<Action> {
         if (!isNormalVideo(videoCard)) return emptyList()
-        val actions = ArrayList<Action>(6)
+        val actions = ArrayList<Action>(7)
         actions.add(Action.WATCH_LATER)
         actions.add(Action.FAVORITE)
         actions.add(Action.CACHE)
+        if (batchAvailable && VideoBatch.eligible(videoCard)) actions.add(Action.MULTI_SELECT)
         // 没封面的卡片（个别接口不返回 pic）不给这一项，否则点进去是一张空白大图。
         if (!videoCard.cover.isNullOrBlank()) actions.add(Action.VIEW_COVER)
         if (reduceRecommendAvailable) actions.add(Action.REDUCE_RECOMMEND)
@@ -144,12 +147,14 @@ object VideoCardMenu {
         reduceRecommendAvailable: Boolean = false,
         onReduceRecommend: (() -> Unit)? = null,
         blockAuthorAvailable: Boolean = false,
-        onBlockAuthor: ((VideoCard) -> Unit)? = null
+        onBlockAuthor: ((VideoCard) -> Unit)? = null,
+        batchCards: List<VideoCard>? = null
     ): Boolean {
         val actions = actionsFor(
             videoCard,
             reduceRecommendAvailable && onReduceRecommend != null,
-            blockAuthorAvailable && onBlockAuthor != null
+            blockAuthorAvailable && onBlockAuthor != null,
+            batchCards != null && context is Activity
         )
         if (actions.isEmpty()) return false
         val labels = actions.map { label(context, it) }
@@ -157,8 +162,9 @@ object VideoCardMenu {
         val danger = actions.mapIndexedNotNull { index, action ->
             if (action == Action.BLOCK_AUTHOR) index else null
         }.toSet()
-        TerminalDialog.menu(context, videoCard.title, labels, danger = danger) { index ->
+        val menu = TerminalDialog.menu(context, videoCard.title, labels, danger = danger) { index ->
             when (actions[index]) {
+                Action.MULTI_SELECT -> VideoBatchDialog(context as Activity).select(batchCards.orEmpty(), videoCard)
                 Action.WATCH_LATER -> addToWatchLater(context, videoCard)
                 Action.FAVORITE -> openFavoriteChooser(context, videoCard)
                 Action.CACHE -> VideoQuickCache.handle(context, videoCard)
@@ -166,11 +172,14 @@ object VideoCardMenu {
                 Action.REDUCE_RECOMMEND -> onReduceRecommend?.invoke()
                 Action.BLOCK_AUTHOR -> blockAuthor(context, videoCard, onBlockAuthor)
             }
-        }.show()
+        }
+        menu.show()
+        if (Action.MULTI_SELECT in actions) menu.attachBatchRotary()
         return true
     }
 
     private fun label(context: Context, action: Action): String = when (action) {
+        Action.MULTI_SELECT -> context.getString(R.string.batch_video_select)
         Action.WATCH_LATER -> context.getString(R.string.text_video_card_menu_watch_later)
         Action.FAVORITE -> context.getString(R.string.text_video_card_menu_favorite)
         Action.CACHE -> context.getString(R.string.text_video_card_menu_cache)

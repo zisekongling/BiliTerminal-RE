@@ -65,7 +65,7 @@ object AppearanceTree {
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, CALIBRATION, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
+        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
@@ -81,7 +81,9 @@ object AppearanceTree {
     enum class Gate { ALWAYS, ISLAND_ENABLED }
 
     /** 描述不是固定文案、要按当前状态算的行。 */
-    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE, UI_SIZE }
+    enum class DynDesc {
+        NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE, UI_SIZE,
+    }
 
     data class GroupNode(
         val id: String,
@@ -294,11 +296,6 @@ object AppearanceTree {
         // 旧实现只有一个「纵向」值，上下绑死——大 R 角挡住时间和左上角时想往上让，
         // 底边会跟着一起收，于是反馈要求「只应用上边距」。旧键的迁移见 util/view/PaddingSettings.kt
         Node(
-            "screen_calibration", GROUP_LAYOUT, Kind.NAV, R.string.setting_screen_calibration,
-            R.string.desc_screen_calibration, icon = R.drawable.icon_setting_layout_size,
-            effect = Effect.CALIBRATION, keywords = "屏幕 校准 圆角 R角 边界 圆屏 词典笔"
-        ),
-        Node(
             "padding", GROUP_LAYOUT, Kind.TRIPLE_INT, R.string.setting_ui_padding_pair,
             R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H,
             key2 = SettingsKeys.PADDING_TOP, key3 = SettingsKeys.PADDING_BOTTOM,
@@ -322,12 +319,7 @@ object AppearanceTree {
         Node(
             "round", GROUP_LAYOUT, Kind.SWITCH, R.string.section_ui_round,
             R.string.desc_setting_ui_round, SettingsKeys.UI_ROUND, default = "false",
-            effect = Effect.ROUND_MODE, keywords = "圆屏 圆形屏幕"
-        ),
-        Node(
-            "round_list", GROUP_LAYOUT, Kind.SWITCH, R.string.setting_index_round_list,
-            R.string.desc_ui_round_list_effect, SettingsKeys.UI_ROUND_LIST_EFFECT, default = "false",
-            effect = Effect.ROUND_LIST, keywords = "圆屏列表 曲率"
+            effect = Effect.ROUND_MODE, keywords = "圆屏 圆形屏幕 圆屏列表 曲率 鱼眼"
         ),
         Node(
             "landscape", GROUP_LAYOUT, Kind.SWITCH, R.string.settingtext_settinggroupactivity_021,

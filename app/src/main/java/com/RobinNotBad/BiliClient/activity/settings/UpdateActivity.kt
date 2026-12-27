@@ -19,7 +19,7 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.model.UpdateConfig
 import com.RobinNotBad.BiliClient.util.ApkDownloadStore
-import com.RobinNotBad.BiliClient.util.BetaUpdate
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Logu
@@ -112,9 +112,8 @@ class UpdateActivity : BaseActivity() {
             saveCachedOrDownload(dir)
         }
 
-    /** 内测模式：非空表示本页是从「长按检查更新 → 输入内测码」进来的。 */
+    /** 可选更新口令模式。 */
     private var betaCode: String? = null
-    private var betaFileSize: Long = 0L
 
     @SuppressLint("SetTextI18n")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -188,7 +187,7 @@ class UpdateActivity : BaseActivity() {
         retryBtn.setOnClickListener {
             // 内测模式下重试要重新解析：分享站的下载地址带签名/时间窗，旧地址可能已经失效
             if (betaCode != null) {
-                resolveBeta(retryOnlySave, retryTargetDir)
+                resolveBeta(retry = true)
             } else {
                 startDownload(retryOnlySave, retryTargetDir)
             }
@@ -242,87 +241,92 @@ class UpdateActivity : BaseActivity() {
         }
     }
 
-    /**
-     * 内测模式：解析内测码 → 立刻开始下载，不做版本比较（内测包版本号可能等于当前版本）。
-     */
-    private fun resolveBeta(onlySave: Boolean = false, targetDir: File? = null) {
+    /** 可选口令模式：解析后展示操作选项或文本，只有重试才继续上一次下载。 */
+    private fun resolveBeta(retry: Boolean = false) {
         val code = betaCode ?: return
-        showLoading(true, getString(R.string.text_update_beta_checking))
-        UpdateManager.resolveBetaShare(
+        showLoading(true, OptionalFeatures.optionalBetaCheckingText(this))
+        val handled = OptionalFeatures.resolveOptionalBetaShare(
+            this,
             code,
-            { file, _ ->
-                showLoading(false)
-                if (isFinishing || isDestroyed) {
-                    kotlin.Unit
-                } else if (BetaUpdate.isTextFileName(file.name)) {
-                    // 内测码对应的是 .txt：不装包，把正文按公告样式展示
-                    openBetaText(file)
-                    kotlin.Unit
-                } else {
-                    betaFileSize = file.size
-                    updateConfig = UpdateConfig(0, file.name, null, file.downloadUrl, false)
-                    showBetaInfo()
-                    startDownload(onlySave, targetDir)
-                    kotlin.Unit
-                }
-            },
-            { error ->
-                showLoading(false)
-                // 解析失败时 UpdateManager 已经给出完整人话（内测码错误 / 获取内测包失败：…）
-                MsgUtil.showMsg(error)
-                finish()
-                kotlin.Unit
-            }
-        )
-    }
-
-    /**
-     * 内测码对应的是 `.txt`：不下载安装包，把正文按「公告」的样式展示
-     * （`MsgUtil.showText` → `ShowTextActivity`，与公告列表点开的是同一个页面）。
-     */
-    private fun openBetaText(file: BetaUpdate.ShareFile) {
-        showLoading(true, getString(R.string.text_update_beta_text_loading))
-        UpdateManager.downloadBetaText(
-            file.downloadUrl,
-            { text ->
-                if (isFinishing || isDestroyed) {
-                    kotlin.Unit
-                } else {
+            object : OptionalFeatures.OptionalBetaShareCallback {
+                override fun onApk(
+                    title: String,
+                    versionLine: String,
+                    desc: String,
+                    fileName: String,
+                    downloadUrl: String
+                ) {
                     showLoading(false)
-                    MsgUtil.showText(betaTextTitle(file.name), text)
-                    finish()
-                    kotlin.Unit
+                    if (isFinishing || isDestroyed) return
+                    updateConfig = UpdateConfig(0, fileName, null, downloadUrl, false)
+                    showBetaInfo(title, versionLine, desc)
+                    if (retry) startDownload(retryOnlySave, retryTargetDir)
                 }
-            },
-            { error ->
-                showLoading(false)
-                MsgUtil.showMsg(error)
-                finish()
-                kotlin.Unit
+
+                override fun onText(title: String, loadingText: String, downloadUrl: String) {
+                    showLoading(false)
+                    if (isFinishing || isDestroyed) return
+                    openBetaText(title, loadingText, downloadUrl)
+                }
+
+                override fun onError(message: String) {
+                    showLoading(false)
+                    MsgUtil.showMsg(message)
+                    finish()
+                }
             }
         )
+        if (!handled) {
+            showLoading(false)
+            finish()
+        }
     }
 
-    /** 公告标题用分享文件名（去掉 `.txt`）；文件名不像话时退回通用标题。 */
-    private fun betaTextTitle(name: String): String {
-        val title = name.trim().substringBeforeLast('.', name.trim())
-        return title.ifBlank { getString(R.string.text_update_beta_text_title) }
-    }
+    private fun openBetaText(title: String, loadingText: String, downloadUrl: String) {
+        showLoading(true, loadingText)
+        val handled = OptionalFeatures.downloadOptionalBetaText(
+            downloadUrl,
+            object : OptionalFeatures.OptionalTextCallback {
+                override fun onText(text: String) {
+                    if (isFinishing || isDestroyed) return
+                    showLoading(false)
+                    MsgUtil.showText(title, text)
+                    finish()
+                }
 
-    /** 内测模式的摘要区：显示文件名 / 大小 / 内测码，随后 [startDownload] 会盖上下载进度。 */
-    @SuppressLint("SetTextI18n")
-    private fun showBetaInfo() {
-        tipTitle.text = getString(R.string.text_update_beta_title)
-        versionNameText.text = getString(
-            R.string.text_update_beta_version,
-            updateConfig?.versionName ?: getString(R.string.text_update_beta_default_name),
-            BetaUpdate.formatSize(betaFileSize)
+                override fun onError(message: String) {
+                    showLoading(false)
+                    MsgUtil.showMsg(message)
+                    finish()
+                }
+            }
         )
-        contentText.text = getString(R.string.text_update_beta_desc, betaCode.orEmpty())
+        if (!handled) {
+            showLoading(false)
+            finish()
+        }
+    }
 
+    @SuppressLint("SetTextI18n")
+    private fun showBetaInfo(title: String, versionLine: String, desc: String) {
+        tipTitle.text = title
+        versionNameText.text = versionLine
+        contentText.text = desc
+
+        findViewById<TextView>(R.id.pageName).apply {
+            setText(R.string.btn_exit)
+            // 圆屏顶栏默认居中，让退出按钮靠安全区域左侧，避免贴到圆弧外。
+            if (maxWidth in 1 until Int.MAX_VALUE) minWidth = maxWidth
+            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+        }
         descScroll.visibility = View.VISIBLE
-        buttonContainer.visibility = View.GONE
+        buttonContainer.visibility = View.VISIBLE
         progressContainer.visibility = View.GONE
+        cancelBtn.visibility = View.GONE
+        downloadBtn.visibility = View.VISIBLE
+        (downloadBtn as TextView).setText(R.string.btn_download)
+        (downloadBtn.layoutParams as android.view.ViewGroup.MarginLayoutParams).marginStart = 0
+        saveBtn.visibility = View.VISIBLE
     }
 
     private fun showLoading(show: Boolean, text: String? = null) {

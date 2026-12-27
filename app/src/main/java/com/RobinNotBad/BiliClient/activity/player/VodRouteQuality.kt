@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.activity.player
 import com.RobinNotBad.BiliClient.player.DashAudioFollower
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
 import com.RobinNotBad.BiliClient.player.DashPreload
+import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.DashTracks
 import com.RobinNotBad.BiliClient.player.VodRequest
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
@@ -27,6 +28,18 @@ internal class VodRoutingState {
     var proxy: DashPlaybackProxy? = null
     var owner: IjkMediaPlayer? = null
     var audioFollower: DashAudioFollower? = null
+    private var lastFallback: QualityFallback? = null
+
+    /** 同一分 P 因重连、拖动或回前台反复准备时只提示一次。 */
+    fun shouldNotifyFallback(aid: Long, cid: Long, actual: Int): Boolean {
+        val next = if (actual > 0 && actual < quality.requested)
+            QualityFallback(aid, cid, quality.requested, actual) else null
+        val changed = lastFallback != next
+        lastFallback = next
+        return changed && next != null
+    }
+
+    private data class QualityFallback(val aid: Long, val cid: Long, val requested: Int, val actual: Int)
     var bypassRelayFor: String? = null
     var pauseOnPrepared = false
     var resolvedUrl: String? = null
@@ -65,4 +78,18 @@ internal class VodRoutingState {
         pauseOnPrepared = false
         route = null
     }
+}
+
+/** 只有确认的档位才能作为实际画质。DASH 与合流的档位列表可能不同。 */
+internal fun PlayerActivity.actualVodQuality(): Int {
+    if (!isOnlineVideo || isLiveMode || isAudioOnlyMode || !isPrepared) return 0
+    val route = vodRouting.route
+    return if (route != null && vodRouting.owner != null && vodRouting.owner === ijkPlayer) route.tracks.servedQn
+        else vodRouting.quality.servedMuxed
+}
+
+internal fun includePlayingQuality(names: MutableList<String>, values: MutableList<Int>, actual: Int, height: Int) {
+    if (actual <= 0 || actual in values) return
+    names.add(0, DashRoutingPolicy.qnName(actual, height))
+    values.add(0, actual)
 }

@@ -78,6 +78,17 @@ public class InteractionVideoApi {
                 node.cursor = storyObj.optLong("cursor", 0);
                 result.storyList.add(node);
             }
+            // Root requests use edge=0. Some responses give the canonical edge only on
+            // the explicitly current story entry. Never infer it from a shared video cid.
+            if (result.edgeId <= 0) {
+                long current = 0;
+                for (InteractionVideoData.InteractionStoryNode node : result.storyList) {
+                    if (node.isCurrent != 1 || node.edgeId <= 0) continue;
+                    if (current > 0 && current != node.edgeId) { current = 0; break; }
+                    current = node.edgeId;
+                }
+                result.edgeId = current;
+            }
         }
         
         if (data.has("edges") && !data.isNull("edges")) {

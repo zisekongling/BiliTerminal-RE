@@ -13,7 +13,7 @@ plugins {
 //   ./gradlew :app:assembleRelease -Pseq=1                 → 26.11.14.1 / 26111401
 //   ./gradlew :app:assembleRelease -Pchannel=beta -Pseq=2  → 26.11.14-beta.2 / 26111412
 //   ./gradlew :app:assembleRelease -Pchannel=exp  -Pseq=1  → 26.11.14-exp.1 / 26111421
-def appVersionDate = "26.12.22"
+def appVersionDate = "26.12.23"
 def appChannel = (project.findProperty('channel') ?: 'stable').toString().trim()
 def appChannelCode = [stable: 0, beta: 1, exp: 2][appChannel]
 def appSeq = (project.findProperty('seq') ?: (appChannel == 'stable' ? '0' : '1')).toString().trim().toInteger()
@@ -424,6 +424,11 @@ dependencies {
     // 等到 OkHttp 降级真正落地、4.4 恢复那一轮再决定删不删（见 docs/architecture-map.md §1.1）。
     implementation 'androidx.multidex:multidex:2.0.1'
     // 注：androidx.asynclayoutinflater、protobuf-javalite、geetest sensebot 全工程零引用，已移除
+
+    // Shizuku（Android 11+ 通过 Shizuku 免 Root 一键授予 MANAGE_EXTERNAL_STORAGE；
+    // 仅在 Build.VERSION.SDK_INT >= 30 的分支调用，低版本不触发 Shizuku 逻辑）
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
 
     // UETool (饿了么开源) UI 调试工具，仅 Debug 生效，release 用 no-op 空实现
     debugImplementation 'com.github.eleme.UETool:uetool:1.3.4'

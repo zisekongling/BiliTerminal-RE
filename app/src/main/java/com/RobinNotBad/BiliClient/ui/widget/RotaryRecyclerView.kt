@@ -28,6 +28,19 @@ class RotaryRecyclerView @JvmOverloads constructor(
         setItemViewCacheSize(PerformanceManager.getRecyclerViewCacheSize())
     }
 
+    internal var canLoadNext: () -> Boolean = { false }
+    internal var onRotaryEnd: (() -> Unit)? = null
+
+    /** 已经到底时再往下转没有 onScrolled 回调。只让当前、稳定、有数据的列表补发请求。 */
+    internal fun requestNextPage(dy: Int): Boolean {
+        val load = onRotaryEnd ?: return false
+        if (dy <= 0 || !canLoadNext() || !isShown || !hasWindowFocus() || !isLaidOut || isComputingLayout ||
+            hasPendingAdapterUpdates() || canScrollVertically(1) || (adapter?.itemCount ?: 0) == 0 ||
+            layoutManager?.canScrollVertically() != true || !getGlobalVisibleRect(android.graphics.Rect())) return false
+        load()
+        return true
+    }
+
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
         // 自己是 ViewPager 离屏页里的控件时不接这一格（反馈 #228）。焦点会留在切走的那一页上，
@@ -38,7 +51,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
         if (RotaryEncoderSupport.isSystemFirstMode()) {
             return RotaryEncoderSupport.handleSystemFirst(
                 this, event,
-                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST),
+                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
                 // 横竖两个方向都算「框架动过」：横向列表（直播、播放器分组条等）在框架路径里
                 // 走的是 canScrollHorizontally 分支，只看竖直偏移会把「已经滚过」误判成「没动」。
                 // 这个带符号差值是框架实际滚了多少像素，26.11.09 起还要拿来抵扣补位距离
@@ -49,7 +62,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
         }
         if (RotaryEncoderSupport.handle(
                 this, event,
-                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST),
+                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
                 requestFocus = true
             ) { smoothScrollBy(0, it) }
         ) return true

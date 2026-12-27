@@ -168,7 +168,7 @@ class DanmakuStreamLoader(
     @Synchronized
     internal fun attach(context: Context, aid: Long, cid: Long, maxDurationSec: Int): Int? {
         // release 是此实例生命周期的终点；切换新视频会创建新的加载器。
-        if (released) return null
+        if (released || suspendedForAudioOnly) return null
         this.appContext = context.applicationContext ?: context
         this.aid = aid
         this.cid = cid
@@ -239,7 +239,7 @@ class DanmakuStreamLoader(
 
     /** 只有原来那一代且仍允许加载时才能提交结果、发兼容请求或重试。 */
     internal fun stopped(gen: Int): FirstWindowResult? = when {
-        released || gen != generation -> FirstWindowResult.STALE
+        released || suspendedForAudioOnly || gen != generation -> FirstWindowResult.STALE
         policy?.shouldLoad() == false -> FirstWindowResult.SUPPRESSED
         else -> null
     }
@@ -285,7 +285,7 @@ class DanmakuStreamLoader(
      */
     @Synchronized
     fun ensureWindow(positionMs: Long) {
-        if (released || policy?.shouldLoad() == false) return
+        if (released || suspendedForAudioOnly || policy?.shouldLoad() == false) return
         // 窗口加载的显式开关：首窗口交付前、prepare 失败后都是 false（见 windowReady）。
         if (!windowReady) return
         if (managerRef?.get() == null) return
@@ -307,7 +307,7 @@ class DanmakuStreamLoader(
      * 现在能不能按新时间窗重建（供调用方在**清屏之前**判断：清完没人补就等于把弹幕清没了）。
      */
     fun canRebuildWindow(): Boolean =
-        !released && windowReady && managerRef?.get() != null
+        !released && !suspendedForAudioOnly && windowReady && managerRef?.get() != null
 
     /**
      * 按**新时间窗重建**弹幕时间轴（反馈 #143）。
@@ -340,6 +340,17 @@ class DanmakuStreamLoader(
         CenterThreadPool.run { fetchWindowLoop(gen) }
         Logu.d("弹幕窗口", "按新时间窗重建：position=${positionMs}ms window=$wanted")
         return true
+    }
+
+    @Volatile private var suspendedForAudioOnly = false
+
+    /** 暂停不更改用户弹幕选择；作废在途分段，已交付窗口允许切回视频后复用。 */
+    @Synchronized
+    fun suspendForAudioOnly(suspended: Boolean) {
+        if (released || suspendedForAudioOnly == suspended) return
+        suspendedForAudioOnly = suspended
+        generation++
+        fetching = false
     }
 
     /** 释放：停止后续补窗口（已经在跑的 worker 会在下一段前自行退出）。 */

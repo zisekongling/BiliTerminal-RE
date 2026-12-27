@@ -4,11 +4,10 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
-import com.RobinNotBad.BiliClient.util.CrashReporter
 import com.RobinNotBad.BiliClient.util.CrashTrail
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import tv.danmaku.ijk.media.player.IjkLibLoader
@@ -513,35 +512,16 @@ object IjkNativeLibs {
         }
     }
 
-    /** 是否上报由「隐私同意 + 崩溃自动上报开关」决定，判断落在 [TerminalApi.isCrashReportAutoEnabled]。 */
     private fun uploadOnce(context: Context?, t: Throwable) {
         if (reported) return
         reported = true
         val ctx = context?.applicationContext ?: return
-        if (!TerminalApi.isCrashReportAutoEnabled()) {
-            Logu.i(TAG, "未开启崩溃自动上报，原生库失败诊断只留在本地日志里")
-            return
-        }
-        val result = CrashReporter.upload(
+        OptionalFeatures.reportOptionalNativeLibFailure(
             ctx,
-            t.javaClass.name + ": " + (t.message ?: ""),
-            "原生播放库加载失败（已提示用户并退出播放页）",
-            Thread.currentThread().name,
-            Log.getStackTraceString(t),
+            t,
             CrashTrail.snapshot(),
-            Logu.ringSnapshot(),
-            CrashReporter.uptimeSeconds()
+            Logu.ringSnapshot()
         )
-        // 26.11.20（崩溃记录加固）：upload 现在「先落盘再上传」，没发出去也会返回 CODE_SAVED_LOCALLY(-5)，
-        // 那不代表失败、更不是报错 ID，日志里必须分开写，否则以后排查会被这条 -5 带偏。
-        when {
-            result.code >= 0 ->
-                Logu.i(TAG, "原生库失败诊断已上报，报错ID=${result.code}")
-            result.code == CrashReporter.CODE_SAVED_LOCALLY ->
-                Logu.i(TAG, "原生库失败诊断未发出（网络不通），已存本机，下次启动自动重试")
-            else ->
-                Logu.e(TAG, "原生库失败诊断上报失败，code=${result.code}：${result.message}")
-        }
     }
 
     /**

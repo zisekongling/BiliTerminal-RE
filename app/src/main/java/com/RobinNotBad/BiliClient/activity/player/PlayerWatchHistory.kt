@@ -72,6 +72,31 @@ internal fun PlayerActivity.maybeSaveLocalProgress() {
 }
 
 /**
+ * 后台预热「别的分支的缓存根」列表（含外置 SD 卡），避免在主线程保存本地进度时触盘扫卷。
+ */
+internal fun PlayerActivity.prefetchExternalCacheRoots() {
+    if (externalCacheRootPaths != null || externalCacheRootsLoading) return
+    externalCacheRootsLoading = true
+    val ownRoot = try {
+        FileUtil.getVideoDownloadPath()
+    } catch (_: Throwable) {
+        externalCacheRootsLoading = false
+        return
+    }
+    CenterThreadPool.run {
+        try {
+            externalCacheRootPaths = ExternalCacheRoots
+                .candidateRoots(ownRoot)
+                .map { it.absolutePath }
+        } catch (_: Throwable) {
+            // 扫描失败时留空列表以外的 null，下次触发再试；本次不阻断播放
+        } finally {
+            externalCacheRootsLoading = false
+        }
+    }
+}
+
+/**
  * 这个目录是不是落在**别的分支的缓存根**里（缓存页的「外部」来源，见 LocalVideo.externalRoot）。
  *
  * 条目级只读标记（[externalReadOnly]）挡不住混合来源的合集：反馈 #217 里同一部番剧一半集在
@@ -85,10 +110,12 @@ private fun PlayerActivity.isUnderExternalCacheRoot(dir: File): Boolean {
     // 本机根优先：候选根是「Android/media/任意包名下的子目录」，本机根嵌套在其中很常见，
     // 不先判本机根会把能写的页也判成只读
     if (CachePathResolver.isUnderRoot(ownRoot, path)) return false
-    val roots = externalCacheRootPaths ?: ExternalCacheRoots
-        .candidateRoots(File(ownRoot))
-        .map { it.absolutePath }
-        .also { externalCacheRootPaths = it }
+    val roots = externalCacheRootPaths
+    if (roots == null) {
+        // 绝不在主线程枚举主卷与外置 SD 卡：异步预热，本次保守跳过写盘，避免卡顿或误写只读目录
+        prefetchExternalCacheRoots()
+        return true
+    }
     return roots.any { CachePathResolver.isUnderRoot(it, path) }
 }
 

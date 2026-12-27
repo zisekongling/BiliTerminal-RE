@@ -44,6 +44,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioGainController
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricDelayStore
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricProvider
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricResult
+import com.RobinNotBad.BiliClient.player.audio.AudioLyricSession
 import com.RobinNotBad.BiliClient.player.audio.AudioMultiQueueStore
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaybackSnapshot
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
@@ -57,6 +58,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioResumeStore
 import com.RobinNotBad.BiliClient.player.audio.AudioSleepTimerPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioSourceType
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
+import com.RobinNotBad.BiliClient.player.audio.toFavoriteAudioTrack
 import com.RobinNotBad.BiliClient.player.audio.AudioVolumeBoostPolicy
 import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
@@ -104,7 +106,7 @@ class AudioPlayerService : Service() {
     private var noisyReceiverRegistered = false
 
     private val playToken = AtomicInteger(0)
-    private val lyricToken = AtomicInteger(0)
+    private val lyricSession = AudioLyricSession { _lyrics.value = it }
     /** 附加跳段（非音乐段等）：实现全在私有侧，公开构建恒为 null。 */
     private var audioSkipper: OptionalFeatures.AudioSegmentSkipper? = null
     private val favPagingToken = AtomicInteger(0)
@@ -267,6 +269,9 @@ class AudioPlayerService : Service() {
     }
 
     override fun onDestroy() {
+        // 直接销毁不一定先经过 stopAndShutdown，旧的取流回调也不能再发起歌词请求。
+        playToken.incrementAndGet()
+        lyricSession.select(null)
         mainHandler.removeCallbacksAndMessages(null)
         try {
             SharedPreferencesUtil.getSharedPreferences()
@@ -288,7 +293,6 @@ class AudioPlayerService : Service() {
         if (runningInstance === this) runningInstance = null
         activeTree = null
         _snapshot.value = AudioPlaybackSnapshot(active = false)
-        _lyrics.value = AudioLyricResult("", emptyList(), LyricSource.NONE)
         super.onDestroy()
     }
 
@@ -477,18 +481,7 @@ class AudioPlayerService : Service() {
                         source.favKeyword.ifEmpty { null }
                     )
                     if (pageRes.code < 0 || pageRes.items.isEmpty()) break
-                    val newTracks = pageRes.items.map { media ->
-                        val c = media.card
-                        AudioTrack(
-                            aid = c.aid,
-                            audioSid = if (c.favType == FavoriteApi.FAV_TYPE_AUDIO) c.aid else 0L,
-                            bvid = c.bvid ?: "",
-                            title = c.title ?: "",
-                            artist = c.upName ?: "",
-                            cover = c.cover ?: "",
-                            favType = c.favType
-                        )
-                    }
+                    val newTracks = pageRes.items.map { it.card.toFavoriteAudioTrack() }
                     mainHandler.post {
                         if (activeTree === tree && favPagingToken.get() == token) {
                             val added = tree.appendRootTracks(newTracks)
@@ -514,6 +507,8 @@ class AudioPlayerService : Service() {
         releasePlayer()
 
         currentTrackRef = track
+        // 在发布新曲目快照前撤销旧歌词；取流慢或失败时也不能保留上一首。
+        lyricSession.select(track)
         pendingSeekMs = seekMs.coerceAtLeast(0L)
         currentCandidates = emptyList()
         currentCandidateIndex = 0
@@ -524,7 +519,7 @@ class AudioPlayerService : Service() {
         audioSkipper?.reset()
         mainHandler.removeCallbacks(clearTransientStatus)
         val trackOffsetMs = AudioLyricDelayStore.getOffsetMs(track.stableKey())
-        val trackLiked = if (!track.isAu && track.aid > 0L) likedAidMap[track.aid] == true else false
+        val trackLiked = track.videoActionAid?.let { likedAidMap[it] } == true
 
         updateSnapshot {
             it.copy(
@@ -1184,10 +1179,7 @@ class AudioPlayerService : Service() {
 
     /** 应用用户手动绑定的歌词结果并立即刷新（兼容在线曲目解析 cid 前后的两种 stableKey）。 */
     fun applyManualBoundLyric(result: AudioLyricResult) {
-        if (AudioLyricProvider.matchesTrack(currentTrackRef, result.trackKey)) {
-            lyricToken.incrementAndGet()
-            _lyrics.value = result
-        }
+        lyricSession.bind(currentTrackRef, result)
     }
 
     /** 附加跳段的实现入口：公开构建拿不到实现，就当作没有这项功能。 */
@@ -1230,7 +1222,8 @@ class AudioPlayerService : Service() {
             callback?.invoke(false, getString(R.string.audio_like_unavailable_au))
             return
         }
-        if (track.aid <= 0L) {
+        val aid = track.videoActionAid
+        if (aid == null) {
             callback?.invoke(false, getString(R.string.audio_like_unavailable_local))
             return
         }
@@ -1238,7 +1231,6 @@ class AudioPlayerService : Service() {
             callback?.invoke(false, getString(R.string.audio_like_need_login))
             return
         }
-        val aid = track.aid
         val currentlyLiked = likedAidMap[aid] == true
         CenterThreadPool.run {
             try {
@@ -1248,7 +1240,7 @@ class AudioPlayerService : Service() {
                         0 -> {
                             val newLiked = !currentlyLiked
                             likedAidMap[aid] = newLiked
-                            if (currentTrackRef?.aid == aid) {
+                            if (currentTrackRef?.videoActionAid == aid) {
                                 updateSnapshot { it.copy(isLiked = newLiked) }
                             }
                             callback?.invoke(
@@ -1258,7 +1250,7 @@ class AudioPlayerService : Service() {
                         }
                         65006 -> {
                             likedAidMap[aid] = true
-                            if (currentTrackRef?.aid == aid) {
+                            if (currentTrackRef?.videoActionAid == aid) {
                                 updateSnapshot { it.copy(isLiked = true) }
                             }
                             callback?.invoke(true, getString(R.string.audio_like_already))
@@ -1293,7 +1285,7 @@ class AudioPlayerService : Service() {
             activeTree = null
             currentTrackRef = null
             abLoop = AudioAbLoopPolicy.reset()
-            _lyrics.value = AudioLyricResult("", emptyList(), LyricSource.NONE)
+            lyricSession.select(null)
             updateSnapshot {
                 it.copy(
                     active = true,
@@ -1493,7 +1485,7 @@ class AudioPlayerService : Service() {
                 currentTrackRef = null
                 abLoop = AudioAbLoopPolicy.reset()
                 audioSkipper?.reset()
-                _lyrics.value = AudioLyricResult("", emptyList(), LyricSource.NONE)
+                lyricSession.select(null)
                 updateSnapshot {
                     it.copy(
                         isPlaying = false,
@@ -1531,7 +1523,7 @@ class AudioPlayerService : Service() {
         }
 
         // 2. 在线分P / 合集（利用已缓存的 VideoInfo）
-        val info = enterableInfoCache[cur.aid] ?: return false
+        val info = enterableInfoCache[cur.videoActionAid ?: return false] ?: return false
         if (cur.enterableKind == AudioTrack.ENTERABLE_ONLINE_COLLECTION) {
             val col = info.collection ?: return false
             val colItems = Collection.toPlaylist(col)
@@ -1594,8 +1586,7 @@ class AudioPlayerService : Service() {
     }
 
     private fun loadLyricsAsync(track: AudioTrack, forceOptional: Boolean = false, bypassCache: Boolean = false) {
-        val token = lyricToken.incrementAndGet()
-        _lyrics.value = AudioLyricResult(track.stableKey(), emptyList(), LyricSource.NONE)
+        val request = lyricSession.begin(track) ?: return
         CenterThreadPool.run {
             val res = AudioLyricProvider.load(
                 context = this@AudioPlayerService,
@@ -1603,14 +1594,13 @@ class AudioPlayerService : Service() {
                 forceOptional = forceOptional,
                 bypassCache = bypassCache
             )
-            if (lyricToken.get() == token) {
-                _lyrics.value = res
-            }
+            mainHandler.post { lyricSession.complete(request, currentTrackRef, res) }
         }
     }
 
     fun stopAndShutdown() {
         playToken.incrementAndGet()
+        lyricSession.select(null)
         favPagingToken.incrementAndGet()
         saveResumeNow()
         releasePlayer()
@@ -1703,7 +1693,7 @@ class AudioPlayerService : Service() {
         val tree = activeTree
         val queueCount = AudioMultiQueueStore.listQueues().size
         val curTrack = currentTrackRef
-        val curLiked = if (curTrack != null && curTrack.aid > 0L) likedAidMap[curTrack.aid] == true else false
+        val curLiked = curTrack?.videoActionAid?.let { likedAidMap[it] } == true
         val curOffsetMs = if (curTrack != null) AudioLyricDelayStore.getOffsetMs(curTrack.stableKey()) else 0L
         updateSnapshot { cur ->
             if (tree == null) cur.copy(

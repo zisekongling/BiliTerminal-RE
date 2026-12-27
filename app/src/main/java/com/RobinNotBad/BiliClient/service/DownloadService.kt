@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.service
 
+import com.RobinNotBad.BiliClient.service.download.BatchQuality
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.Service
@@ -44,6 +45,9 @@ import com.RobinNotBad.BiliClient.service.download.DownloadProgressInfo
 import com.RobinNotBad.BiliClient.service.download.DownloadReconnectBudget
 import com.RobinNotBad.BiliClient.service.download.DownloadReconnectPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings
+import com.RobinNotBad.BiliClient.service.download.SerialPageRunner
+import com.RobinNotBad.BiliClient.service.download.GroupedDownloadNotices
+import com.RobinNotBad.BiliClient.service.download.SerialPageQueue
 import com.RobinNotBad.BiliClient.service.download.DownloadRepository
 import com.RobinNotBad.BiliClient.service.download.LegacyMediaDownload
 import com.RobinNotBad.BiliClient.service.download.DownloadResumePolicy
@@ -448,6 +452,7 @@ class DownloadService : Service() {
                 mainHandler.post { applyDownloadNotificationPreference() }
             }
         }
+    private val groupedNotices = GroupedDownloadNotices()
     private val httpSession = DownloadHttpSession()
     private var splitLimit = 1
 
@@ -560,6 +565,7 @@ class DownloadService : Service() {
             return START_STICKY
         }
         batchRunning = true
+        groupedNotices.reset()
         // 5 秒义务：正常启动与 START_STICKY 重启都先 startForeground 再做后续工作。
         ensureForeground()
 
@@ -627,7 +633,23 @@ class DownloadService : Service() {
                     refreshDownloadList()
 
                     exitCode = DownloadPathSpec.NORMAL
-                    if (batchStats.failed > 0) {
+                    // 纯分段批次只走一次收尾；混合批次按原流程提醒普通任务，
+                    // 已成功的分段任务额外汇为一条，不按子段弹窗。
+                    val groupsOnly = groupedNotices.onlyGroups()
+                    val grouped = groupedNotices.take(if (groupsOnly) batchStats.failed else 0)
+                    if (grouped != null) {
+                        val message = when {
+                            grouped.failed > 0 -> getString(R.string.text_download_some_failed, grouped.failed)
+                            grouped.count == 1 -> getString(R.string.text_download_success, grouped.title)
+                            else -> getString(R.string.text_serial_jobs_complete, grouped.count)
+                        }
+                        if (groupsOnly) notifier.notifyExit(message, grouped.failed)
+                        else notifier.notifyGroupedCompletion(message)
+                    }
+                    if (groupsOnly) {
+                        // 用户只是暂停或删除且没有任何成品时静默结束。前台服务仍按原有义务启动/停止。
+                        exitMessage = getString(R.string.text_download_service_exit)
+                    } else if (batchStats.failed > 0) {
                         exitMessage = getString(R.string.text_download_some_failed, batchStats.failed)
                         // 反馈 #468：批次收尾有失败时补一条会响的提醒。此前这一批只是静悄悄结束，
                         // 用户退出应用后就只知道"没下完"，不知道有几条坏了。全部成功时仍然安静。
@@ -735,6 +757,8 @@ class DownloadService : Service() {
     private fun parallelDownload(parallelCount: Int) {
         val semaphore = java.util.concurrent.Semaphore(parallelCount)
         val activeCount = java.util.concurrent.atomic.AtomicInteger(0)
+        // 快速暂停再恢复会把旧 worker 尚未退出的任务重置为 none；不允许同一父任务有两个写者。
+        val groupWorkers = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Long, Boolean>())
 
         while (started) {
             // 等待一个空闲槽位
@@ -764,7 +788,19 @@ class DownloadService : Service() {
             }
 
             // 立即标记为下载中，防止竞态条件导致同一任务被重复调度
-            DownloadRepository.setState(sectionToProcess.id, "downloading")
+            if (sectionToProcess.partCount > 0) {
+                if (!groupWorkers.add(sectionToProcess.id)) {
+                    semaphore.release()
+                    try { Thread.sleep(100) } catch (_: InterruptedException) { break }
+                    continue
+                }
+                if (!SerialPageQueue.markActive(sectionToProcess)) {
+                    groupWorkers.remove(sectionToProcess.id)
+                    semaphore.release()
+                    continue
+                }
+            }
+            if (sectionToProcess.partCount == 0) DownloadRepository.setState(sectionToProcess.id, "downloading")
             setDownloadProgress(sectionToProcess.id, 0f, getString(R.string.text_download_preparing))
 
             activeCount.incrementAndGet()
@@ -785,6 +821,7 @@ class DownloadService : Service() {
                     MsgUtil.err(e)
                     failSection(taskSection.id, e)
                 } finally {
+                    if (taskSection.partCount > 0) groupWorkers.remove(taskSection.id)
                     val remaining = activeCount.decrementAndGet()
                     activeDownloadsCount = remaining
                     semaphore.release()
@@ -807,12 +844,14 @@ class DownloadService : Service() {
      * 失败项目会被置为终态(error)：不会被再次拾取，也不会卡在"下载中"。
      */
     private fun runDownloadSection(downloadSection: DownloadSection): Boolean {
+        groupedNotices.begin(downloadSection.partCount > 0)
         reconnectBudgets[downloadSection.id] = DownloadReconnectBudget()
         try {
             return runDownloadSectionLocked(downloadSection)
         } finally {
             // 「已删除」标记只对当时在跑的这个 worker 有效：退出即失效，
             // 否则 id 万一被复用，新任务会在第一个检查点就被误判成已删除。
+            com.RobinNotBad.BiliClient.service.download.SmartCache.finished(downloadSection.id)
             DownloadProgressStore.clearAbandon(downloadSection.id)
             httpSession.clearProbes()
             reconnectBudgets.remove(downloadSection.id)
@@ -824,14 +863,47 @@ class DownloadService : Service() {
         }
     }
 
-    private fun runDownloadSectionLocked(downloadSection: DownloadSection): Boolean {
+    private fun runDownloadSectionLocked(first: DownloadSection): Boolean {
+        var downloadSection = first
         val success = try {
-            processDownloadSection(downloadSection)
+            if (first.partCount <= 0) {
+                com.RobinNotBad.BiliClient.service.download.SmartCache.allow(first) &&
+                    processDownloadSection(first)
+            } else {
+                if (!SerialPageQueue.markActive(first)) return true
+                val result = SerialPageRunner.run(first, active = { page ->
+                    started && !isPaused(page.id) && SerialPageQueue.markActive(page)
+                }, transfer = { page ->
+                    downloadSection = page
+                    section = page
+                    if (SerialPageQueue.hasReceipt(page)) true
+                    else SerialPageQueue.prepare(page) && !isPaused(page.id) && processDownloadSection(page)
+                }, commit = { page ->
+                    SerialPageQueue.advance(page).also {
+                        if (it is SerialPageRunner.Next.Page) {
+                            DownloadProgressStore.nextPage(first.id)
+                            refreshDownloadList()
+                        }
+                    }
+                })
+                when (result) {
+                    SerialPageRunner.Result.COMPLETE -> {
+                        groupedNotices.complete(first.title)
+                        true
+                    }
+                    SerialPageRunner.Result.FAILED -> false
+                    SerialPageRunner.Result.STOPPED -> {
+                        DownloadProgressStore.nextPage(first.id)
+                        if (!started && !isPaused(first.id)) SerialPageQueue.endActive(first.id, "none")
+                        return true // 暂停和删除均不算下载失败。
+                    }
+                }
+            }
         } catch (e: Throwable) {
             Log.e(TAG, "下载异常: ${downloadSection.id}", e)
             MsgUtil.err(e)
             recordFailReason(downloadSection.id, getString(R.string.text_download_failed_exception, describeThrowable(e)))
-            removeDownloadProgress(downloadSection.id)
+            if (first.partCount == 0) removeDownloadProgress(downloadSection.id)
             false
         }
 
@@ -839,9 +911,11 @@ class DownloadService : Service() {
             // 字节预算在这里交给批次统计：成功任务随后会被从数据库删掉，
             // 不在这时记账的话总进度会在它出队的瞬间往回掉一格。
             DownloadProgressStore.retireSection(downloadSection.id, true)
+            if (first.partCount > 0) removeDownloadProgress(first.id)
         } else {
             // 用户暂停的任务：不记为失败，状态保持"paused"，等待用户恢复
-            if (isPaused(downloadSection.id)) {
+            if (isPaused(downloadSection.id) ||
+                (first.partCount > 0 && !SerialPageQueue.endActive(first.id, "error"))) {
                 DownloadProgressStore.retireSection(downloadSection.id, false)
                 removeDownloadProgress(downloadSection.id)
                 return true // 让串行/并行批次继续，不中断其他任务
@@ -849,7 +923,7 @@ class DownloadService : Service() {
             batchStats.recordFailure()
             DownloadProgressStore.retireSection(downloadSection.id, false)
             removeDownloadProgress(downloadSection.id)
-            DownloadRepository.setState(downloadSection.id, "error")
+            if (first.partCount == 0) DownloadRepository.setState(downloadSection.id, "error")
             // 顺手把"为什么失败"落库（#87/#90）：列表不再只显示一句「下载出错」。
             // 原因由 processDownloadSection 的各个失败点写入（HTTP 码 / 第几段失败 / 校验不过）；
             // 没写过的回落到通用文案，与改动前的显示完全一致。
@@ -948,6 +1022,13 @@ class DownloadService : Service() {
         try {
             if (awaitCooldown(downloadSection.id) != DownloadPathSpec.NORMAL) return false
             val data = downloadSection.toPlayerData()
+            fun checkOwner() {
+                downloadSection.batchOwner?.let { owner ->
+                    if (owner != com.RobinNotBad.BiliClient.util.SharedPreferencesUtil.getLong("mid", 0L))
+                        throw PlayerApi.NoPlayUrlException(getString(R.string.batch_video_account))
+                }
+            }
+            checkOwner()
 
             if (downloadSection.isAudioOnly) {
                 PlayerApi.getVideoDash(data, false)
@@ -990,6 +1071,9 @@ class DownloadService : Service() {
                     useDash = url_video.isNotEmpty() && url_audio.isNotEmpty()
                 }
             }
+            checkOwner()
+            if (downloadSection.batchOwner != null && !BatchQuality.matches(data, downloadSection.qn))
+                throw PlayerApi.NoPlayUrlException(getString(R.string.batch_video_quality_missing))
             url_danmaku = data.danmakuUrl
 
             // 保存画质列表到元数据文件
@@ -1003,9 +1087,9 @@ class DownloadService : Service() {
             val reason = (e as? PlayerApi.NoPlayUrlException)?.message?.takeIf { it.isNotEmpty() }
                 ?: getString(R.string.text_download_fail_fetch_url)
             recordFailReason(downloadSection.id, reason)
-            DownloadRepository.setState(downloadSection.id, "error")
+            if (downloadSection.partCount == 0) DownloadRepository.setState(downloadSection.id, "error")
             // 反馈 #468：失败要用会响的提醒，别再用静音的成功/完成通道
-            notifier.notifyFailure(getString(R.string.text_download_link_failed, downloadSection.name_short), downloadSection.id.toInt())
+            if (downloadSection.partCount == 0 && downloadSection.batchOwner == null) notifier.notifyFailure(getString(R.string.text_download_link_failed, downloadSection.name_short), downloadSection.id.toInt())
             section = null
             refreshDownloadList()
             return false
@@ -1015,7 +1099,7 @@ class DownloadService : Service() {
             // 统一成 "error"：这条任务这次失败了，需要用户/调度器重新排队才会再试。
             exitCode = DownloadPathSpec.ERR_NETWORK
             recordFailReason(downloadSection.id, getString(R.string.text_download_fail_network))
-            DownloadRepository.setState(downloadSection.id, "error")
+            if (downloadSection.partCount == 0) DownloadRepository.setState(downloadSection.id, "error")
             return false
         }
 
@@ -1028,6 +1112,7 @@ class DownloadService : Service() {
             DownloadSegmentPlan.totalBytes(videoSegments) else -1L
         val plannedTotal = if (planTotalBytes > 0) planTotalBytes
             else httpSession.probeSectionBytes(videoUrls, audioUrls, useDash, downloadSection.isAudioOnly)
+        if (!com.RobinNotBad.BiliClient.service.download.SmartCache.allow(downloadSection, plannedTotal)) return false
         beginSectionBytes(downloadSection.id, plannedTotal)
 
         // 剩余空间前置检查（26.11.22 审查发现）：分片下载先 setLength 预分配整个文件，
@@ -1046,9 +1131,9 @@ class DownloadService : Service() {
                     (usableBytes / (1024 * 1024)).toInt()
                 )
                 recordFailReason(downloadSection.id, reason)
-                DownloadRepository.setState(downloadSection.id, "error")
+                if (downloadSection.partCount == 0) DownloadRepository.setState(downloadSection.id, "error")
                 // 反馈 #468：同上，失败走会响的提醒
-                notifier.notifyFailure(
+                if (downloadSection.partCount == 0 && downloadSection.batchOwner == null) notifier.notifyFailure(
                     getString(R.string.text_download_link_failed, downloadSection.name_short),
                     downloadSection.id.toInt()
                 )
@@ -1059,7 +1144,9 @@ class DownloadService : Service() {
         }
 
         try {
-            DownloadRepository.setState(downloadSection.id, "downloading")
+            if (downloadSection.partCount > 0) {
+                if (!SerialPageQueue.markActive(downloadSection)) return false
+            } else DownloadRepository.setState(downloadSection.id, "downloading")
             // 重新开始下载就清掉上一次的失败原因，否则这一轮还在下、列表却挂着旧原因（#87/#90）
             DownloadRepository.setFailReason(downloadSection.id, "")
 
@@ -1243,21 +1330,24 @@ class DownloadService : Service() {
             // 数据部分全部下完：进度顶到 100%（此后的合并/替换不再占进度区间）
             finishAllProgress(downloadSection.id, getString(R.string.text_update_download_complete))
 
-            notifier.notifyCompletion(getString(R.string.text_download_success, downloadSection.name_short), downloadSection.id.toInt())
-
-            // 移除进度映射
-            removeDownloadProgress(downloadSection.id)
+            if (downloadSection.partCount == 0) {
+                notifier.notifyCompletion(getString(R.string.text_download_success, downloadSection.name_short), downloadSection.id.toInt())
+                removeDownloadProgress(downloadSection.id)
+            }
 
             if (file_sign != null && file_sign.exists())
                 file_sign.delete()
 
-            DownloadRepository.deleteSection(downloadSection.id)
+            if (downloadSection.partCount == 0) {
+                com.RobinNotBad.BiliClient.service.download.SmartCache.completed(downloadSection)
+                DownloadRepository.deleteSection(downloadSection.id)
+            }
             refreshLocalList()
 
             return true
         } catch (e: IOException) {
             exitCode = DownloadPathSpec.ERR_FILE
-            DownloadRepository.setState(downloadSection.id, "error")
+            if (downloadSection.partCount == 0) DownloadRepository.setState(downloadSection.id, "error")
             return false
         }
     }
@@ -2034,9 +2124,9 @@ class DownloadService : Service() {
         // 上次把逐片进度落进续传存档的时刻（约 1 秒一次；崩溃最多丢这 1 秒的进度）
         var lastResumeFlush = 0L
         while (completedSegments(threads) < segments && started && !shared.anyFailed.get() && !isPaused(sectionId)) {
-            // 看门狗（"卡在 20%"的核心修复）：没有它，一个卡住的分片要等 OkHttp 16s 读超时
-            // × 3 次重试（最坏 48s）才失败，这期间进度一个字节都不动，用户看到的就是"卡住"。
-            // 触发后不再干等：取消在飞 Call 并退回整文件单连接下载（见下面的回退分支）。
+            // #786：单片迟迟未出字节并不等于整个下载停滞。其他分片仍在写入时，
+            // 让慢分片继续走自身的请求超时和重试；整个下载无进度时仍取消在飞 Call 并回退。
+            // 真实 Range / HTTP / 重试失败照旧处理，不能为保速度放宽完整性校验。
             if (shared.stalled(threads)) {
                 stalled = true
                 Logu.e("DownloadService", "分片下载停滞 ${SegmentDownloadPolicy.STALL_TIMEOUT_MS}ms，改用单连接：${file.name}")
@@ -2163,19 +2253,14 @@ class DownloadService : Service() {
         /** 每个分片当前在飞的 Call，卡住时 cancel() 能立刻打断阻塞中的 socket 读。 */
         val calls = java.util.concurrent.CopyOnWriteArrayList<okhttp3.Call>()
 
-        /** 每个分片最后一次收到字节的时刻（初值是起跑时刻），看门狗据此判停滞。 */
-        val lastByteAt = java.util.concurrent.atomic.AtomicLongArray(segments)
+        /** 任一分片仍写入字节就续期；睡眠、墙钟调整不会造成时钟倒退。 */
+        private val watchdog = SegmentDownloadPolicy.ProgressWatchdog(android.os.SystemClock.elapsedRealtime())
 
         /**
          * 每个分片**已经落盘**的字节数。既是续传的起点，也是失败重试的起点：
          * 写进文件的字节是真的在文件里了，重试接着往下写，不再整片重下（#250/#252）。
          */
         val progress = java.util.concurrent.atomic.AtomicLongArray(segments)
-
-        init {
-            val now = System.currentTimeMillis()
-            for (i in 0 until segments) lastByteAt.set(i, now)
-        }
 
         /** 续传起点：把上次已经落盘的逐片字节装进来，并把它们算进总量（否则永远凑不满 totalSize）。 */
         fun seed(offsets: LongArray) {
@@ -2186,8 +2271,8 @@ class DownloadService : Service() {
             }
         }
 
-        fun markByte(idx: Int) {
-            lastByteAt.set(idx, System.currentTimeMillis())
+        fun markByte() {
+            watchdog.markByte(android.os.SystemClock.elapsedRealtime())
         }
 
         /** 先置 aborted 再取消在飞请求：分片线程看到 aborted 就不会把取消当成"该重试"。 */
@@ -2201,15 +2286,9 @@ class DownloadService : Service() {
             }
         }
 
-        /** 有分片线程存活，且超过看门狗预算没收到任何新字节。 */
-        fun stalled(threads: List<Thread>): Boolean {
-            val now = System.currentTimeMillis()
-            for (i in 0 until segments) {
-                val thread = threads.getOrNull(i) ?: continue
-                if (thread.isAlive && SegmentDownloadPolicy.hasStalled(lastByteAt.get(i), now)) return true
-            }
-            return false
-        }
+        /** 有分片仍在运行，但整个下载超过看门狗预算没有新字节。 */
+        fun stalled(threads: List<Thread>): Boolean =
+            watchdog.hasStalled(android.os.SystemClock.elapsedRealtime(), threads.any { it.isAlive })
     }
 
     /**
@@ -2296,7 +2375,7 @@ class DownloadService : Service() {
                                 // 剩余时间也跟着虚高。
                                 shared.totalDownloaded.addAndGet(toWrite.toLong())
                                 shared.progress.addAndGet(idx, toWrite.toLong())
-                                shared.markByte(idx)
+                                shared.markByte()
                             }
                         }
                     }
@@ -2373,11 +2452,13 @@ class DownloadService : Service() {
         Logu.d("退出下载服务")
         if (section != null) {
             val id = section!!.id
-            val folder = section!!.getPath()
+            val folder = if (section!!.partCount > 0) section!!.peekPath() else section!!.getPath()
             section = null
 
+            // 捕获旧服务这次销毁的状态；分段汇总已由批次出口负责，回收/暂停不再补发。
+            val regularExit = !groupedNotices.onlyGroups()
             CenterThreadPool.run {
-                notifier.notifyExit(exitMessage!!, failCount)
+                if (regularExit) notifier.notifyExit(exitMessage!!, failCount)
                 if (exitCode != DownloadPathSpec.NORMAL) {
                     // 只有仍在「下载中」的行才复位成 none 等下次续跑（26.12.10）。
                     // 已经落库成 "error" 的行不能再复位：并行批次里 `section` 是共享字段，

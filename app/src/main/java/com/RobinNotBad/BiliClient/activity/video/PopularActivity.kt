@@ -94,7 +94,7 @@ class PopularActivity : InstanceActivity() {
                 updateEmptyTip()
                 if (firstRefresh) {
                     firstRefresh = false
-                    videoCardAdapter = VideoCardAdapter(this, videoCardList!!)
+                    videoCardAdapter = VideoCardAdapter(this, videoCardList!!, allowVideoBatch = true)
                     recyclerView.adapter = videoCardAdapter
 
                     recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {

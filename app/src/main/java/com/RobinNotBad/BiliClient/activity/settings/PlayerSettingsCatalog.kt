@@ -148,6 +148,7 @@ internal object PlayerSettingsCatalog {
             K.PLAY_QN_WIFI -> text(R.string.net_quality_wifi_title) + " " + text(R.string.net_quality_wifi_desc)
             K.PLAY_QN_MOBILE -> text(R.string.net_quality_mobile_title) + " " + text(R.string.net_quality_mobile_desc) +
                 " " + text(R.string.reorganize_player_mobile_keywords)
+            K.PLAYER_QUICK_SCALE, K.PLAYER_QUICK_SCALE_HOLD_MS -> text(R.string.player_quick_scale_keywords)
             K.PLAYER_BACKGROUND -> text(R.string.reorganize_player_bg_keywords)
             K.PLAYER_INTERACTION_CHOICE_SIZE, K.PLAYER_SUBTITLE_SIZE, K.PLAYER_DANMAKU_SIZE ->
                 text(R.string.reorganize_player_size_keywords)

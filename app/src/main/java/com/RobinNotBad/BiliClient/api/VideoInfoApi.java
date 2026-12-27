@@ -39,12 +39,18 @@ public class VideoInfoApi {
     }
 
     public static VideoInfo getVideoInfo(long aid) throws IOException, JSONException {  //通过aid获取json
+        VideoInfo info = getVideoForDownload(aid);
+        if (info != null) LikeCoinFavApi.getVideoStats(info);
+        return info;
+    }
+
+    // 批量下载不需要逐条查询点赞、投币、收藏关系。
+    public static VideoInfo getVideoForDownload(long aid) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/web-interface/view?aid=" + aid;
         boolean privacyMode = SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.PRIVACY_MODE, false);
         JSONObject result = privacyMode ? NetWorkUtil.getJsonPrivacy(url) : NetWorkUtil.getJson(url);
         if (!result.has("data")) return null;
         VideoInfo videoInfo = getInfoByJson(result.getJSONObject("data"));
-        LikeCoinFavApi.getVideoStats(videoInfo);
         return videoInfo;
     }
 

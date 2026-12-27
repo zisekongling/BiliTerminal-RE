@@ -141,6 +141,17 @@ public class ReplyApi {
      */
     @NonNull
     public static Pair<Integer, String> getRepliesLazy(long oid, long rpid, String pagination, int type, int sort, List<Reply> replyArrayList) throws JSONException, IOException {
+        return getRepliesLazy(oid, rpid, pagination, type, sort, replyArrayList, null);
+    }
+
+    public interface SectionModeListener {
+        void onMode(ReplySectionMode mode);
+    }
+
+    /** 可选地从同一次主楼首页响应读出主题状态，不额外发请求。 */
+    @NonNull
+    public static Pair<Integer, String> getRepliesLazy(long oid, long rpid, String pagination, int type, int sort,
+            List<Reply> replyArrayList, SectionModeListener listener) throws JSONException, IOException {
 
         NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
                 .setUrlParam(true)
@@ -156,6 +167,9 @@ public class ReplyApi {
         JSONObject all = NetWorkUtil.getJson(ConfInfoApi.signWBI(url));
 
         //Log.e("debug-评论区",all.toString());
+        if (listener != null && oid > 0 && rpid <= 0 && TextUtils.isEmpty(pagination)) {
+            listener.onMode(ReplySectionMode.fromListResponse(all));
+        }
 
         if (all.getInt("code") == 0 && !all.isNull("data")) {
             JSONObject data = all.getJSONObject("data");

@@ -38,6 +38,17 @@ class LiveDanmuDeliveryTest {
         assertEquals(listOf(5), ops(compressed(compressed(notice))))
         assertEquals(emptyList<Int>(), ops(compressed(compressed(compressed(notice)))))
     }
+    @Test fun switchingRoomResetsRetryBudgetAndRejectsOldDisconnect() {
+        val session = LiveDanmuSession()
+        var token = session.start(15)!!
+        repeat(4) { token = session.failed(token)!!.token }
+        assertNull(session.failed(token))
+        val active = session.start(16)!!
+        assertNull(session.failed(token))
+        assertTrue(session.current(active))
+        assertEquals(1500L, session.failed(active)!!.delayMs)
+    }
+
     @Test fun repeatedRetriesBoundedWithFreshGeneration() {
         val session=LiveDanmuSession()
         var id=session.start(15)!!

@@ -73,6 +73,7 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer
  * 注意：失败时**不抛异常**，所以调用方必须判空。
  */
 internal fun PlayerActivity.createIjkPlayerOrBail(): IjkMediaPlayer? {
+    listenVideoPreparation.clear()
     firstFrameSeen = false
     firstFrameStartPosition = null
     if (!IjkNativeLibs.ensureLoaded(this)) {
@@ -142,6 +143,17 @@ private fun PlayerActivity.buildFallbackPlayerData(): PlayerData {
 }
 
 internal fun PlayerActivity.setDisplay() {
+    // 首播可从后台装填任务进入；和模式切换、实例交接串行，不能边写 native 选项边释放实例。
+    if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+        val owner = ijkPlayer ?: return
+        runOnUiThread {
+            if (!destroyed && !isFinishing && ijkPlayer === owner) setDisplay()
+        }
+        return
+    }
+    if (destroyed || isFinishing) return
+    val owner = ijkPlayer ?: return
+    listenVideoPreparation.configured(owner, isAudioOnlyMode)
     // 反馈 #511：这一轮「重新起播」从这里开始计时——等 surface 与 prepareAsync() 都在它后面，
     // 超时仍没有结果就弹错误引导，不再无限转圈。
     armVodPrepareWatchdog()
@@ -597,6 +609,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
 
     ijkPlayer!!.setOnErrorListener { failedPlayer, what, extra ->
         if (destroyed || failedPlayer !== ijkPlayer) return@setOnErrorListener true
+        OptionalFeatures.interactionMediaEvent(this, failedPlayer, 2)
         // 返回 false 会被 IjkMediaPlayer 改判成 onCompletion（IjkMediaPlayer.java:1013-1017），
         // 用户看到的是"这集看完了"并自动跳下一 P，而实际是解码/加载失败。
         // 必须返回 true 阻断该改判；错误态与后续处置都在 handlePlayerError 里。
@@ -720,6 +733,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
     // 避免 SurfaceView 路径下暂停/纯音频/播完时仍被 IJK 强行锁住亮屏。
     ijkPlayer!!.setScreenOnWhilePlaying(false)
     val preparingPlayer = ijkPlayer ?: return
+    OptionalFeatures.interactionMediaEvent(this, preparingPlayer, 0)
     if (!com.RobinNotBad.BiliClient.player.submitNativePrepare(
             submit = { preparingPlayer.prepareAsync() },
             allocationFailed = {
@@ -959,7 +973,7 @@ internal fun PlayerActivity.playerResume(fromUser: Boolean = false) {
     resumeOnlineTimerIfNeeded()
     if (ijkPlayer != null && isPrepared) {
         ijkPlayer!!.start()
-        if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.resume()
+        if (!isAudioOnlyMode && hasDanmaku && mDanmakuView != null) mDanmakuView!!.resume()
     }
     // #41：外挂音轨的起播走统一策略——暂停态不该被这里直接 start()，
     // 静音态也不该；对齐与起播都由 syncExternalAudioPlayback() 负责。
@@ -1134,20 +1148,21 @@ internal fun PlayerActivity.showQualitySelectorCard() {
             valueList.add(qn)
         }
     } else {
-        if (qnStrList == null || qnValueList == null || qnStrList!!.isEmpty()) {
-            MsgUtil.showMsg(UiText.of("清晰度列表未加载"))
-            return
-        }
-        for (i in qnStrList!!.indices) {
-            val qn = qnValueList!!.getOrNull(i) ?: continue
-            nameList.add(qnStrList!![i])
+        val names = qnStrList.orEmpty()
+        val values = qnValueList
+        for (i in names.indices) {
+            val qn = values?.getOrNull(i) ?: continue
+            nameList.add(names[i])
             valueList.add(qn)
         }
     }
+    val actual = actualVodQuality()
+    includePlayingQuality(nameList, valueList, actual, vodRouting.heights[actual] ?: 0)
     if (valueList.isEmpty()) {
-        nameList.addAll(qnStrList!!.toList())
-        qnValueList!!.forEach { valueList.add(it) }
+        MsgUtil.showMsg(UiText.of("清晰度列表未加载"))
+        return
     }
+    val selected = if (isOnlineVideo && !isLiveMode && isPrepared && !isAudioOnlyMode) actual else currentQuality
     val strList = nameList.toTypedArray()
     val valList = valueList.toIntArray()
 
@@ -1156,14 +1171,14 @@ internal fun PlayerActivity.showQualitySelectorCard() {
             // 取流接口的 support_formats / accept_quality 里没有 vip 字段，徽标判据只能落在 qn 上：
             // 复用 QualityAccessPolicy 既有的「已登录非大会员最高 1080P」线（qn > 80），与接口文档的 qn 表一致。
             val vipFlags = valList.map { QualityAccessPolicy.requiresVip(it) }
-            ui.showQualityPanel(getString(R.string.setting_player_btn_quality), strList.toList(), valList.indexOf(currentQuality), vipFlags) { index ->
+            ui.showQualityPanel(getString(R.string.setting_player_btn_quality), strList.toList(), valList.indexOf(selected), vipFlags) { index ->
                 if (index in valList.indices && valList[index] != currentQuality) switchQuality(valList[index])
             }
             return@runOnUiThread
         }
         val qualitySelectorRecycler = findViewById<RecyclerView>(R.id.quality_selector_list)
         val adapter = QualitySelectorAdapter()
-        adapter.setData(strList, valList, currentQuality)
+        adapter.setData(strList, valList, selected)
         // 高于账号权限的档位显示成上锁、点了只弹原因并收起面板：服务端按账号权限发流，
         // 选了也只会拿到降级流，不如在列表里就说清楚（判据见 QualityAccessPolicy）。
         // 账号状态读缓存（AccountStateStore.mediaCached()）：面板是同步弹出的，不该等网络。
@@ -1248,8 +1263,19 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     vodPreparePending = false
     liveUrlRefreshedInCycle = false
     isPrepared = true
+    if (!isFinishing && !playerError) OptionalFeatures.interactionMediaEvent(this, mediaPlayer, 1)
     runOnUiThread {
-        if (!destroyed && mediaPlayer === ijkPlayer) dismissPrepareTimeout()
+        if (destroyed || mediaPlayer !== ijkPlayer) return@runOnUiThread
+        dismissPrepareTimeout()
+        val actual = actualVodQuality()
+        if (actual > 0) {
+            currentQuality = actual
+            if (vodRouting.shouldNotifyFallback(aid, cid, actual)) {
+                MsgUtil.showMsg(getString(R.string.msg_player_actual_quality,
+                    DashRoutingPolicy.qnName(vodRouting.quality.requested),
+                    DashRoutingPolicy.qnName(actual, vodRouting.heights[actual] ?: 0)))
+            }
+        }
     }
     video_all = (ijkPlayer!!.duration + dashStartMs).toInt()
     batteryUi.refreshFromLastBroadcast()
@@ -1290,7 +1316,7 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     // 不能裸调 `mDanmakuView.start()`——DFM 的 START 会把时间轴锚到 0，
     // 续播/直播已经跑了一段时再 start 会让弹幕跳回开头闪一下。
     // 直播不绑媒体时钟，从头开始是正确的。待外放确认时延后到用户点播放再起。
-    if (!holdStart && (isLiveMode || hasDanmaku)) danmakuManager?.start(video_now.toLong())
+    if (!isAudioOnlyMode && !holdStart && (isLiveMode || hasDanmaku)) danmakuManager?.start(video_now.toLong())
     // 26.11.06 起「弹幕按钮显不显示」由布局决定，这里只负责图标与点击
     // 数量保护抑制了自动加载时，按钮默认是「关」；点它 = 手动强制加载（见 onClick）。
     val danmakuSuppressed = danmakuLoadPolicy?.isSuppressed() == true

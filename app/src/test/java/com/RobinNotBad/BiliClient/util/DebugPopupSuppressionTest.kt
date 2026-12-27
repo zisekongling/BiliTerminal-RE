@@ -46,11 +46,6 @@ class DebugPopupSuppressionTest {
             "升级后首启自动打开的更新日志页"
         ),
         Site(
-            "src/main/java/com/RobinNotBad/BiliClient/activity/SplashActivity.kt",
-            "if (BiliTerminal.isAutoPopupSuppressed() || !TerminalApi.needsPrivacyConsent())",
-            "隐私说明闸门（debug 直接进主流程，且不写「已同意」）"
-        ),
-        Site(
             "src/main/java/com/RobinNotBad/BiliClient/api/AppInfoApi.java",
             "if (BiliTerminal.isAutoPopupSuppressed()) return;",
             "showStartupNotices：免责声明与「夜深了」提醒"
@@ -59,11 +54,6 @@ class DebugPopupSuppressionTest {
             "src/main/java/com/RobinNotBad/BiliClient/api/AppInfoApi.java",
             "if (ToolsUtil.isDebugBuild() && !BiliTerminal.isAutoPopupSuppressed())",
             "check：BETA 通道包的警告"
-        ),
-        Site(
-            "src/main/java/com/RobinNotBad/BiliClient/api/TerminalApi.java",
-            "if (showPopup) {",
-            "checkAnnouncement：公告弹窗（已读计数仍要推进，所以门只拦 showText，不在方法开头返回）"
         ),
         Site(
             "src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerTimelineMarkers.kt",

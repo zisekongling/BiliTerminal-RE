@@ -7,4 +7,5 @@
     android:paddingTop="12dp"
     android:paddingBottom="24dp"
     android:lineSpacingExtra="3dp"
+    android:textSize="?attr/reBiliTextSizeCardCaption"
     android:textAppearance="@style/TextAppearance.ReBili.CardCaption" />

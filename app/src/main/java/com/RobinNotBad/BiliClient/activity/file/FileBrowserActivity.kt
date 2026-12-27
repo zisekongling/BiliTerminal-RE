@@ -330,7 +330,7 @@ class FileBrowserActivity : BaseActivity() {
         if (mode == Mode.PICK_DIR) {
             rows.add(pickCurrentRow(dir))
             rows.add(pickManualRow(dir))
-            rows.add(pickResetRow())
+            if (!intent.getBooleanExtra(EXTRA_NO_RESET, false)) rows.add(pickResetRow())
         }
         if (needsAllFilesAccess()) rows.add(permissionRow())
 
@@ -670,6 +670,7 @@ class FileBrowserActivity : BaseActivity() {
         private const val FILTER_JSON = "json"
         private const val FILTER_MEDIA = "media"
         private const val EXTRA_START_PATH = "start_path"
+        private const val EXTRA_NO_RESET = "no_reset"
 
         /** 选目录结果里的路径原文（同一份也在 data(Uri) 里给了 file:// 形式）。 */
         const val EXTRA_RESULT_PATH = "picked_path"
@@ -707,6 +708,12 @@ class FileBrowserActivity : BaseActivity() {
                 .putExtra(EXTRA_MODE, MODE_PICK_DIR)
                 .putExtra(EXTRA_START_PATH, startPath)
                 .putExtra(EXTRA_TITLE, context.getString(R.string.file_browser_pick_dir_title))
+
+        /** 导出文件只选实际目录，不提供“恢复默认设置”动作。 */
+        fun pickExportDirectory(context: Context, startPath: String): Intent =
+            pickDirectory(context, startPath)
+                .putExtra(EXTRA_NO_RESET, true)
+                .putExtra(EXTRA_TITLE, context.getString(R.string.settings_transfer_export_directory))
 
         /** 媒体选择入口（给以后「导入本地媒体」这类功能留的），选中的同样是 file:// Uri。 */
         fun pickMedia(context: Context): Intent = Intent(context, FileBrowserActivity::class.java)

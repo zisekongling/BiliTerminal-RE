@@ -10,7 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.adapter.WearSettingRows
 import com.RobinNotBad.BiliClient.model.message.MessageSettingItem
-import com.RobinNotBad.BiliClient.ui.appearance.ClassicSwitchFactory
+import com.RobinNotBad.BiliClient.adapter.inflateSettingSwitch
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import androidx.appcompat.widget.SwitchCompat
 import com.google.android.material.card.MaterialCardView
@@ -35,10 +35,7 @@ class MessageSettingsAdapter(
             val view = LayoutInflater.from(context).inflate(R.layout.cell_setting_choose, parent, false)
             return ChooseHolder(view)
         } else {
-            val view = LayoutInflater.from(context).inflate(R.layout.cell_setting_switch, parent, false)
-            // 经典风格下把 M3 开关换成旧开关（见 ClassicSwitchFactory 的说明）
-            ClassicSwitchFactory.applyTo(view)
-            return SwitchHolder(view)
+            return SwitchHolder(inflateSettingSwitch(context, parent))
         }
     }
 

@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity
 
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
@@ -17,10 +18,13 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingTargets
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
+import com.RobinNotBad.BiliClient.ui.appearance.StandardTypography
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 
 class ListChooseActivity : BaseActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
+
 
     private lateinit var displayNames: List<String>
     private var actualValues: List<String>? = null
@@ -70,6 +74,7 @@ class ListChooseActivity : BaseActivity() {
 
         recyclerView.layoutManager = CustomLinearManager(this)
         recyclerView.adapter = adapter
+        RoundChoiceListOverlay.install(this, recyclerView)
     }
 
     class Adapter(private val context: Context, private val selectedIndex: Int = -1) :
@@ -93,7 +98,10 @@ class ListChooseActivity : BaseActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder {
             val view = LayoutInflater.from(context).inflate(layout, parent, false)
-            return com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder(view)
+            return com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder(view).also {
+                // 普通列表选择项采用设置的主标签角色，不再漏到默认 TextView 14sp。
+                StandardTypography.applyRole(it.folder_name, R.attr.reBiliTextSizeCardTitle)
+            }
         }
 
         override fun onBindViewHolder(holder: com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder, position: Int) {
