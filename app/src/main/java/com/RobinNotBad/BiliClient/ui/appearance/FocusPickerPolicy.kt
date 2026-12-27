@@ -22,6 +22,20 @@ object FocusPickerPolicy {
     }
 
     /**
+     * 表冠「一格一档」的最小步进间隔（毫秒）。
+     * 部分手表一格物理刻度会连续发出多条 `ACTION_SCROLL`（含小数拆分事件），
+     * 不节流会导致焦点一次连跳两格（A→B→C）并连续播两段动画。
+     */
+    const val ROTARY_STEP_MIN_INTERVAL_MS = 180L
+
+    /** 首次步进、时钟回拨或距上次生效达到间隔时允许切换一格。 */
+    fun shouldAcceptStep(
+        lastStepMs: Long,
+        nowMs: Long,
+        minIntervalMs: Long = ROTARY_STEP_MIN_INTERVAL_MS
+    ): Boolean = lastStepMs < 0L || nowMs < lastStepMs || nowMs - lastStepMs >= minIntervalMs
+
+    /**
      * 让内容坐标为 [rowCenterY] 的那一行落在视口正中所需要的 `scrollY`。
      *
      * <p>屏幕 y = paddingTop + 内容 y − scrollY，令其等于 viewportHeight / 2 即得。

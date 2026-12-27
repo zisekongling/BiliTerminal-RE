@@ -64,4 +64,13 @@ class FocusPickerPolicyTest {
     fun centeredScrollY_firstRowNeverGoesNegative() {
         assertEquals(0, FocusPickerPolicy.centeredScrollY(10, 300, 0))
     }
+
+    @Test
+    fun shouldAcceptStep_blocksDoubleEventBurstFromSingleDetent() {
+        assertEquals(true, FocusPickerPolicy.shouldAcceptStep(-1L, 1000L))
+        assertEquals(false, FocusPickerPolicy.shouldAcceptStep(1000L, 1020L))
+        assertEquals(false, FocusPickerPolicy.shouldAcceptStep(1000L, 1000L + FocusPickerPolicy.ROTARY_STEP_MIN_INTERVAL_MS - 1L))
+        assertEquals(true, FocusPickerPolicy.shouldAcceptStep(1000L, 1000L + FocusPickerPolicy.ROTARY_STEP_MIN_INTERVAL_MS))
+        assertEquals(true, FocusPickerPolicy.shouldAcceptStep(1000L, 500L))
+    }
 }
