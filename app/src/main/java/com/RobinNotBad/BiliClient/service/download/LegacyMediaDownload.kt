@@ -77,20 +77,21 @@ internal object LegacyMediaDownload {
                 }
                 if (!isRunning() || isPaused()) return fail(DownloadPathSpec.ERR_NETWORK)
                 if (!append) DownloadFileArtifacts.clearResumeRecord(file)
-                FileOutputStream(file, position > 0).use { out ->
+                val copy = FileOutputStream(file, position > 0).use { out ->
                     if (tag != null && expected > 0) {
                         DownloadFileArtifacts.writeResumeRecord(file, DownloadResumePolicy.Record(tag, expected, etag = etag))
                     }
-                    val copy = DownloadStreamTransfer.copy(input, out, expected, isRunning, isPaused, position) { bytes, _ ->
+                    DownloadStreamTransfer.copy(input, out, expected, isRunning, isPaused, position) { bytes, _ ->
                         onProgress(bytes, expected)
                     }
-                    if (copy.code != DownloadPathSpec.NORMAL) {
-                        if (expected > 0 && copy.downloadedBytes >= expected) DownloadFileArtifacts.clearResumeRecord(file)
-                        if (tag == null && copy.code != DownloadPathSpec.ERR_PAUSED) file.delete()
-                        return Result(copy.code, copy.downloadedBytes, expected)
-                    }
-                    position = copy.downloadedBytes
                 }
+                // 关闭写入流后再清理残缺附件，避免文件仍被占用导致下次误用。
+                if (copy.code != DownloadPathSpec.NORMAL) {
+                    if (expected > 0 && copy.downloadedBytes >= expected) DownloadFileArtifacts.clearResumeRecord(file)
+                    if (tag == null && copy.code != DownloadPathSpec.ERR_PAUSED) file.delete()
+                    return Result(copy.code, copy.downloadedBytes, expected)
+                }
+                position = copy.downloadedBytes
             } catch (_: IOException) {
                 DownloadFileArtifacts.clearResumeRecord(file)
                 return fail(DownloadPathSpec.ERR_FILE)

@@ -147,6 +147,7 @@ class DownloadAdapter(
             val displayState = progressInfo?.state ?: section.state
 
             when (displayState) {
+                "preparing" -> extra.text = section.downloadState
                 "error" -> {
                     // 失败要说清原因（反馈 #87/#90）：HTTP 403 / 第 2/3 段下载失败 / 拼接校验不过，
                     // 只显示一句「下载出错」用户既不知道能不能重试、也报不出有效信息。

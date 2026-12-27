@@ -37,6 +37,10 @@ internal class DownloadAttachments(
         subtitleFolder: File,
         danmakuFile: File
     ): Boolean {
+        // 顺序任务的附件可能一直为空或不可达，不应因此卡住媒体。写盘错误照常上报。
+        fun blocksMedia(code: Int) = code != DownloadPathSpec.NORMAL &&
+            !(downloadSection.partCount > 0 && code == DownloadPathSpec.ERR_NETWORK)
+
         // 封面
         setServiceState(context.getString(R.string.text_download_cover))
         setDownloadState(downloadSection.id, context.getString(R.string.text_download_cover))
@@ -47,7 +51,7 @@ internal class DownloadAttachments(
             // 重连预算则要传（26.12.10）：预算按任务记账，附件不该在任务之外另开一轮。
             val result = downloadFile(downloadSection.url_cover, coverFile,
                 reconnectBudget(downloadSection.id))
-            if (result != DownloadPathSpec.NORMAL) {
+            if (blocksMedia(result)) {
                 setExitCode(result)
                 return false
             }
@@ -73,8 +77,9 @@ internal class DownloadAttachments(
             // 弹幕
             setServiceState(context.getString(R.string.text_download_danmaku))
             setDownloadState(downloadSection.id, context.getString(R.string.text_download_danmaku))
-            val result = downDanmaku(url_danmaku, danmakuFile)
-            if (result != DownloadPathSpec.NORMAL) {
+            val result = if (downloadSection.partCount > 0 && url_danmaku.isBlank())
+                DownloadPathSpec.ERR_NETWORK else downDanmaku(url_danmaku, danmakuFile)
+            if (blocksMedia(result)) {
                 setExitCode(result)
                 return false
             }

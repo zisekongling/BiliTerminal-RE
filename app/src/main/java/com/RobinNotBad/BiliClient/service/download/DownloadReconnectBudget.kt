@@ -17,6 +17,16 @@ class DownloadReconnectBudget(
     val maxReconnects: Int = MAX_RECONNECTS,
     val maxOfflineWaitMs: Long = DownloadReconnectPolicy.OFFLINE_WAIT_MS
 ) {
+    // 顺序计划把重试交给队尾，每次只使用一条线路。补跑时优先尝试备用线路。
+    internal val deferNetworkFailure: Boolean get() = maxReconnects == 0
+    internal var retryPage = false
+
+    internal fun candidates(urls: List<String>): List<String> = when {
+        !deferNetworkFailure -> urls
+        retryPage && urls.size > 1 -> listOf(urls[1])
+        else -> urls.take(1)
+    }
+
     private val lock = Any()
     private var reconnects = 0
     private var offlineWaitedMs = 0L

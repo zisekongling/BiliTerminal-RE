@@ -40,6 +40,7 @@ import com.RobinNotBad.BiliClient.util.view.RoundGaugeGeometry
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
 import java.lang.ref.WeakReference
 import com.RobinNotBad.BiliClient.service.download.SerialPageQueue
+import com.RobinNotBad.BiliClient.service.download.SerialPagePreparation
 import java.io.File
 import java.util.Locale
 import java.util.Timer
@@ -362,7 +363,8 @@ class DownloadListActivity : RefreshListActivity() {
             return
         Log.d("debug", "刷新下载列表")
 
-        val fetched = DownloadService.getAll()
+        val fetched = DownloadService.getAll() ?: ArrayList()
+        SerialPagePreparation.appendTo(fetched)
         runOnUiThread { render(fetched) }
     }
 
@@ -415,6 +417,7 @@ class DownloadListActivity : RefreshListActivity() {
 
                             val section = snapshot[position]
                             when (section.state) {
+                                "preparing" -> return@run
                                 // 点击下载中的任务：暂停该任务（不停止其他并行任务）
                                 "downloading" -> {
                                     DownloadService.pauseDownload(section.id)
@@ -659,13 +662,10 @@ class DownloadListActivity : RefreshListActivity() {
     /** 删一条：先暂停，再删文件与记录；返回记录是否删掉、文件是否没删干净。 */
     private fun deleteSectionData(section: DownloadSection): DeleteResult {
         return try {
+            if (section.state == "preparing") return DeleteResult(SerialPagePreparation.remove(section.id), false)
             if (section.partCount > 0) {
-                val current = SerialPageQueue.cancel(section.id) { DownloadService.abandonDownload(it) }
+                val removed = SerialPageQueue.cancel(section.id) { DownloadService.abandonDownload(it) }
                 DownloadService.removeDownloadProgress(section.id)
-                // 列表快照可能还是上一段。按事务取得的当前目录清理，保留已完成成品与其他段。
-                val dir = current?.peekPath()
-                val keep = dir != null && File(dir, "video.mp4").let { it.isFile && it.length() > 0 }
-                val removed = dir == null || keep || !dir.exists() || FileUtil.deleteFolderRecursively(dir)
                 return DeleteResult(true, !removed)
             }
             if (section.state == "downloading" || DownloadService.getDownloadProgress(section.id) != null) {

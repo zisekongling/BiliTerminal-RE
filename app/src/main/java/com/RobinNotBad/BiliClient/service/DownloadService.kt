@@ -845,7 +845,8 @@ class DownloadService : Service() {
      */
     private fun runDownloadSection(downloadSection: DownloadSection): Boolean {
         groupedNotices.begin(downloadSection.partCount > 0)
-        reconnectBudgets[downloadSection.id] = DownloadReconnectBudget()
+        reconnectBudgets[downloadSection.id] = if (downloadSection.partCount > 0)
+            DownloadReconnectBudget(maxReconnects = 0) else DownloadReconnectBudget()
         try {
             return runDownloadSectionLocked(downloadSection)
         } finally {
@@ -871,19 +872,35 @@ class DownloadService : Service() {
                     processDownloadSection(first)
             } else {
                 if (!SerialPageQueue.markActive(first)) return true
+                val retries = SerialPageRunner.Retries()
+                var networkFailure = false
+                fun switched(next: SerialPageRunner.Next<DownloadSection>): SerialPageRunner.Next<DownloadSection> {
+                    if (next is SerialPageRunner.Next.Page) {
+                        DownloadProgressStore.nextPage(first.id)
+                        httpSession.clearProbes()
+                        refreshDownloadList()
+                    }
+                    return next
+                }
                 val result = SerialPageRunner.run(first, active = { page ->
                     started && !isPaused(page.id) && SerialPageQueue.markActive(page)
                 }, transfer = { page ->
                     downloadSection = page
                     section = page
-                    if (SerialPageQueue.hasReceipt(page)) true
-                    else SerialPageQueue.prepare(page) && !isPaused(page.id) && processDownloadSection(page)
-                }, commit = { page ->
-                    SerialPageQueue.advance(page).also {
-                        if (it is SerialPageRunner.Next.Page) {
-                            DownloadProgressStore.nextPage(first.id)
-                            refreshDownloadList()
-                        }
+                    networkFailure = false
+                    failReasons.remove(page.id)
+                    reconnectBudgets[page.id]?.retryPage = retries.isRetry(page.cid)
+                    val reason = retries.failure(page.cid)
+                    if (reason != null) {
+                        recordFailReason(page.id, reason)
+                        false
+                    } else if (SerialPageQueue.hasReceipt(page)) true
+                    else SerialPageQueue.prepare(page) && !isPaused(page.id) &&
+                        processDownloadSection(page) { networkFailure = true }
+                }, commit = { switched(SerialPageQueue.advance(it)) }, defer = { page ->
+                    if (!networkFailure) null else {
+                        retries.defer(page.cid, takeFailReason(page.id))
+                        switched(SerialPageQueue.defer(page))
                     }
                 })
                 when (result) {
@@ -1007,7 +1024,7 @@ class DownloadService : Service() {
     /**
      * 处理单个视频的下载流程，返回是否成功
      */
-    private fun processDownloadSection(downloadSection: DownloadSection): Boolean {
+    private fun processDownloadSection(downloadSection: DownloadSection, onNetworkFailure: () -> Unit = {}): Boolean {
         val url_video: String
         val url_danmaku: String
         var selectedAudioResumeTag: String? = null
@@ -1098,6 +1115,7 @@ class DownloadService : Service() {
             // 又置 "error"，两个口径打架：列表一会儿是"等待下载"一会儿是"下载出错"）。
             // 统一成 "error"：这条任务这次失败了，需要用户/调度器重新排队才会再试。
             exitCode = DownloadPathSpec.ERR_NETWORK
+            onNetworkFailure()
             recordFailReason(downloadSection.id, getString(R.string.text_download_fail_network))
             if (downloadSection.partCount == 0) DownloadRepository.setState(downloadSection.id, "error")
             return false
@@ -1110,8 +1128,10 @@ class DownloadService : Service() {
         // 服务端没给 size 才退回探测。
         val planTotalBytes = if (!useDash && !downloadSection.isAudioOnly)
             DownloadSegmentPlan.totalBytes(videoSegments) else -1L
+        val routes = reconnectBudgets[downloadSection.id]
         val plannedTotal = if (planTotalBytes > 0) planTotalBytes
-            else httpSession.probeSectionBytes(videoUrls, audioUrls, useDash, downloadSection.isAudioOnly)
+            else httpSession.probeSectionBytes(routes?.candidates(videoUrls) ?: videoUrls,
+                routes?.candidates(audioUrls) ?: audioUrls, useDash, downloadSection.isAudioOnly)
         if (!com.RobinNotBad.BiliClient.service.download.SmartCache.allow(downloadSection, plannedTotal)) return false
         beginSectionBytes(downloadSection.id, plannedTotal)
 
@@ -1272,6 +1292,7 @@ class DownloadService : Service() {
                         result = downFile(audioUrls, audioTmp, downloadSection.id, 0.2f,
                             resumeTag = selectedAudioResumeTag)
                         if (result != DownloadPathSpec.NORMAL) {
+                            if (result == DownloadPathSpec.ERR_NETWORK) onNetworkFailure()
                             exitCode = result
                             return false
                         }
@@ -1289,6 +1310,7 @@ class DownloadService : Service() {
                         result = downFile(videoUrls, videoTmp, downloadSection.id, DownloadProgressMath.DASH_ATTACH_END, DownloadProgressMath.DASH_VIDEO_END,
                             resumeTagFor(downloadSection, DownloadResumePolicy.STREAM_VIDEO))
                         if (result != DownloadPathSpec.NORMAL) {
+                            if (result == DownloadPathSpec.ERR_NETWORK) onNetworkFailure()
                             exitCode = result
                             return false
                         }
@@ -1297,6 +1319,7 @@ class DownloadService : Service() {
                         result = downFile(audioUrls, audioTmp, downloadSection.id, DownloadProgressMath.DASH_VIDEO_END, DownloadProgressMath.DASH_AUDIO_END,
                             resumeTagFor(downloadSection, DownloadResumePolicy.STREAM_AUDIO))
                         if (result != DownloadPathSpec.NORMAL) {
+                            if (result == DownloadPathSpec.ERR_NETWORK) onNetworkFailure()
                             exitCode = result
                             return false
                         }
@@ -1315,6 +1338,7 @@ class DownloadService : Service() {
                         setDownloadState(downloadSection.id, getString(R.string.text_download_video))
                         result = downFileOrSegments(downloadSection, videoSegments, videoUrls, videoTmp)
                         if (result != DownloadPathSpec.NORMAL) {
+                            if (result == DownloadPathSpec.ERR_NETWORK) onNetworkFailure()
                             exitCode = result
                             return false
                         }
@@ -1472,7 +1496,9 @@ class DownloadService : Service() {
         baseProgress: Float = 0f, endProgress: Float = 1.0f,
         resumeTag: String? = null, taskBudget: DownloadReconnectBudget? = null
     ): Int {
-        val candidates = urls.filter { it.isNotEmpty() }.ifEmpty { listOf("") }
+        val budget = taskBudget ?: reconnectBudgets[sectionId]
+        val available = urls.filter { it.isNotEmpty() }.ifEmpty { listOf("") }
+        val candidates = budget?.candidates(available) ?: available
         var lastResult = DownloadPathSpec.ERR_NETWORK
         for ((index, url) in candidates.withIndex()) {
             // 换线前先看服务是否还活着、用户有没有暂停：这两件事换哪条线都救不回来
@@ -1486,6 +1512,14 @@ class DownloadService : Service() {
                 val ready = awaitCooldown(sectionId)
                 if (ready != DownloadPathSpec.NORMAL) return ready
                 lastResult = downFileOnce(url, file, sectionId, baseProgress, endProgress, resumeTag, taskBudget)
+                if (budget?.deferNetworkFailure == true) {
+                    if (lastResult == ERR_LIMITED) recordFailReason(sectionId, getString(R.string.text_download_cooling))
+                    // 分片线程未退出时保留 ERR_ABANDON，不能把它重新排队写同一文件。
+                    return when (lastResult) {
+                        ERR_LIMITED, ERR_REJECTED -> DownloadPathSpec.ERR_NETWORK
+                        else -> lastResult
+                    }
+                }
                 if (lastResult != ERR_LIMITED) break
                 recordFailReason(sectionId, getString(R.string.text_download_cooling))
                 if (retriedLimit || !DownloadReconnectSettings.isEnabled()) return DownloadPathSpec.ERR_NETWORK
@@ -1609,7 +1643,9 @@ class DownloadService : Service() {
 
         val client = httpSession.downloadClient()
         val headers = NetWorkUtil.webHeaders
-        var engine = currentEngineLevel()
+        val budget = taskBudget ?: reconnectBudgets[sectionId]
+        var engine = if (budget?.retryPage == true) DownloadEngineFallbackPolicy.Engine.SINGLE
+            else currentEngineLevel()
         // 从分片降到单流时，只强制首个请求从 0 开始，不能让整个单流重试循环禁用续传。
         var degraded = false
         while (true) {
@@ -1635,6 +1671,7 @@ class DownloadService : Service() {
             // 分片线程还没退出：再起一次下载就是两拨线程写同一个文件，只能认这次失败
             // 只有网络类失败才值得换一档引擎重试
             if (result != DownloadPathSpec.ERR_NETWORK) return result
+            if (budget?.deferNetworkFailure == true) return result
             if (httpSession.traffic.remainingMs() > 0) return ERR_LIMITED
             // 分片档位这次压根没切到片（小文件 / 不支持 Range）：失败的其实是单连接，
             // 再走一遍单流只是白重下，也不该因此降档
@@ -2304,8 +2341,9 @@ class DownloadService : Service() {
                                 sectionId: Long,
                                 shared: SegmentSharedState) {
         val segmentTotal = end - start + 1
+        val limit = if (reconnectBudgets[sectionId]?.deferNetworkFailure == true) 1 else 3
         var attempts = 0
-        while (attempts < 3 && started && !shared.anyFailed.get() && !isPaused(sectionId) && !shared.aborted.get()) {
+        while (attempts < limit && started && !shared.anyFailed.get() && !isPaused(sectionId) && !shared.aborted.get()) {
             if (httpSession.traffic.remainingMs() > 0) {
                 shared.limited.set(true)
                 shared.anyFailed.set(true)
@@ -2385,8 +2423,8 @@ class DownloadService : Service() {
                 ok = false
                 // 分片失败原因必须留痕：不看日志的话，"服务端忽略 Range / 区间对不上"
                 // 只表现为"多线程慢、退回单连接"，根本查不出来。
-                if (attempts == 2) {
-                    Logu.e("DownloadService", "分片 $idx（$from-$end）3 次尝试均失败：${e.message}")
+                if (attempts == limit - 1) {
+                    Logu.e("DownloadService", "分片 $idx（$from-$end）$limit 次尝试失败：${e.message}")
                 }
             } finally {
                 call?.let { shared.calls.remove(it) }
@@ -2398,7 +2436,7 @@ class DownloadService : Service() {
             attempts++
             // Range 被判不可用或整体已中止时，重试没有任何意义
             if (shared.rangeUnsupported.get() || shared.aborted.get()) break
-            if (attempts < 3) {
+            if (attempts < limit) {
                 try {
                     Thread.sleep(DownloadReconnectPolicy.delayFor(attempts) + idx * 100L)
                 } catch (ignored: InterruptedException) {

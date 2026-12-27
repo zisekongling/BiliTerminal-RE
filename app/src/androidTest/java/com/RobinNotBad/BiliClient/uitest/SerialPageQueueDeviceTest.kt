@@ -10,6 +10,77 @@ import org.junit.Test
 import java.io.File
 
 class SerialPageQueueDeviceTest {
+    @Test fun cancelAfterDeferralsKeepsFinishedAndUntouchedPages() {
+        val db = SQLiteDatabase.create(null)
+        val helper = DownloadSqlHelper(InstrumentationRegistry.getInstrumentation().targetContext)
+        fun current() = db.rawQuery("SELECT * FROM download", null).use {
+            assertTrue(it.moveToFirst())
+            DownloadSection(it)
+        }
+        try {
+            helper.onCreate(db)
+            SerialPageQueue.enqueueIn(db, 77, "测试", "", 32, (1L..5L).map { MultiPageCacheEntry(it, "P$it") })
+            db.execSQL("UPDATE download SET state='downloading'")
+            val id = current().id
+            SerialPageQueue.deferIn(db, current())
+            SerialPageQueue.advanceIn(db, current(), 11, 12)
+            SerialPageQueue.deferIn(db, current())
+            assertEquals(4L, current().cid)
+            val abandoned = mutableListOf<Long>()
+            val pages = SerialPageQueue.cancelIn(db, id) { abandoned.add(it) }!!
+            assertEquals(listOf(id), abandoned)
+            assertEquals(setOf("P1", "P3", "P4"), pages.second.toSet())
+            assertNull(SerialPageQueue.cancelIn(db, id) { fail() })
+            db.rawQuery("SELECT count(*) FROM download_pages", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+            }
+        } finally { helper.close(); db.close() }
+    }
+
+    @Test fun deferredPagesRetainOrderAndRetryOnlyMissing() {
+        val db = SQLiteDatabase.create(null)
+        val helper = DownloadSqlHelper(InstrumentationRegistry.getInstrumentation().targetContext)
+        fun row() = db.rawQuery("SELECT * FROM download", null).use {
+            assertEquals(1, it.count)
+            check(it.moveToFirst())
+            DownloadSection(it)
+        }
+        val pages = (1L..3L).map { MultiPageCacheEntry(it, "P$it") }
+        try {
+            helper.onCreate(db)
+            SerialPageQueue.enqueueIn(db, 77, "测试", "", 32, pages)
+            db.execSQL("UPDATE download SET state='downloading',segments='old'")
+            val first = row()
+            SerialPageQueue.deferIn(db, first)
+            assertEquals(2L, row().cid)
+            assertEquals(0, row().partIndex)
+            assertEquals(SerialPageQueue.Enqueued.EXISTING,
+                SerialPageQueue.enqueueIn(db, 77, "改名", "", 32, pages))
+            assertEquals("", row().segmentsJson)
+            assertEquals(SerialPageRunner.Next.Stopped, SerialPageQueue.deferIn(db, first))
+            SerialPageQueue.advanceIn(db, row(), 11, 12)
+            assertEquals(3L, row().cid)
+            SerialPageQueue.deferIn(db, row())
+            assertEquals(1L, row().cid)
+            assertEquals(1, row().partIndex)
+            db.execSQL("UPDATE download SET state='paused'")
+            assertEquals(SerialPageRunner.Next.Stopped, SerialPageQueue.deferIn(db, row()))
+            assertEquals(SerialPageQueue.Enqueued.EXISTING, SerialPageQueue.enqueueIn(db, 77, "测试", "", 32, pages))
+            db.execSQL("UPDATE download SET state='error'")
+            assertEquals(SerialPageQueue.Enqueued.ADDED,
+                SerialPageQueue.enqueueIn(db, 77, "测试", "", 32, pages.filter { it.cid != 2L }))
+            assertEquals(2, row().partCount)
+            assertEquals("none", row().state)
+            db.execSQL("UPDATE download SET state='downloading'")
+            SerialPageQueue.advanceIn(db, row(), 11, 12)
+            assertEquals(3L, row().cid)
+            SerialPageQueue.deferIn(db, row())
+            assertEquals(3L, row().cid)
+            assertEquals(SerialPageRunner.Next.Done, SerialPageQueue.advanceIn(db, row(), 22, 23))
+        } finally { helper.close(); db.close() }
+    }
+
     @Test fun upgradeKeepsExistingPausedTaskAndDoesNotAdoptItsFiles() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val db = SQLiteDatabase.create(null)
