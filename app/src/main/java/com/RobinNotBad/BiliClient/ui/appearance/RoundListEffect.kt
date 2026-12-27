@@ -10,7 +10,8 @@ import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.RobinNotBad.BiliClient.ui.widget.RoundTopFade
+import com.RobinNotBad.BiliClient.ui.widget.RoundEdgeHost
+import com.RobinNotBad.BiliClient.ui.widget.RoundEdges
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.PowerSavePolicy
@@ -53,7 +54,7 @@ object RoundListEffect {
     fun install(activity: Activity) {
         if (!isEnabled(activity)) return
         val decor = activity.window?.decorView ?: return
-        val state = State(decor)
+        val state = State(activity, decor)
         val observer = decor.viewTreeObserver
         observer.addOnScrollChangedListener { apply(state) }
         observer.addOnGlobalLayoutListener {
@@ -84,7 +85,7 @@ object RoundListEffect {
      * 每个窗口一份的可复用状态。坐标数组与扫描栈全程复用，
      * 保证滚动回调路径上没有任何对象分配。
      */
-    private class State(val decor: View) {
+    private class State(val activity: Activity, val decor: View) {
         val spacing = RoundListEffectMath.RowSpacing()
         val loc = IntArray(2)
         val stack = ArrayList<View>(48)
@@ -99,19 +100,13 @@ object RoundListEffect {
         while (state.stack.isNotEmpty()) {
             val view = state.stack.removeAt(state.stack.size - 1)
             if (view.visibility != View.VISIBLE) continue
-            if (com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay.owns(view)) {
-                if (view is RoundTopFade) view.isVerticalFadingEdgeEnabled = false
-                continue
-            }
+            if (com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay.owns(view)) continue
             val kind = classify(view)
-            // 在实际裁切边界渐隐，覆盖高卡片和非线性正文。横向复用时撤销。
-            if (view is RoundTopFade) {
-                val length = RoundListEffectMath.topFadeLength(view.height, view.resources.displayMetrics.density)
-                val enabled = kind >= 0 && length > 0
-                if (view.isVerticalFadingEdgeEnabled != enabled) view.isVerticalFadingEdgeEnabled = enabled
-                if (enabled && view.verticalFadingEdgeLength != length) view.setFadingEdgeLength(length)
-            }
             if (kind >= 0) {
+                if (view is RoundEdgeHost && view is ViewGroup) {
+                    val edges = view.roundEdges ?: RoundEdges(view).also { view.roundEdges = it }
+                    edges.sync(state.activity, view)
+                }
                 state.containers.add(Container(view, kind))
                 // 命中容器就不再下钻：列表嵌列表（如卡片里的横向封面轮播）不该被外层效果带动
                 continue

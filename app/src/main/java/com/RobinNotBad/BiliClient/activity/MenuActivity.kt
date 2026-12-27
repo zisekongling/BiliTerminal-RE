@@ -80,6 +80,7 @@ import java.util.LinkedHashMap
 import kotlin.math.abs
 
 class MenuActivity : BaseActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
     private var from: String? = null
 
@@ -411,6 +412,7 @@ class MenuActivity : BaseActivity() {
         }
 
         focusPickerActive = style == MenuStyle.FOCUS
+        menuScroll.centeredRows = focusPickerActive
         if (focusPickerActive) {
             if (!focusListenerInstalled) {
                 focusListenerInstalled = true

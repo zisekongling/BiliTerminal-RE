@@ -23,6 +23,7 @@ class RotaryScrollView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : RoundScrollView(context, attrs, defStyleAttr) {
+    internal var centeredRows = false
 
     /**
      * 一格一档的接管（默认 null，行为与从前一致）。

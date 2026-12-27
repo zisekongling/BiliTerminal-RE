@@ -17,6 +17,7 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
 import com.RobinNotBad.BiliClient.activity.video.info.BangumiInfoFragment
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
+import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.event.CloseAllVideoPagesEvent
 import com.RobinNotBad.BiliClient.event.ReplyEvent
@@ -34,6 +35,7 @@ import org.greenrobot.eventbus.ThreadMode
 import java.util.concurrent.TimeUnit
 
 class VideoInfoActivity : BaseActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
     private var aid: Long = 0
     private var bvid: String? = null
@@ -82,6 +84,7 @@ class VideoInfoActivity : BaseActivity() {
         this.seek_reply = intent.getLongExtra("seekReply", -1)
 
         viewPager = findViewById(R.id.viewPager)
+        (viewPager as? SafeViewPager)?.roundScrollingPages = true
         loading = findViewById(R.id.loading)
         setupLongPressToRoot()
         if (type == "media") initMediaInfoView()

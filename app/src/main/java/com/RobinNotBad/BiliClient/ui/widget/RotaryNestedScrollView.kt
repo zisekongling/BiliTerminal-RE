@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
 import android.content.Context
+import android.graphics.Canvas
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.KeyEvent
@@ -29,9 +30,13 @@ class RotaryNestedScrollView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : NestedScrollView(context, attrs, defStyleAttr), RoundTopFade {
-    override fun getBottomFadingEdgeStrength(): Float = 0f
+) : NestedScrollView(context, attrs, defStyleAttr), RoundEdgeHost {
+    override var roundEdges: RoundEdges? = null
 
+    override fun dispatchDraw(canvas: Canvas) {
+        val edges = roundEdges ?: return super.dispatchDraw(canvas)
+        edges.draw(this, canvas) { super.dispatchDraw(canvas) }
+    }
 
     // 仅使用方设置时通知，不消费触摸/按键/表冠事件；用于让异步自动定位尊重后续手动操作。
     internal var onUserScrollInteraction: (() -> Unit)? = null

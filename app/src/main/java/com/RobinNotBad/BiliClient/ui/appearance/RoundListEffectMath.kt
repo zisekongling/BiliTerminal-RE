@@ -20,9 +20,17 @@ import kotlin.math.sqrt
  */
 object RoundListEffectMath {
 
-    /** 上沿最多占视口的八分之一，小面板也保留足够的清晰区域。 */
-    fun topFadeLength(height: Int, density: Float): Int =
-        minOf(height / 8, (16f * density + .5f).toInt()).coerceAtLeast(0)
+    data class Edges(val start: Int, val end: Int, val topFade: Int, val bottomFade: Int)
+
+    fun edges(height: Int, title: Int, density: Float, fixedBottom: Boolean, list: Boolean): Edges {
+        fun dp(n: Int) = (n * density + .5f).toInt()
+        return Edges(
+            title + dp(if (list) 4 else 6),
+            if (fixedBottom) dp(10) else (height * .24f).toInt(),
+            title + dp(12),
+            if (fixedBottom) 0 else dp(30)
+        )
+    }
 
     /** 缩放下限：屏缘条目缩到一半，曲率一眼可见但还能看清。 */
     const val MIN_SCALE = 0.50f

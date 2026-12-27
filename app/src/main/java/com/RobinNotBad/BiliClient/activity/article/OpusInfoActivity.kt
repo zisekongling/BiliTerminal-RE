@@ -8,13 +8,13 @@ import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.viewpager.widget.ViewPager
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.message.ChooseFriendActivity
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicInfoActivity
 import com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
+import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.api.OpusApi
 import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.model.Opus
@@ -86,7 +86,8 @@ class OpusInfoActivity : BaseActivity() {
 
         findViewById<View>(R.id.btn_share).setOnClickListener { showSharePanel() }
 
-        val viewPager = findViewById<ViewPager>(R.id.viewPager)
+        val viewPager = findViewById<SafeViewPager>(R.id.viewPager)
+        viewPager.roundScrollingPages = true
 
         TerminalContext.getInstance().getOpusById(oid)
             .observe(this) { result ->

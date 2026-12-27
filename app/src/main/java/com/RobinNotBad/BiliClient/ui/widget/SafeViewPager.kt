@@ -26,6 +26,8 @@ class SafeViewPager @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : ViewPager(context, attrs) {
+    /** 仅在各页均为整页滚动内容时开启，避免移动固定表单。 */
+    internal var roundScrollingPages = false
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
         guardPointerIndexCrash("ViewPager") { super.onInterceptTouchEvent(ev) }

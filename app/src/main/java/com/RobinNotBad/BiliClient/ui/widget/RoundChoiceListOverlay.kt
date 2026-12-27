@@ -25,6 +25,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.appearance.RoundListEffectMath
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -308,6 +309,11 @@ object RoundChoiceListOverlay {
         return style to hasBackdrop
     }
 
+    internal fun styleScrollingTopbar(activity: Activity, top: View) {
+        val (style, hasBackdrop) = resolveStyle(activity)
+        applyTopbarStyle(top, style, hasBackdrop)
+    }
+
     private fun refreshTopbarAndScrollbarStyle(
         activity: Activity,
         top: View,
@@ -575,23 +581,18 @@ object RoundChoiceListOverlay {
         if (parentH <= 0 || rv.height <= 0) return
 
         val topBottom = if (state.top.bottom > 0) state.top.bottom else ToolsUtil.dp2px(46f)
-        val topPad = topBottom + ToolsUtil.dp2px(4f)
-        // 若底部另有可见入口条（如反馈统计条），RecyclerView 已被顶起，不再额外预留 24%
-        val rvClippedBottom = (parentH - (rv.bottom + (state.swipe?.top ?: 0)))
-        val bottomPad = if (rvClippedBottom > ToolsUtil.dp2px(12f)) {
-            ToolsUtil.dp2px(10f)
-        } else {
-            (parentH * 0.24f).toInt()
-        }
+        val clipped = parentH - (rv.bottom + (state.swipe?.top ?: 0))
+        val edges = RoundListEffectMath.edges(
+            parentH, topBottom, rv.resources.displayMetrics.density, clipped > ToolsUtil.dp2px(12f), true
+        )
+        val topPad = edges.start
+        val bottomPad = edges.end
 
         if (topPad != state.lastTopPad || bottomPad != state.lastBottomPad) {
             state.lastTopPad = topPad
             state.lastBottomPad = bottomPad
             rv.setPadding(rv.paddingLeft, topPad, rv.paddingRight, bottomPad)
-            state.fadeController.updateHeights(
-                topHeightPx = topBottom + ToolsUtil.dp2px(12f),
-                bottomHeightPx = if (rvClippedBottom > ToolsUtil.dp2px(12f)) 0 else ToolsUtil.dp2px(30f)
-            )
+            state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
         }
 
         val swipe = state.swipe
@@ -614,8 +615,9 @@ object RoundChoiceListOverlay {
         val topBottom = if (state.top.bottom > 0) state.top.bottom else ToolsUtil.dp2px(46f)
         val padL = (parentW * state.horizontalInsetRatio).toInt()
         val padR = padL
-        val padT = topBottom + ToolsUtil.dp2px(6f)
-        val padB = (parentH * 0.24f).toInt()
+        val edges = RoundListEffectMath.edges(parentH, topBottom, sv.resources.displayMetrics.density, false, false)
+        val padT = edges.start
+        val padB = edges.end
 
         if (padL != state.lastPadL || padT != state.lastPadT ||
             padR != state.lastPadR || padB != state.lastPadB
@@ -625,10 +627,7 @@ object RoundChoiceListOverlay {
             state.lastPadR = padR
             state.lastPadB = padB
             sv.setPadding(padL, padT, padR, padB)
-            state.fadeController.updateHeights(
-                topHeightPx = topBottom + ToolsUtil.dp2px(12f),
-                bottomHeightPx = ToolsUtil.dp2px(30f)
-            )
+            state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
         }
     }
 
@@ -738,22 +737,42 @@ object RoundChoiceListOverlay {
      * 只对内部滚动内容执行 `saveLayer` + `DST_OUT` 顶部/底部渐变擦除，不触碰窗口背景与固定顶栏。
      */
     private class FadeEdgeFrameLayout(context: Context) : FrameLayout(context), FadeController {
+        private val mask = EdgeMask()
+        private var topFade = 0
+        private var bottomFade = 0
+
+        override fun updateHeights(topHeightPx: Int, bottomHeightPx: Int) {
+            if (topFade == topHeightPx && bottomFade == bottomHeightPx) return
+            topFade = topHeightPx
+            bottomFade = bottomHeightPx
+            invalidate()
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            mask.update(height, topFade, bottomFade)
+            mask.draw(canvas, width, 0) { super.dispatchDraw(canvas) }
+        }
+    }
+
+    /** 设置页和普通列表共用同一条透明度曲线。坐标随视口固定，不跟随正文滚动。 */
+    internal class EdgeMask {
+        private var height = 0
         private val dstOut = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
         private val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = dstOut }
         private val bottomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = dstOut }
         private var topHeightPx = 0
         private var bottomHeightPx = 0
 
-        override fun updateHeights(topHeightPx: Int, bottomHeightPx: Int) {
-            if (this.topHeightPx == topHeightPx && this.bottomHeightPx == bottomHeightPx) return
+        fun update(height: Int, topHeightPx: Int, bottomHeightPx: Int) {
+            if (this.height == height && this.topHeightPx == topHeightPx && this.bottomHeightPx == bottomHeightPx) return
+            this.height = height
             this.topHeightPx = topHeightPx
             this.bottomHeightPx = bottomHeightPx
             rebuildShaders()
-            invalidate()
         }
 
         private fun rebuildShaders() {
-            if (width <= 0 || height <= 0) return
+            if (height <= 0) return
             if (topHeightPx > 0) {
                 topPaint.shader = LinearGradient(
                     0f, 0f, 0f, topHeightPx.toFloat(),
@@ -779,26 +798,20 @@ object RoundChoiceListOverlay {
             }
         }
 
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            rebuildShaders()
-        }
-
-        override fun dispatchDraw(canvas: Canvas) {
+        inline fun draw(canvas: Canvas, width: Int, scrollY: Int, content: () -> Unit) {
             if (width <= 0 || height <= 0 || (topHeightPx <= 0 && bottomHeightPx <= 0)) {
-                super.dispatchDraw(canvas)
+                content()
                 return
             }
-            val save = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-            super.dispatchDraw(canvas)
-            if (topHeightPx > 0) {
-                canvas.drawRect(0f, 0f, width.toFloat(), topHeightPx.toFloat(), topPaint)
-            }
+            val y = scrollY.toFloat()
+            val right = width.toFloat()
+            @Suppress("DEPRECATION")
+            val save = canvas.saveLayer(0f, y, right, y + height, null, Canvas.ALL_SAVE_FLAG)
+            content()
+            canvas.translate(0f, y)
+            if (topHeightPx > 0) canvas.drawRect(0f, 0f, right, topHeightPx.toFloat(), topPaint)
             if (bottomHeightPx > 0) {
-                canvas.drawRect(
-                    0f, (height - bottomHeightPx).toFloat(),
-                    width.toFloat(), height.toFloat(), bottomPaint
-                )
+                canvas.drawRect(0f, (height - bottomHeightPx).toFloat(), right, height.toFloat(), bottomPaint)
             }
             canvas.restoreToCount(save)
         }

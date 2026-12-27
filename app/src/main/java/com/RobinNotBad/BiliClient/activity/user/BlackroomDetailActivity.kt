@@ -8,6 +8,7 @@ import androidx.viewpager.widget.ViewPager
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
+import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.api.BlackroomApi
 import com.RobinNotBad.BiliClient.model.BlockedUser
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -35,6 +36,7 @@ class BlackroomDetailActivity : BaseActivity(), OptionalFeatures.BlackroomCommen
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_simple_viewpager)
+        findViewById<SafeViewPager>(R.id.viewPager).roundScrollingPages = true
 
         val id = intent.getLongExtra("id", 0)
         val name = intent.getStringExtra("title").orEmpty()
