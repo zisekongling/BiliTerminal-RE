@@ -489,6 +489,7 @@ internal object RotaryEncoderSupport {
     fun crownStepDirection(event: MotionEvent): Int {
         if (CrownSourcePolicy.kindOf(event.action, event.source) == CrownSourcePolicy.NONE) return 0
         val ratio = rawScrollRatio(event)
+        if (!ratio.isFinite()) return 0
         return when {
             ratio < 0f -> 1
             ratio > 0f -> -1
@@ -943,7 +944,7 @@ internal object RotaryEncoderSupport {
         if (isScrollable(view)) {
             stats.scrollable++
             when {
-                // 先判几何可见：只要与窗口有交集就一定是用户看得见的那个（含翻页过程中的两页），
+                // 先判几何可见：翻页过程中只让覆盖视口中线的那页处理，
                 // 不受 ViewPager 子序号与页号对不对得上的影响。
                 isCandidateVisible(view, rect) -> return view
                 // 再排除离屏页：宽松轮（只看 isShown）正是 #228 / #205 那类「滚了没反应」的来源。
@@ -1152,7 +1153,18 @@ internal object RotaryEncoderSupport {
         // isShown() 只看 VISIBILITY 位与 attach 状态，不看「是否真的落在可视区域内」：
         // ViewPager 的离屏页、被上层盖住的页都仍算 shown。这里再要求与窗口有实际交集。
         if (view.width <= 0 || view.height <= 0) return false
-        return view.getGlobalVisibleRect(rect) && rect.height() > 0
+        if (!view.getGlobalVisibleRect(rect) || rect.height() <= 0) return false
+        // 横向切到评论区时，残留一条窄边的旧页依然可见，不能复用它的焦点或缓存。
+        var page = view
+        while (true) {
+            val parent = page.parent as? ViewGroup ?: break
+            if (parent is ViewPager && page.width > 0) {
+                val center = parent.scrollX + parent.width / 2
+                if (center < page.left || center >= page.right) return false
+            }
+            page = parent
+        }
+        return true
     }
 }
 

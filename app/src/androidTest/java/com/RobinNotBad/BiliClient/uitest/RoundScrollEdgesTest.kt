@@ -16,6 +16,7 @@ import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
 import com.RobinNotBad.BiliClient.activity.settings.TodoListActivity
 import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
+import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.junit.Assert.*
@@ -105,6 +106,13 @@ class RoundScrollEdgesTest {
                     checkBounds(top, scroll)
                     val list = activity.findViewById<RecyclerView>(R.id.recyclerView)
                     checkBounds(top, list)
+                    // 翻页尚未完全停止时，旧简介仍露出一条边，表冠应只交给评论页。
+                    val pager = activity.findViewById<SafeViewPager>(R.id.viewPager)
+                    pager.scrollTo(pager.width * 3 / 4, 0)
+                    assertTrue(RotaryEncoderSupport.isOffscreenPageWidget(scroll))
+                    assertFalse(RotaryEncoderSupport.isOffscreenPageWidget(list))
+                    pager.scrollTo(0, 0)
+                    assertFalse(RotaryEncoderSupport.isOffscreenPageWidget(scroll))
                     list.scrollBy(0, list.height / 2)
                     assertTrue("长评论应延伸至标题背后", list.getChildAt(0).top < 0)
                     assertTrue("顶栏必须位于翻页器上层", (top.parent as ViewGroup).let {
