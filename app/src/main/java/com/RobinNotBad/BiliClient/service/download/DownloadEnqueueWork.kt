@@ -1,6 +1,5 @@
 package com.RobinNotBad.BiliClient.service.download
 
-import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
@@ -36,84 +35,88 @@ internal object DownloadEnqueueWork {
         }
     }
 
+    /** 各入口各自打开数据库；用数据库写事务而不是进程锁，保证按 aid/cid 逐条查重并入队。 */
+    private inline fun SQLiteDatabase.enqueueIfAvailable(
+        aid: Long, cid: Long, retryFailed: Boolean = true, insert: () -> Boolean
+    ): Boolean {
+        val key = arrayOf(aid.toString(), cid.toString())
+        beginTransaction()
+        try {
+            var replaceFailed = false
+            rawQuery("SELECT state,part_count,batch_owner FROM download WHERE aid=? AND cid=?", key).use { rows ->
+                while (rows.moveToNext()) {
+                    // 若旧库已经有重复行，只要还有活任务就全部保留。不接管分段计划或带账号的批量任务。
+                    if (!retryFailed || rows.getString(0) != "error" ||
+                        rows.getInt(1) != 0 || !rows.isNull(2)) return false
+                    replaceFailed = true
+                }
+            }
+            if (replaceFailed) delete("download",
+                "aid=? AND cid=? AND state='error' AND part_count=0 AND batch_owner IS NULL", key)
+            if (!insert()) return false
+            setTransactionSuccessful()
+            return true
+        } finally {
+            endTransaction()
+        }
+    }
+
     internal enum class SingleResult { ADDED, SKIPPED, HANDLED }
 
     /** 与点单稿共用同一条入队路径；批量调用者在最后统一汇总并启动下载服务。 */
     internal fun enqueueSingleNow(title: String, aid: Long, cid: Long, cover: String, qn: Int,
                                   downloadType: String, audioUrl: String, audioReference: String = audioUrl,
                                   automatic: Boolean = false, batchOwner: Long? = null): SingleResult? {
-        var database: SQLiteDatabase? = null
-        var cursor: Cursor? = null
+        // 互动视频的普通下载入口也只带了第一个分镜。私有实现认出它后接管为整图缓存；
+        // 普通视频、仅音频或没有私有实现时原样落回下面的单视频入队。
+        val appContext = BiliTerminal.context ?: return null
+        if (!automatic && batchOwner == null && OptionalFeatures.handleInteractiveDownload(
+                appContext, aid, cid, title, cover, qn, downloadType, audioUrl
+            )) return SingleResult.HANDLED
+        // 目录写不进去的下载注定失败：先解析根目录（必要时降级到应用专属目录并提示），
+        // 连降级目录都不可写就直接放弃，不往数据库里塞一条永远下不完的任务。
+        if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return null
+        val helper = DownloadSqlHelper(appContext)
         try {
-            // 互动视频的普通下载入口也只带了第一个分镜。私有实现认出它后接管为整图缓存；
-            // 普通视频、仅音频或没有私有实现时原样落回下面的单视频入队。
-            val appContext = BiliTerminal.context ?: return null
-            if (!automatic && batchOwner == null && OptionalFeatures.handleInteractiveDownload(
-                    appContext, aid, cid, title, cover, qn, downloadType, audioUrl
-                )) return SingleResult.HANDLED
-            // 目录写不进去的下载注定失败：先解析根目录（必要时降级到应用专属目录并提示），
-            // 连降级目录都不可写就直接放弃，不往数据库里塞一条永远下不完的任务。
-            if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return null
-            val helper = DownloadSqlHelper(BiliTerminal.context)
-            database = helper.writableDatabase
-            if (automatic || batchOwner != null) database.beginTransaction()
-            if (batchOwner != null && FileUtil.getVideoDownloadPath(title, null).exists())
-                return SingleResult.SKIPPED
-
-            cursor = database.rawQuery("select * from download where aid=? and cid=?",
-                arrayOf(aid.toString(), cid.toString()))
-            if (cursor != null && cursor.count > 0) {
-                // 失败过的任务不该再挡路（反馈 #136）：留着 state="error" 的旧行会让同一个视频
-                // 永远弹「已在下载队列」，这里把失败行删掉、按新任务重新入队。
-                val oldState = if (cursor.moveToFirst())
-                    cursor.getString(cursor.getColumnIndexOrThrow("state")) else ""
-                if (automatic || batchOwner != null || oldState != "error") {
-                    return SingleResult.SKIPPED
-                }
-                database.execSQL("delete from download where aid=? and cid=?",
-                    arrayOf<Any>(aid, cid))
-            }
-            cursor?.close()
-
-            database.execSQL(
-                "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
-                arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_SINGLE, "none", aid, cid, qn, title, "", GlideUtil.url(cover),
-                    downloadType, audioReference))
-
-            if (batchOwner != null) {
-                database.execSQL("UPDATE download SET batch_owner=? WHERE id=last_insert_rowid()",
-                    arrayOf<Any>(batchOwner))
-            }
+            val database = helper.writableDatabase
+            val managed = automatic || batchOwner != null
             val path_single = FileUtil.getVideoDownloadPath(title, null)
-            path_single.mkdirs()
+            fun prepareFiles() {
+                path_single.mkdirs()
+                File(path_single, DownloadPathSpec.FILE_DOWNLOADING).createNewFile()
+                val qualityContent = if (DownloadPathSpec.TYPE_AUDIO_ONLY == downloadType)
+                    DownloadPathSpec.TYPE_AUDIO_ONLY else qn.toString()
+                File(path_single, DownloadPathSpec.FILE_QUALITY).writeText(qualityContent)
+                DownloadRepository.saveVideoMeta(path_single, title, aid, cid, qn, downloadType)
+            }
 
-            val file_sign = File(path_single, DownloadPathSpec.FILE_DOWNLOADING)
-            if (!file_sign.exists())
-                file_sign.createNewFile()
+            var automaticId = -1L
+            val added = database.enqueueIfAvailable(aid, cid, retryFailed = !managed) {
+                if (batchOwner != null && path_single.exists()) return@enqueueIfAvailable false
+                database.execSQL(
+                    "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
+                    arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_SINGLE, "none", aid, cid, qn, title, "", GlideUtil.url(cover),
+                        downloadType, audioReference))
 
-            // 保存画质元数据
-            val qualityFile = File(path_single, DownloadPathSpec.FILE_QUALITY)
-            val qualityContent = if (DownloadPathSpec.TYPE_AUDIO_ONLY == downloadType) DownloadPathSpec.TYPE_AUDIO_ONLY else qn.toString()
-            qualityFile.writeText(qualityContent)
-
-            // 保存完整视频元数据到 .video_meta.json
-            DownloadRepository.saveVideoMeta(path_single, title, aid, cid, qn, downloadType)
-
-            if (batchOwner != null) database.setTransactionSuccessful()
-            if (automatic) {
-                val id = android.database.DatabaseUtils.longForQuery(database, "SELECT last_insert_rowid()", null)
-                database.setTransactionSuccessful()
-                database.endTransaction()
-                if (!SmartCache.claim(id, aid)) {
-                    database.execSQL("delete from download where id=?", arrayOf<Any>(id))
-                    return null
+                if (batchOwner != null) {
+                    database.execSQL("UPDATE download SET batch_owner=? WHERE id=last_insert_rowid()",
+                        arrayOf<Any>(batchOwner))
                 }
+                // 保持自动/账号批量入口原有的行为：准备文件失败时一起回滚入队。
+                if (managed) prepareFiles()
+                if (automatic) automaticId = android.database.DatabaseUtils.longForQuery(
+                    database, "SELECT last_insert_rowid()", null)
+                true
+            }
+            if (!added) return SingleResult.SKIPPED
+            if (!managed) prepareFiles()
+            if (automatic && !SmartCache.claim(automaticId, aid)) {
+                database.execSQL("delete from download where id=?", arrayOf<Any>(automaticId))
+                return null
             }
             return SingleResult.ADDED
         } finally {
-            cursor?.close()
-            if ((automatic || batchOwner != null) && database?.inTransaction() == true) database.endTransaction()
-            database?.close()
+            helper.close()
         }
     }
 
@@ -121,32 +124,23 @@ internal object DownloadEnqueueWork {
                       downloadType: String, audioReference: String) {
         CenterThreadPool.run {
             var database: SQLiteDatabase? = null
-            var cursor: Cursor? = null
             try {
                 // 同 startSingle：先解析可写的根目录，再决定要不要入队。
                 if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return@run
                 val helper = DownloadSqlHelper(BiliTerminal.context)
                 database = helper.writableDatabase
 
-                cursor = database.rawQuery("select * from download where aid=? and cid=?",
-                    arrayOf(aid.toString(), cid.toString()))
-                if (cursor != null && cursor.count > 0) {
-                    // 同单 P：失败行不再挡路，删掉旧行重新入队（反馈 #136）。
-                    val oldState = if (cursor.moveToFirst())
-                        cursor.getString(cursor.getColumnIndexOrThrow("state")) else ""
-                    if (oldState != "error") {
-                        MsgUtil.showMsg(BiliTerminal.context!!.getString(R.string.text_download_already_queued))
-                        return@run
-                    }
-                    database.execSQL("delete from download where aid=? and cid=?",
-                        arrayOf<Any>(aid, cid))
+                val added = database.enqueueIfAvailable(aid, cid) {
+                    database.execSQL(
+                        "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
+                        arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn, parent, child, GlideUtil.url(cover),
+                            downloadType, audioReference))
+                    true
                 }
-                cursor?.close()
-
-                database.execSQL(
-                    "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
-                    arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn, parent, child, GlideUtil.url(cover),
-                        downloadType, audioReference))
+                if (!added) {
+                    MsgUtil.showMsg(BiliTerminal.context!!.getString(R.string.text_download_already_queued))
+                    return@run
+                }
 
                 val path_page = FileUtil.getVideoDownloadPath(parent, child)
                 path_page.mkdirs()
@@ -177,7 +171,6 @@ internal object DownloadEnqueueWork {
             } catch (e: Exception) {
                 MsgUtil.err(e)
             } finally {
-                cursor?.close()
                 database?.close()
             }
         }
@@ -202,7 +195,6 @@ internal object DownloadEnqueueWork {
         if (seasons.none { it.episodes.isNotEmpty() }) return
         CenterThreadPool.run {
             var database: SQLiteDatabase? = null
-            var cursor: Cursor? = null
             try {
                 // 同投稿视频：目录不可写就一条都别入队，否则只会留下一堆注定的失败任务
                 if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return@run
@@ -226,38 +218,24 @@ internal object DownloadEnqueueWork {
                             episode,
                             context.getString(R.string.text_download_bangumi_episode_unknown)
                         )
-                        cursor = database.rawQuery(
-                            "select state from download where aid=? and cid=?",
-                            arrayOf(episode.aid.toString(), episode.cid.toString())
-                        )
-                        if (cursor != null && cursor.count > 0) {
-                            // 与投稿视频同口径：失败过的行不挡路（反馈 #136），删掉按新任务重排
-                            val oldState = if (cursor.moveToFirst()) cursor.getString(0) else ""
-                            cursor.close()
-                            cursor = null
-                            if (oldState != "error") {
-                                skipped++
-                                continue
-                            }
+                        val inserted = database.enqueueIfAvailable(episode.aid, episode.cid) {
                             database.execSQL(
-                                "delete from download where aid=? and cid=?",
-                                arrayOf<Any>(episode.aid, episode.cid)
+                                "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url," +
+                                        "epid,season_id,season_type) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                arrayOf<Any>(
+                                    DownloadPathSpec.TASK_VIDEO_MULTI, "none", episode.aid, episode.cid, qn,
+                                    folderName, child,
+                                    GlideUtil.url(episode.cover?.takeIf { it.isNotEmpty() } ?: seasonCover),
+                                    DownloadPathSpec.TYPE_VIDEO_PGC, "",
+                                    episode.id, seasonId, seasonType
+                                )
                             )
+                            true
                         }
-                        cursor?.close()
-                        cursor = null
-
-                        database.execSQL(
-                            "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url," +
-                                    "epid,season_id,season_type) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                            arrayOf<Any>(
-                                DownloadPathSpec.TASK_VIDEO_MULTI, "none", episode.aid, episode.cid, qn,
-                                folderName, child,
-                                GlideUtil.url(episode.cover?.takeIf { it.isNotEmpty() } ?: seasonCover),
-                                DownloadPathSpec.TYPE_VIDEO_PGC, "",
-                                episode.id, seasonId, seasonType
-                            )
-                        )
+                        if (!inserted) {
+                            skipped++
+                            continue
+                        }
 
                         val path_page = FileUtil.getVideoDownloadPath(folderName, child)
                         path_page.mkdirs()
@@ -285,7 +263,6 @@ internal object DownloadEnqueueWork {
             } catch (e: Exception) {
                 MsgUtil.err(e)
             } finally {
-                cursor?.close()
                 database?.close()
             }
         }
@@ -371,7 +348,6 @@ internal object DownloadEnqueueWork {
         val context = BiliTerminal.context ?: return null
         if (FileUtil.resolveVideoDownloadDir(context) == null) return null
         var database: SQLiteDatabase? = null
-        var cursor: Cursor? = null
         try {
             database = DownloadSqlHelper(context).writableDatabase
 
@@ -391,38 +367,24 @@ internal object DownloadEnqueueWork {
                 val cid = page.cid
                 if (cid <= 0L) continue
                 val child = page.pageName
-                cursor = database.rawQuery(
-                    "select state from download where aid=? and cid=?",
-                    arrayOf(aid.toString(), cid.toString())
-                )
-                if (cursor != null && cursor.count > 0) {
-                    // 与单 P / 番剧同口径：失败过的行不挡路，删掉按新任务重排
-                    val oldState = if (cursor.moveToFirst()) cursor.getString(0) else ""
-                    cursor.close()
-                    cursor = null
-                    if (oldState != "error") {
-                        skipped++
-                        continue
-                    }
+                val inserted = database.enqueueIfAvailable(aid, cid) {
                     database.execSQL(
-                        "delete from download where aid=? and cid=?",
-                        arrayOf<Any>(aid, cid)
+                        "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) " +
+                                "values(?,?,?,?,?,?,?,?,?,?)",
+                        arrayOf<Any>(
+                            DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn,
+                            title, child, coverUrl,
+                            // 视频批仍是投稿的 "video"（与 PlayerApi.startDownloading 一致）；
+                            // 纯音频批写 audio_only，下载时走仅音频那条取流分支
+                            downloadType, ""
+                        )
                     )
+                    true
                 }
-                cursor?.close()
-                cursor = null
-
-                database.execSQL(
-                    "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) " +
-                            "values(?,?,?,?,?,?,?,?,?,?)",
-                    arrayOf<Any>(
-                        DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn,
-                        title, child, coverUrl,
-                        // 视频批仍是投稿的 "video"（与 PlayerApi.startDownloading 一致）；
-                        // 纯音频批写 audio_only，下载时走仅音频那条取流分支
-                        downloadType, ""
-                    )
-                )
+                if (!inserted) {
+                    skipped++
+                    continue
+                }
 
                 val path_page = FileUtil.getVideoDownloadPath(title, child)
                 path_page.mkdirs()
@@ -438,7 +400,6 @@ internal object DownloadEnqueueWork {
             }
             return MultiPageEnqueueResult(added, skipped)
         } finally {
-            cursor?.close()
             database?.close()
         }
     }
