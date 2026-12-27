@@ -20,6 +20,8 @@ import android.util.Pair
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
+import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -249,6 +251,23 @@ class MenuActivity : BaseActivity() {
 
     /** 聚焦样式当前是否采用「聚焦框固定在中央、表冠一格切一项」的取法（[buildMenu] 按样式切换）。 */
     private var focusPickerActive = false
+    private var focusSteps = FocusPickerPolicy.Steps()
+
+    // 聚焦菜单没有控件焦点时，事件也必须走逐项定位，不能落入页面的像素滚动兜底。
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (focusPickerActive && menuScroll.isShown) {
+            val direction = RotaryEncoderSupport.crownStepDirection(event)
+            if (direction != 0) {
+                if (focusSteps.accept(direction, event.eventTime)) {
+                    val before = focusedRow
+                    menuScroll.rotaryStepHandler?.invoke(direction)
+                    if (before !== focusedRow) crownTick(event)
+                }
+                return true
+            }
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
 
     /** XML 里 [R.id.menu_layout] 的内边距，第一次建菜单时记下（相切样式会临时覆盖它）。 */
     private var basePaddingTop = -1
@@ -411,6 +430,7 @@ class MenuActivity : BaseActivity() {
             moreLabel = more.label
         }
 
+        focusSteps = FocusPickerPolicy.Steps()
         focusPickerActive = style == MenuStyle.FOCUS
         menuScroll.centeredRows = focusPickerActive
         if (focusPickerActive) {
@@ -1281,7 +1301,7 @@ class MenuActivity : BaseActivity() {
                 .scaleX(if (focused) 1f else 0.94f)
                 .scaleY(if (focused) 1.14f else 0.94f)
                 .alpha(if (focused) 1f else 0.5f)
-                .setDuration(90)
+                .setDuration(FocusPickerPolicy.ANIMATION_MS)
                 .start()
         }
     }

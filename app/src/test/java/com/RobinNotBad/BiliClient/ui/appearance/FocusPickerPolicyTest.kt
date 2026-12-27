@@ -12,6 +12,27 @@ import org.junit.Test
 class FocusPickerPolicyTest {
 
     @Test
+    fun splitReportsMoveOnlyOnceAndNextTurnStillWorks() {
+        val steps = FocusPickerPolicy.Steps()
+        var index = 0
+        fun send(direction: Int, time: Long) {
+            if (steps.accept(direction, time)) index = FocusPickerPolicy.step(index, direction, 4)
+        }
+        send(1, 100)
+        send(1, 114)
+        send(1, 162)
+        assertEquals(1, index)
+        send(1, 190)
+        assertEquals(2, index)
+        send(-1, 201)
+        assertEquals(1, index)
+        send(0, 300)
+        assertEquals(1, index)
+        send(16, 310)
+        assertEquals(2, index)
+    }
+
+    @Test
     fun step_movesExactlyOneInDirection() {
         assertEquals(1, FocusPickerPolicy.step(0, 1, 5))
         assertEquals(3, FocusPickerPolicy.step(2, 1, 5))

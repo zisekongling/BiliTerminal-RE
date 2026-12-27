@@ -9,6 +9,22 @@ package com.RobinNotBad.BiliClient.ui.appearance
  */
 object FocusPickerPolicy {
 
+    /** 一格可能拆成多条同向事件。按事件时间合并同一段动画内的重复上报，反转立即生效。 */
+    class Steps {
+        private var lastDirection = 0
+        private var lastTime = 0L
+
+        fun accept(direction: Int, time: Long): Boolean {
+            if (direction == 0) return false
+            if (direction == lastDirection && time - lastTime in 0L until ANIMATION_MS) return false
+            lastDirection = direction
+            lastTime = time
+            return true
+        }
+    }
+
+    const val ANIMATION_MS = 90L
+
     /**
      * 从 [index] 往 [direction]（+1 下一项 / -1 上一项）走一格，夹在 `[0, count)` 内。
      *
@@ -18,7 +34,7 @@ object FocusPickerPolicy {
     fun step(index: Int, direction: Int, count: Int): Int {
         if (count <= 0) return -1
         val base = index.coerceIn(0, count - 1)
-        return (base + direction).coerceIn(0, count - 1)
+        return (base + direction.coerceIn(-1, 1)).coerceIn(0, count - 1)
     }
 
     /**

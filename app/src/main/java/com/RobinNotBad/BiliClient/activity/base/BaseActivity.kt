@@ -14,6 +14,8 @@ import android.util.DisplayMetrics
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.HapticFeedbackConstants
+import android.view.InputDevice
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -100,9 +102,28 @@ private const val ROUND_CLOCK_TOP_DP = 4f
 private const val ROUND_TITLE_GAP_DP = 3f
 
 open class BaseActivity : AppCompatActivity() {
-    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+    private var lastCrownTick = -90L
+
+    /** 只在入口反馈一次，尊重系统触感开关。连续输入限频，避免小步事件连震。 */
+    protected fun crownTick(event: MotionEvent) {
+        val time = event.eventTime
+        if (time - lastCrownTick in 0L until 90L) return
+        // 方屏手表也会把表冠报成滚轮。普通手机外接鼠标时不要跟着振动。
+        if (!event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER) &&
+            !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WATCH) &&
+            !RoundScreenCompat.isRoundModeEnabled(this)) return
+        lastCrownTick = time
+        window.decorView.performHapticFeedback(
+            if (Build.VERSION.SDK_INT >= 21) HapticFeedbackConstants.CLOCK_TICK
+            else HapticFeedbackConstants.VIRTUAL_KEY
+        )
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
-        return super.dispatchGenericMotionEvent(event)
+        val handled = super.dispatchGenericMotionEvent(event)
+        if (handled && RotaryEncoderSupport.crownStepDirection(event) != 0) crownTick(event)
+        return handled
     }
 
     @JvmField var window_width: Int = 0
