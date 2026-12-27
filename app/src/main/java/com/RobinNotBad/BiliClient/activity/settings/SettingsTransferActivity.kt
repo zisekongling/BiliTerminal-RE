@@ -12,6 +12,7 @@ import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SettingsTransfer
@@ -22,6 +23,7 @@ import java.io.File
 
 /** 设置文件迁移：只由用户从设置进入，选文件、预检、确认三步，不接收外部 Intent 数据。 */
 class SettingsTransferActivity : RefreshListActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
     private var busy = false
 
     private val importPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -99,6 +101,7 @@ class SettingsTransferActivity : RefreshListActivity() {
         )
         setAdapter(SettingsAdapter(this, rows))
         setRefreshing(false)
+        RoundChoiceListOverlay.install(this, recyclerView, useNearestEdge = true)
     }
 
     private fun store(): SettingsTransfer.Store =

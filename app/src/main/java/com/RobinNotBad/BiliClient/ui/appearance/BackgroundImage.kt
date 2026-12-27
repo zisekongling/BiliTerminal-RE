@@ -93,6 +93,13 @@ object BackgroundImage {
     @Volatile
     private var cachedBitmap: Bitmap? = null
 
+    /** 顶部区域原始平均色缓存（未叠加蒙版），随 [cachedKey] 失效。 */
+    @Volatile
+    private var cachedTopColorKey: String? = null
+
+    @Volatile
+    private var cachedTopColor: Int? = null
+
     /** 本进程选中的下标；-1 = 还没决定（见 [sessionSlot]）。 */
     @Volatile
     private var sessionSlotIndex = -1
@@ -420,7 +427,68 @@ object BackgroundImage {
     fun invalidateCache() {
         cachedKey = null
         cachedBitmap = null
+        cachedTopColorKey = null
+        cachedTopColor = null
         sessionListRaw = null
+    }
+
+    /**
+     * 估算当前背景图顶部区域的实际合成颜色（已叠加 [scrimColor]），供圆屏顶栏选白字或深字。
+     * 只复用已解码的 [cachedBitmap]，稀疏采样并按 [cachedKey] 缓存，避免 UI 线程重复解码或逐帧取样。
+     * 没有可用背景图或尚未解码时返回 null。
+     */
+    fun topAverageColor(light: Boolean): Int? {
+        val path = currentPath()
+        if (path.isEmpty()) return null
+        val file = File(path)
+        if (!file.isFile || file.length() <= 0L) return null
+        val key = "${file.absolutePath}|${file.length()}|${file.lastModified()}"
+        val rawAvg = if (cachedTopColorKey == key && cachedTopColor != null) {
+            cachedTopColor!!
+        } else {
+            val bitmap = cachedBitmap
+            if (bitmap == null || cachedKey != key || bitmap.isRecycled) return null
+            val sampled = sampleTopAverageRgb(bitmap) ?: return null
+            cachedTopColorKey = key
+            cachedTopColor = sampled
+            sampled
+        }
+        return com.RobinNotBad.BiliClient.util.view.RoundChoiceListMath.compositeArgb(
+            rawAvg,
+            scrimColor(currentScrimPercent(), light)
+        )
+    }
+
+    /** 在位图顶部中央区域（避开圆盘四角）做 12×6 稀疏采样计算平均 RGB。 */
+    private fun sampleTopAverageRgb(bitmap: Bitmap): Int? {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return null
+        val cols = 12
+        val rows = 6
+        var sumR = 0L
+        var sumG = 0L
+        var sumB = 0L
+        var count = 0
+        for (ry in 0 until rows) {
+            val fy = 0.02f + (0.24f * (ry + 0.5f) / rows)
+            val y = (h * fy).toInt().coerceIn(0, h - 1)
+            for (rx in 0 until cols) {
+                val fx = 0.15f + (0.70f * (rx + 0.5f) / cols)
+                val x = (w * fx).toInt().coerceIn(0, w - 1)
+                val pixel = bitmap.getPixel(x, y)
+                sumR += Color.red(pixel)
+                sumG += Color.green(pixel)
+                sumB += Color.blue(pixel)
+                count++
+            }
+        }
+        if (count == 0) return null
+        return Color.rgb(
+            (sumR / count).toInt(),
+            (sumG / count).toInt(),
+            (sumB / count).toInt()
+        )
     }
 
     /**

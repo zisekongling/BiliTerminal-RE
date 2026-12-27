@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
@@ -17,11 +18,13 @@ import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.WearSettingRows
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.google.android.material.card.MaterialCardView
 
 class SettingMainActivity : InstanceActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
     private lateinit var settingsContainer: LinearLayout
     private lateinit var searchInput: EditText
@@ -48,6 +51,13 @@ class SettingMainActivity : InstanceActivity() {
                     filter(s.toString())
                 }
             })
+            val scrollView = findViewById<ScrollView>(R.id.scrollView)
+            RoundChoiceListOverlay.installScrollView(
+                this,
+                scrollView,
+                horizontalInsetRatio = 0f,
+                fisheyeContainer = settingsContainer
+            )
             // 首屏先装分类。恢复上次搜索时，在索引完成后再定位滚动位置。
             savedScroll = savedInstanceState?.getInt(STATE_SCROLL) ?: 0
             val generation = ++groupsGeneration
@@ -55,7 +65,7 @@ class SettingMainActivity : InstanceActivity() {
                 if (generation == groupsGeneration) attachGroups(groups, views)
             }
             savedInstanceState?.getString(STATE_QUERY)?.takeIf { it.isNotEmpty() }?.let { searchInput.setText(it) }
-            findViewById<View>(R.id.scrollView).requestFocus()
+            scrollView.requestFocus()
         }
     }
 

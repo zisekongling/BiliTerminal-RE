@@ -121,4 +121,58 @@ class RoundChoiceListMathTest {
             after.startDeg + after.sweepDeg < RoundChoiceListMath.SCROLLBAR_END_DEG - 1f
         )
     }
+
+    @Test
+    fun topbarStyleSelectsScrimModeAndContrastingInk() {
+        // 纯色浅底：用主题底色渐变，顶栏深字
+        val solidLight = RoundChoiceListMath.resolveTopbarStyle(
+            themeBackground = 0xFFF5F6FA.toInt(),
+            hasBackdrop = false,
+            sampledTopColor = null
+        )
+        assertEquals(RoundChoiceListMath.ScrimMode.SOLID_THEME, solidLight.scrimMode)
+        assertFalse(solidLight.isDarkTop)
+        assertEquals(0xFF162030.toInt(), solidLight.textColor)
+
+        // 纯色深底：用主题底色渐变，顶栏白字
+        val solidDark = RoundChoiceListMath.resolveTopbarStyle(
+            themeBackground = 0xFF000000.toInt(),
+            hasBackdrop = false,
+            sampledTopColor = null
+        )
+        assertEquals(RoundChoiceListMath.ScrimMode.SOLID_THEME, solidDark.scrimMode)
+        assertTrue(solidDark.isDarkTop)
+        assertEquals(0xFFFFFFFF.toInt(), solidDark.textColor)
+
+        // 浅色主题下配深蓝壁纸：透明渐隐 + 顶栏白字
+        val darkPhoto = RoundChoiceListMath.resolveTopbarStyle(
+            themeBackground = 0xFFFFFFFF.toInt(),
+            hasBackdrop = true,
+            sampledTopColor = 0xFF1A3A6E.toInt()
+        )
+        assertEquals(RoundChoiceListMath.ScrimMode.TRANSPARENT_FADE, darkPhoto.scrimMode)
+        assertTrue(darkPhoto.isDarkTop)
+        assertEquals(0xFFFFFFFF.toInt(), darkPhoto.textColor)
+
+        // 深色主题下配浅色壁纸：透明渐隐 + 顶栏深字
+        val lightPhoto = RoundChoiceListMath.resolveTopbarStyle(
+            themeBackground = 0xFF101014.toInt(),
+            hasBackdrop = true,
+            sampledTopColor = 0xFFE8EEF5.toInt()
+        )
+        assertEquals(RoundChoiceListMath.ScrimMode.TRANSPARENT_FADE, lightPhoto.scrimMode)
+        assertFalse(lightPhoto.isDarkTop)
+        assertEquals(0xFF162030.toInt(), lightPhoto.textColor)
+    }
+
+    @Test
+    fun compositeArgbBlendsScrimCorrectly() {
+        // 黑底 + 50% 白蒙版 ≈ 灰
+        val mid = RoundChoiceListMath.compositeArgb(0xFF000000.toInt(), 0x80FFFFFF.toInt())
+        val r = (mid shr 16) and 0xFF
+        assertTrue("期望混合后灰度接近 128，实际=$r", r in 126..130)
+        // 纯白底 + 0% 黑蒙版保持纯白
+        val unchanged = RoundChoiceListMath.compositeArgb(0xFFFFFFFF.toInt(), 0x00000000)
+        assertEquals(0xFFFFFFFF.toInt(), unchanged)
+    }
 }

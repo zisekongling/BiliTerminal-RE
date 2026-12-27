@@ -13,11 +13,13 @@ import com.RobinNotBad.BiliClient.activity.settings.PlayerSettingsPlan.Fold
 import com.RobinNotBad.BiliClient.activity.settings.PlayerSettingsPlan.Page
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 /** 原「完整设置」入口。每个任务复用本页，返回时保留上一级位置和已展开的选项。 */
 class SettingTerminalPlayerActivity : RefreshListActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
     /** 当前任务子页；不能叫 page，基类 RefreshListActivity 的 page 是分页页码。 */
     private var taskPage: Page? = null
     private val expanded = mutableSetOf<Fold>()
@@ -48,6 +50,7 @@ class SettingTerminalPlayerActivity : RefreshListActivity() {
         setPageName(getString(taskPage?.title ?: R.string.reorganize_player_root))
         render(if (savedInstanceState == null) target else null)
         setRefreshing(false)
+        RoundChoiceListOverlay.install(this, recyclerView, useNearestEdge = true)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
