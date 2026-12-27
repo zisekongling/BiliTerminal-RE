@@ -1662,7 +1662,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **客户端选版逻辑集中在 `util/UpdateChannel.kt`**（纯函数 + 两个 SP 读写，单测 `UpdateChannelTest`）：`channelOfTag` 只认 `beta.N` / `exp.N` 带点后缀（老 tag `26.09.24-BETA1` 一律不认）、`accepts` 决定某通道收哪些 tag、`bestOf` 按 `versionCode` 自己挑最大。**绝不能依赖接口返回顺序**——Gitee `/releases` 升序、GitHub 降序，两个方向相反。
 - **`util/UpdateManager.kt` 不再读 `/releases/latest`**：改成拉 `/releases?per_page=30` 列表筛本通道（stable 先试 `/latest`、发现不是稳定版再回落列表）。`/latest` 排除 prerelease 只是 GitHub 的行为，Gitee 没实测过，所以这条路只当快路径。
 - **「同一个 versionCode」不会自己变**：切通道不降级已装版本（严格 `>` 比较），切到更保守的通道时 `UpdateManager.onChannelChanged()` 会清 `cachedConfig`、`BiliTerminal.clearForceUpdate()` 与 `update_last_new_version`——否则上一条通道的强制更新会继续拦启动。
-- **发版侧**：`.github/workflows/build-release.yml` 从 tag 后缀解渠道与序号、`prerelease` 自动设成「非稳定通道」、构建后用 `aapt2 badging` 复核产物与 tag 一致（tag↔包不一致正是 26 年那次事故的形态），exp 允许没有更新日志。官网（站点仓库 `release.js` / `sync-release.py`）只认无后缀 tag，发预发布不会把首页版本号带跑。
+- **发版侧**：`.github/workflows/build-release.yml` 从 tag 后缀解渠道与序号、`prerelease` 自动设成「非稳定通道」、普通版签名构建成功后再单独构建共存版，随后用 `aapt2 badging` 复核产物与 tag 一致（tag↔包不一致正是 26 年那次事故的形态），exp 允许没有更新日志。官网（站点仓库 `release.js` / `sync-release.py`）只认无后缀 tag，发预发布不会把首页版本号带跑。
 
 ### 7.66 顶栏高度设置：最小高度语义 + 手势范围跟着变（26.11.11 新增）
 
