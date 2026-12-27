@@ -115,12 +115,14 @@ class RoundScrollEdgesTest {
                     val bitmap = Bitmap.createBitmap(scroll.width, scroll.height, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(bitmap)
                     canvas.translate(0f, -scroll.scrollY.toFloat())
+                    // 宿主有背景时也应整层透明渐隐，不能在条目下留下实色或玻璃块。
+                    scroll.setBackgroundColor(Color.BLUE)
                     scroll.draw(canvas)
                     fun alpha(y: Int) = Color.alpha(bitmap.getPixel(scroll.width / 2, y))
                     assertTrue(alpha(0) < 10)
                     assertTrue(alpha(top.height / 2) in 10..180)
                     assertEquals(255, alpha(scroll.height / 2))
-                    assertTrue(alpha(scroll.height - 1) in 110..160)
+                    assertTrue(alpha(scroll.height - 1) < 16)
                     bitmap.recycle()
                     // 让正文里的同名 timeText 明显低于时钟，再模拟多次离开和返回。
                     val date = scroll.findViewById<View>(R.id.timeText)

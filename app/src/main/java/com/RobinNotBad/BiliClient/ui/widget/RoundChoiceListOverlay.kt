@@ -849,8 +849,8 @@ object RoundChoiceListOverlay {
         }
     }
 
-    /** 设置页和普通列表共用同一条透明度曲线。坐标随视口固定，不跟随正文滚动。 */
-    internal class EdgeMask {
+    /** 设置页保留较浅的底部渐隐，普通列表可以完全淡出。坐标随视口固定，不跟随正文滚动。 */
+    internal class EdgeMask(private val transparentBottom: Boolean = false) {
         private var height = 0
         private val dstOut = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
         private val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = dstOut }
@@ -885,7 +885,7 @@ object RoundChoiceListOverlay {
                     0f, (height - bottomHeightPx).toFloat(), 0f, height.toFloat(),
                     intArrayOf(
                         0x00000000,
-                        0x7A000000
+                        if (transparentBottom) 0xFF000000.toInt() else 0x7A000000
                     ),
                     null,
                     Shader.TileMode.CLAMP

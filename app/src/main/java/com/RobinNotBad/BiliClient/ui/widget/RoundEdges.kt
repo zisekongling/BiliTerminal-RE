@@ -26,7 +26,15 @@ open class RoundScrollView @JvmOverloads constructor(
 ) : ScrollView(context, attrs, defStyleAttr), RoundEdgeHost {
     override var roundEdges: RoundEdges? = null
 
+    // 玻璃面板画在宿主背景里，连同条目一起渐隐。无背景时系统可能跳过 draw。
+    override fun draw(canvas: Canvas) {
+        val edges = roundEdges
+        if (edges == null || background == null) return super.draw(canvas)
+        edges.draw(this, canvas) { super.draw(canvas) }
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
+        if (background != null) return super.dispatchDraw(canvas)
         val edges = roundEdges ?: return super.dispatchDraw(canvas)
         edges.draw(this, canvas) { super.dispatchDraw(canvas) }
     }
@@ -39,7 +47,15 @@ open class RoundRecyclerView @JvmOverloads constructor(
 ) : RecyclerView(context, attrs, defStyleAttr), RoundEdgeHost {
     override var roundEdges: RoundEdges? = null
 
+    // 玻璃面板画在宿主背景里，连同条目一起渐隐。无背景时系统可能跳过 draw。
+    override fun draw(canvas: Canvas) {
+        val edges = roundEdges
+        if (edges == null || background == null) return super.draw(canvas)
+        edges.draw(this, canvas) { super.draw(canvas) }
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
+        if (background != null) return super.dispatchDraw(canvas)
         val edges = roundEdges ?: return super.dispatchDraw(canvas)
         edges.draw(this, canvas) { super.dispatchDraw(canvas) }
     }
@@ -47,19 +63,19 @@ open class RoundRecyclerView @JvmOverloads constructor(
 
 /** 按设置页的尺寸扩展滚动区域，不拆卸已挂载的翻页容器，也不移动固定底栏。 */
 class RoundEdges internal constructor(view: View) {
-    private val mask = RoundChoiceListOverlay.EdgeMask()
+    private val mask = RoundChoiceListOverlay.EdgeMask(transparentBottom = true)
     private val viewport = RoundChoiceListOverlay.Viewport(view.paddingTop, view.paddingBottom)
     private var fullPage = false
+    private var topFade = 0
+    private var bottomFade = 0
 
     internal inline fun draw(view: ViewGroup, canvas: Canvas, content: () -> Unit) {
         // 固定页签和弹层只在还能滚动的一侧渐隐，首末项仍能完整露出。
-        if (!fullPage) {
-            val length = minOf(view.height / 8, (16f * view.resources.displayMetrics.density + .5f).toInt())
-            val start = if (view.canScrollVertically(-1)) length else 0
-            val end = if (view.canScrollVertically(1)) length else 0
-            if (start == 0 && end == 0) return content()
-            mask.update(view.height, start, end)
-        }
+        val length = minOf(view.height / 8, (16f * view.resources.displayMetrics.density + .5f).toInt())
+        val start = if (topFade > 0) topFade else if (view.canScrollVertically(-1)) length else 0
+        val end = if (bottomFade > 0) bottomFade else if (view.canScrollVertically(1)) length else 0
+        if (start == 0 && end == 0) return content()
+        mask.update(view.height, start, end)
         mask.draw(canvas, view.width, view.scrollY, content)
     }
 
@@ -103,7 +119,9 @@ class RoundEdges internal constructor(view: View) {
         }
         if (clips) view.clipToPadding = false
         fullPage = true
-        mask.update(view.height, spec.topFade, spec.bottomFade)
+        // 标题和底栏占位时，首末项停靠的一侧不应被遮掉。短视口保留中间可读区。
+        topFade = if (expand) minOf(spec.topFade, view.height * 2 / 5) else 0
+        bottomFade = minOf(spec.bottomFade, view.height / 4, view.paddingBottom)
         RoundChoiceListOverlay.syncRoundEdgeScrollbar(activity, view, root)
     }
 }

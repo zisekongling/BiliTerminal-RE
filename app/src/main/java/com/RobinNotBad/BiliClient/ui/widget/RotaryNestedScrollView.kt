@@ -33,7 +33,15 @@ class RotaryNestedScrollView @JvmOverloads constructor(
 ) : NestedScrollView(context, attrs, defStyleAttr), RoundEdgeHost {
     override var roundEdges: RoundEdges? = null
 
+    // 玻璃面板画在宿主背景里，连同条目一起渐隐。无背景时系统可能跳过 draw。
+    override fun draw(canvas: Canvas) {
+        val edges = roundEdges
+        if (edges == null || background == null) return super.draw(canvas)
+        edges.draw(this, canvas) { super.draw(canvas) }
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
+        if (background != null) return super.dispatchDraw(canvas)
         val edges = roundEdges ?: return super.dispatchDraw(canvas)
         edges.draw(this, canvas) { super.dispatchDraw(canvas) }
     }
