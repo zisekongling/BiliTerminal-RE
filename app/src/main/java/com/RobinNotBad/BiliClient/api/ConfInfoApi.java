@@ -53,6 +53,10 @@ public class ConfInfoApi {
 
     private static volatile WbiCache lastWbiCache = null;
 
+    private static final Object WBI_REFRESH_LOCK = new Object();
+    private static volatile String cachedMixinKey = null;
+    private static volatile long cachedMixinKeyTimeMs = 0L;
+
     /**
      * WBI 密钥的有效期（30 分钟）。
      * 服务端会不定时轮换 img_key / sub_key，老代码"一天只取一次密钥"在轮换后当天剩余时间全部签名失败；
@@ -70,7 +74,7 @@ public class ConfInfoApi {
     }
 
     public static String getWBIMixinKey(String raw_key) {
-        StringBuilder key = new StringBuilder();
+        StringBuilder key = new StringBuilder(32);
         for (int i = 0; i < 32; i++) {
             key.append(raw_key.charAt(MIXIN_KEY_ENC_TAB[i]));
         }
@@ -78,73 +82,89 @@ public class ConfInfoApi {
         return key.toString();
     }
 
-    public static String signWBI(String url_query) throws JSONException, IOException {
-        // 取密钥要走网络，多线程并发时只放一个进去取，其余线程在这里等结果复用，避免重复请求
-        synchronized (ConfInfoApi.class) {
-            String mixin_key = SharedPreferencesUtil.getString("wbi_mixin_key", "");
-            long now = System.currentTimeMillis();
+    private static String ensureMixinKey() throws JSONException, IOException {
+        long now = System.currentTimeMillis();
+        String key = cachedMixinKey;
+        if (key != null && !key.isEmpty() && now - cachedMixinKeyTimeMs <= WBI_KEY_TTL_MS) {
+            return key;
+        }
+        // 取密钥要走网络，多线程并发时只放一个进去取，其余线程等结果复用，签名纯计算留在锁外。
+        synchronized (WBI_REFRESH_LOCK) {
+            now = System.currentTimeMillis();
+            key = cachedMixinKey;
+            if (key == null) {
+                key = SharedPreferencesUtil.getString("wbi_mixin_key", "");
+                cachedMixinKeyTimeMs = SharedPreferencesUtil.getLong("last_wbi_time", 0L);
+                cachedMixinKey = key;
+            }
             // 只有"没有密钥"或"密钥已过期"才重取。
             // 关键：时间戳必须在 getWBIRawKey() 成功之后才写。
-            // 老代码先写 last_wbi 再取密钥，一旦取密钥抛异常（网络抖动等），
-            // 失败状态会被当成"今天已经取过了"缓存一整天，之后所有 WBI 接口签名全错且无法自愈。
-            if (mixin_key.isEmpty() || now - SharedPreferencesUtil.getLong("last_wbi_time", 0L) > WBI_KEY_TTL_MS) {
+            if (key.isEmpty() || now - cachedMixinKeyTimeMs > WBI_KEY_TTL_MS) {
                 Logu.d("检查WBI");
                 String rawKey = ConfInfoApi.getWBIRawKey();
-                mixin_key = ConfInfoApi.getWBIMixinKey(rawKey);
-                SharedPreferencesUtil.putString("wbi_mixin_key", mixin_key);
-                SharedPreferencesUtil.putLong("last_wbi_time", now); // 取到密钥才算成功，此时才落时间戳
+                key = ConfInfoApi.getWBIMixinKey(rawKey);
+                long fetchedAt = System.currentTimeMillis();
+                cachedMixinKey = key;
+                cachedMixinKeyTimeMs = fetchedAt;
+                SharedPreferencesUtil.putString("wbi_mixin_key", key);
+                SharedPreferencesUtil.putLong("last_wbi_time", fetchedAt); // 取到密钥才算成功，此时才落时间戳
             }
-
-            long wts = System.currentTimeMillis() / 1000;
-            WbiCache cached = lastWbiCache;
-            if (cached != null && url_query.equals(cached.query) && wts == cached.wts) {
-                return cached.signedUrl;
-            }
-
-            String wtsStr = String.valueOf(wts);
-            String calc_str = sortUrlParams(Uri.encode(url_query, "@#&=*+-_.,:!?()/~'%") + "&wts=" + wtsStr) + mixin_key;
-            Logu.d(calc_str);
-
-            String w_rid = ToolsUtil.md5(calc_str);
-
-            String signedUrl = Objects.requireNonNull(HttpUrl.parse(url_query)).newBuilder()
-                    .addQueryParameter("w_rid", w_rid).addQueryParameter("wts", wtsStr).build().toString();
-            lastWbiCache = new WbiCache(url_query, wts, signedUrl);
-            return signedUrl;
+            return key;
         }
+    }
+
+    public static String signWBI(String url_query) throws JSONException, IOException {
+        String mixin_key = ensureMixinKey();
+
+        long wts = System.currentTimeMillis() / 1000;
+        WbiCache cached = lastWbiCache;
+        if (cached != null && url_query.equals(cached.query) && wts == cached.wts) {
+            return cached.signedUrl;
+        }
+
+        String wtsStr = String.valueOf(wts);
+        String calc_str = sortUrlParams(Uri.encode(url_query, "@#&=*+-_.,:!?()/~'%") + "&wts=" + wtsStr) + mixin_key;
+        Logu.d(calc_str);
+
+        String w_rid = ToolsUtil.md5(calc_str);
+
+        String signedUrl = Objects.requireNonNull(HttpUrl.parse(url_query)).newBuilder()
+                .addQueryParameter("w_rid", w_rid).addQueryParameter("wts", wtsStr).build().toString();
+        lastWbiCache = new WbiCache(url_query, wts, signedUrl);
+        return signedUrl;
     }
 
     public static String sortUrlParams(String url) {
         String encodedParam = Objects.requireNonNull(HttpUrl.parse(url)).encodedQuery();
-        if (encodedParam == null) encodedParam = "";
-        // 解析URL参数
-        Map<String, String> paramMap = new HashMap<>();
-        String[] params = encodedParam.split("&");
-        for (String param : params) {
-            if (param.isEmpty()) continue; // 尾随 '&' 会切出空串，跳过，避免塞进一个空 key 干扰排序结果
-            // 只按「第一个 =」切分：参数值本身可能含 '='（base64、url 等）。
-            // 老代码 split("=") 遇这种参数会得到 3 段以上、length != 2 就把整个参数丢掉，导致签名算错。
-            int eq = param.indexOf('=');
-            if (eq < 0) {
-                paramMap.put(param, "");
-            } else {
-                paramMap.put(param.substring(0, eq), param.substring(eq + 1));
+        if (encodedParam == null || encodedParam.isEmpty()) return "";
+        // 直接使用 TreeMap 排序，省掉 HashMap -> TreeMap 的二次拷贝
+        Map<String, String> sortedMap = new TreeMap<>();
+        int start = 0;
+        int len = encodedParam.length();
+        while (start < len) {
+            int amp = encodedParam.indexOf('&', start);
+            int end = amp < 0 ? len : amp;
+            if (end > start) { // 尾随或连续 '&' 会切出空串，跳过
+                // 只按「第一个 =」切分：参数值本身可能含 '='（base64、url 等）。
+                int eq = encodedParam.indexOf('=', start);
+                if (eq < 0 || eq >= end) {
+                    sortedMap.put(encodedParam.substring(start, end), "");
+                } else {
+                    sortedMap.put(encodedParam.substring(start, eq), encodedParam.substring(eq + 1, end));
+                }
             }
+            start = end + 1;
         }
 
-        // 使用TreeMap对参数进行排序
-        Map<String, String> sortedMap = new TreeMap<>(paramMap);
-
-        // 构建排序后的URL
-        StringBuilder sortedUrl = new StringBuilder();
+        StringBuilder sortedUrl = new StringBuilder(encodedParam.length());
         boolean isFirst = true;
         for (Map.Entry<String, String> entry : sortedMap.entrySet()) {
             if (!isFirst) {
-                sortedUrl.append("&");
+                sortedUrl.append('&');
             } else {
                 isFirst = false;
             }
-            sortedUrl.append(entry.getKey()).append("=").append(entry.getValue());
+            sortedUrl.append(entry.getKey()).append('=').append(entry.getValue());
         }
 
         return sortedUrl.toString();

@@ -47,6 +47,8 @@ public class Reply implements Serializable {
      */
     public static final int SORT_LIKE = 1;
 
+    private static final Pattern VOTE_PATTERN = Pattern.compile("\\{vote:(\\d+)\\}");
+
     public long rpid;
     public long oid;
     public long root;
@@ -159,8 +161,7 @@ public class Reply implements Serializable {
         }
 
         // 检测并替换投票占位符 {vote:vote_id}
-        Pattern votePattern = Pattern.compile("\\{vote:(\\d+)\\}");
-        Matcher voteMatcher = votePattern.matcher(messageSpannable);
+        Matcher voteMatcher = VOTE_PATTERN.matcher(messageSpannable);
         if (voteMatcher.find()) {
             this.voteId = Long.parseLong(voteMatcher.group(1));
             String voteLabel = " 投票 ";

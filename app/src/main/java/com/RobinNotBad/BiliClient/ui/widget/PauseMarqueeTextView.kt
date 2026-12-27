@@ -48,11 +48,12 @@ class PauseMarqueeTextView @JvmOverloads constructor(
     private var offsetPx = 0f
     private var lastFrameMs = 0L
     private var scrolling = false
+    private var cachedMaxScrollPx = -1
 
     private val frame = object : Runnable {
         override fun run() {
             if (!scrolling) return
-            val max = maxScrollPx()
+            val max = if (cachedMaxScrollPx >= 0) cachedMaxScrollPx else maxScrollPx()
             if (max <= 0) {
                 settle()
                 return
@@ -84,10 +85,12 @@ class PauseMarqueeTextView @JvmOverloads constructor(
         PowerSaveManager.isEnabled()
     )
 
-    /** 文字比控件宽出多少像素（放得下就是 0）。 */
+    /** 文字比控件宽出多少像素（放得下就是 0），结果缓存到 [cachedMaxScrollPx]。 */
     private fun maxScrollPx(): Int {
         val textWidth = paint.measureText(text?.toString().orEmpty())
-        return (textWidth + compoundPaddingLeft + compoundPaddingRight - width).toInt().coerceAtLeast(0)
+        val value = (textWidth + compoundPaddingLeft + compoundPaddingRight - width).toInt().coerceAtLeast(0)
+        cachedMaxScrollPx = value
+        return value
     }
 
     /** 从开头开始滚；不该滚或放得下就静止。 */
@@ -126,12 +129,16 @@ class PauseMarqueeTextView @JvmOverloads constructor(
 
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        cachedMaxScrollPx = -1
         if (isAttachedToWindow) start()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w != oldw && isAttachedToWindow) start()
+        if (w != oldw) {
+            cachedMaxScrollPx = -1
+            if (isAttachedToWindow) start()
+        }
     }
 
     override fun onAttachedToWindow() {

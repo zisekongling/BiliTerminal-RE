@@ -377,7 +377,16 @@ class ImageViewerActivity : BaseActivity() {
                 // 离当前页两页以上的分块页立刻释放块位图与 decoder：长图一张就可能占几十 MB，
                 // 九宫格翻到后面时前面的分块页不能继续占着。
                 for (i in pages.indices) {
-                    if (abs(i - position) > 1) pages[i].bigView?.releaseImage()
+                    if (abs(i - position) > 1) {
+                        val p = pages[i]
+                        p.bigView?.releaseImage()
+                        if (p.mode != PAGE_BIG && p.photoLoadStarted && !p.photoCleared) {
+                            p.photoCleared = true
+                            p.photoLoadStarted = false
+                            p.probeStarted = false
+                            runCatching { Glide.with(this@ImageViewerActivity).clear(p.photoView) }
+                        }
+                    }
                 }
             }
 

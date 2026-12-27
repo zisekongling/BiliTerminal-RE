@@ -68,16 +68,22 @@ object EmoteAnimBinder {
         textView.setTag(R.id.tag_emote_anim_listener, true)
         textView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
-                // 重新回到屏幕：把还在 text 里的动图重新接上（stop 只停不放，start 幂等）
+                // 重新回到屏幕：把还在 text 里的动图重新接上并恢复 tag，确保下次离屏能正常停播
                 val text = textView.text
-                if (text !is Spanned) return
+                if (text !is Spanned || text.length == 0) return
                 val spans = text.getSpans(0, text.length, ImageSpan::class.java)
+                if (spans.isEmpty()) return
+                val anims = ArrayList<EmoteAnimDrawable>(spans.size)
                 for (span in spans) {
                     val drawable = span.drawable
                     if (drawable is EmoteAnimDrawable) {
                         drawable.bindHost(textView)
                         drawable.start()
+                        anims.add(drawable)
                     }
+                }
+                if (anims.isNotEmpty()) {
+                    textView.setTag(R.id.tag_emote_anim, anims)
                 }
             }
 

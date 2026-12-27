@@ -109,11 +109,14 @@ class ShortVideoDetailPageFragment : Fragment() {
         if (isAdded && view != null) scheduleRender(immediate = false)
     }
 
+    /** 外壳横向滑到本页时调用，触发懒加载渲染。 */
+    internal fun onHostPageSelected() {
+        if (isAdded && view != null) scheduleRender(immediate = true)
+    }
+
     /**
-     * 合并多次渲染请求，并按「当前是否可见」决定时机：
-     * 可见页下一帧渲染（用户马上要看到内容），不可见页延迟 [RENDER_DELAY_MS]
-     * 再渲染（避开正在进行的翻页/列表滚动帧），三页再按页号错开 [STAGGER_MS]，
-     * 避免同一帧里连续重建 3 个重量级 Fragment。
+     * 合并多次渲染请求，且**仅在当前页面真正可见时**渲染子 Fragment：
+     * 避免用户一直在第 0 页刷短视频时，后台定时重建三个不可见详情页并发出隐藏请求。
      */
     private fun scheduleRender(immediate: Boolean) {
         if (view == null) return
@@ -122,11 +125,15 @@ class ShortVideoDetailPageFragment : Fragment() {
             uiHandler.removeCallbacks(renderRunnable)
             return
         }
-        renderPosted = true
         val host = activity as? ShortVideoPlayerActivity
         val visible = host?.currentShellPage() == pageKind
-        val delay = if (immediate && visible) 0L
-        else RENDER_DELAY_MS + (pageKind - 1) * STAGGER_MS
+        if (!visible) {
+            renderPosted = false
+            uiHandler.removeCallbacks(renderRunnable)
+            return
+        }
+        renderPosted = true
+        val delay = if (immediate) 0L else RENDER_DELAY_MS + (pageKind - 1) * STAGGER_MS
         uiHandler.removeCallbacks(renderRunnable)
         uiHandler.postDelayed(renderRunnable, delay)
     }

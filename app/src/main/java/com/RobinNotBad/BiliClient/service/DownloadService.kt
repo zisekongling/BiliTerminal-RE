@@ -2158,8 +2158,9 @@ class DownloadService : Service() {
 
         // 轮询进度，直到全部分片结束、失败、暂停、停滞或取消
         var stalled = false
-        // 上次把逐片进度落进续传存档的时刻（约 1 秒一次；崩溃最多丢这 1 秒的进度）
+        // 上次把逐片进度落进续传存档的时刻与字节数（每 10 秒且有新写入时刷盘；暂停/退出/收尾仍立即落盘）
         var lastResumeFlush = 0L
+        var lastFlushedBytes = 0L
         while (completedSegments(threads) < segments && started && !shared.anyFailed.get() && !isPaused(sectionId)) {
             // #786：单片迟迟未出字节并不等于整个下载停滞。其他分片仍在写入时，
             // 让慢分片继续走自身的请求超时和重试；整个下载无进度时仍取消在飞 Call 并回退。
@@ -2178,10 +2179,11 @@ class DownloadService : Service() {
                 percent = DownloadProgressMath.progressForBytes(downloadedNow, totalSize, baseProgress, endProgress)
             }
 
-            // 每约 1 秒把逐片进度落进续传存档：进程被直接杀掉（连 onDestroy 都跑不到）时，
-            // 恢复只能靠这份存档 + 文件本身（#250 的"下到 99% 断网/被杀"）。
-            if (resumeTag != null && System.currentTimeMillis() - lastResumeFlush >= 1000L) {
-                lastResumeFlush = System.currentTimeMillis()
+            // 每约 10 秒（且有新写入）把逐片进度落进续传存档：兼顾进程被强杀时的续传能力与手表闪存 fsync 开销。
+            val nowMs = System.currentTimeMillis()
+            if (resumeTag != null && downloadedNow > lastFlushedBytes && nowMs - lastResumeFlush >= 10_000L) {
+                lastResumeFlush = nowMs
+                lastFlushedBytes = downloadedNow
                 flushSegmentResume(file, resumeTag, totalSize, shared)
             }
 

@@ -1519,7 +1519,7 @@ class ShortVideoPagerAdapter(
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.MATCH_PARENT
                     )
-                    isOpaque = false
+                    isOpaque = true
 
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(
