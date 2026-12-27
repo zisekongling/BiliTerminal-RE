@@ -217,7 +217,7 @@ public class PlayerApi {
     /** 在线点播只请求轨道。清晰度菜单和续播进度由独立的合流请求提供。 */
     public static DashData getNativeVodDash(PlayerData playerData) throws JSONException, IOException {
         boolean pgc = playerData.isBangumi() || playerData.epid > 0;
-        JSONObject response = pgc ? requestBangumiDashBody(playerData) : requestVideoDashData(playerData);
+        JSONObject response = pgc ? requestBangumiDashBody(playerData, false) : requestVideoDashData(playerData);
         return parseNativeVodDash(response, pgc);
     }
 
@@ -240,7 +240,7 @@ public class PlayerApi {
         return requestVideoPlayData(query, true);
     }
 
-    private static JSONObject requestBangumiDashBody(PlayerData playerData) throws JSONException, IOException {
+    private static JSONObject requestBangumiDashBody(PlayerData playerData, boolean cache) throws JSONException, IOException {
         int seasonType = playerData.seasonType != 0 ? playerData.seasonType : 1;
         NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
                 .setUrlParam(true)
@@ -257,7 +257,8 @@ public class PlayerApi {
                 .put("platform", "pc");
         if (playerData.epid > 0) reqData.put("ep_id", playerData.epid);
         if (playerData.seasonId > 0) reqData.put("season_id", playerData.seasonId);
-        return requestBangumiDashPlayData(reqData.toString());
+        return cache ? requestBangumiCacheBody(reqData.toString(), true, playerData)
+                : requestBangumiDashPlayData(reqData.toString());
     }
 
     /** 清晰度列表是可选元数据。番剧优先读 result，缺失时再读 video_info。 */
@@ -375,8 +376,18 @@ public class PlayerApi {
      * @param playerData 传入 aid、cid、qn；番剧还应有 epid/seasonId/seasonType
      */
     public static void getBangumiDash(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
+        resolveBangumiDash(playerData, false);
+    }
+
+    /** 仅缓存入口要求整集授权；线上播放器仍可按服务端允许的范围播放试看。 */
+    public static void getCacheDash(PlayerData data) throws JSONException, IOException {
+        if (data.isBangumi() || data.epid > 0) resolveBangumiDash(data, true);
+        else getVideoDash(data, false);
+    }
+
+    private static void resolveBangumiDash(PlayerData playerData, boolean cache) throws JSONException, IOException {
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
-        JSONObject body = requestBangumiDashBody(playerData);
+        JSONObject body = requestBangumiDashBody(playerData, cache);
         JSONObject dashJson = PlayUrlFallbackPolicy.bangumiDashJson(body);
         if (dashJson == null) {
             String detail = describePlayUrlFailure(body);
@@ -647,6 +658,12 @@ public class PlayerApi {
         return playerData.videoSegments;
     }
 
+    private static JSONObject requestBangumiCacheBody(String query, boolean dash, PlayerData data)
+            throws IOException, JSONException {
+        return BangumiCacheRequest.read(query, dash, data.epid, data.cid, data.qn,
+                url -> NetWorkUtil.getJsonForScope(OptionalFeatures.REQUEST_SCOPE_MEDIA, url));
+    }
+
     private static void getBangumi(PlayerData playerData, boolean segmentsOnly) throws JSONException, IOException {
         getBangumi(playerData, segmentsOnly, playerData.qn);
     }
@@ -675,7 +692,8 @@ public class PlayerApi {
 
         // 先试 v2（播放数据在 result.video_info），不可用再回退 v1（播放数据在 result）。
         // 回退判据见 PlayUrlFallbackPolicy 的 classifyBangumiBody。
-        JSONObject body = requestBangumiPlayData(reqData.toString());
+        JSONObject body = segmentsOnly ? requestBangumiCacheBody(reqData.toString(), false, playerData)
+                : requestBangumiPlayData(reqData.toString());
         Logu.v(body.toString());
 
         // v2 的播放数据在 result.video_info，v1 在 result 本身；统一由策略类取出。
@@ -706,9 +724,11 @@ public class PlayerApi {
         // 同 getVideo：记录实际返回档位，播放器据此决定合流 MP4 还是 DASH。
         playerData.servedMuxedQn = data.optInt("quality", 0);
 
-        if (segmentsOnly) return;
-
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
+        if (segmentsOnly) {
+            readQualities(playerData, body.optJSONObject("result"), data);
+            return;
+        }
 
         //番剧取流接口(pgc/player/web/playurl)的 result 不返回 last_play_*，续播进度必须单独查询，
         //否则 playerData.progress 一直是 0 —— 这正是"番剧每次进去都从头播"的原因

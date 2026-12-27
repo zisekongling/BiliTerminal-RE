@@ -1048,7 +1048,7 @@ class DownloadService : Service() {
             checkOwner()
 
             if (downloadSection.isAudioOnly) {
-                PlayerApi.getVideoDash(data, false)
+                PlayerApi.getCacheDash(data)
                 val selected = DownloadAudioSelection.resolve(downloadSection.audioUrl, data.dashData)
                     ?: throw PlayerApi.NoPlayUrlException(getString(R.string.audio_err_no_stream))
                 audioUrls = selected.urls
@@ -1061,7 +1061,7 @@ class DownloadService : Service() {
                 // 番剧（pgc）：走 pgc/player/web/v2/playurl，且 fnval 只申请 durl ——
                 // 拿到的是音视频合一的 mp4（服务端可能切成多段），没有 DASH、没有独立音轨，
                 // 所以下面这一支和投稿视频 qn<=64 的老接口链路完全同构，落盘也复用同一段代码。
-                PlayerApi.getBangumi(data)
+                PlayerApi.getBangumiCacheSegments(data)
                 url_video = data.videoUrl
                 videoUrls = data.videoUrlCandidates.ifEmpty { listOf(url_video) }
                 videoSegments = data.videoSegments.orEmpty()
