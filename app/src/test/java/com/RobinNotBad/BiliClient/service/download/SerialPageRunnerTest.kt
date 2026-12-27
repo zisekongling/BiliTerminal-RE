@@ -4,6 +4,53 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SerialPageRunnerTest {
+    @Test fun deferredTransferUsesOneRouteAndSwitchesOnRetry() {
+        val urls = listOf("主", "备")
+        val budget = DownloadReconnectBudget(maxReconnects = 0)
+        assertEquals(listOf("主"), budget.candidates(urls))
+        assertFalse(budget.canReconnect(true, DownloadPathSpec.ERR_NETWORK, 503))
+        budget.retryPage = true
+        assertEquals(listOf("备"), budget.candidates(urls))
+        assertEquals(listOf("主"), budget.candidates(urls.take(1)))
+        assertEquals(urls, DownloadReconnectBudget().candidates(urls))
+    }
+
+    @Test fun deferredPagesGetOneMoreTurnEvenWhenSeveralStillFail() {
+        val queue = mutableListOf(1L, 2L, 3L, 4L)
+        val hits = mutableListOf<Long>()
+        val retries = SerialPageRunner.Retries()
+        val result = SerialPageRunner.run(queue.first(), { true }, { cid ->
+            if (retries.failure(cid) != null) false else {
+                hits.add(cid)
+                cid == 2L || (cid == 3L && hits.count { it == cid } == 2)
+            }
+        }, {
+            queue.removeAt(0)
+            SerialPageRunner.Next.Page(queue.first())
+        }, { cid ->
+            if (retries.failure(cid) != null) null else {
+                retries.defer(cid, "失败$cid")
+                queue.add(queue.removeAt(0))
+                SerialPageRunner.Next.Page(queue.first())
+            }
+        })
+        assertEquals(SerialPageRunner.Result.FAILED, result)
+        assertEquals(listOf(1L, 2L, 3L, 4L, 1L, 3L, 4L), hits)
+        assertEquals(listOf(1L, 4L), queue)
+        assertEquals("失败1", retries.failure(queue.first()))
+    }
+
+    @Test fun cancelledPreparationCannotSubmitOverReplacement() {
+        val first = SerialPagePreparation.begin(8, "甲", "", "准备")!!
+        assertNull(SerialPagePreparation.begin(8, "乙", "", "准备"))
+        assertTrue(SerialPagePreparation.remove(first))
+        val second = SerialPagePreparation.begin(8, "乙", "", "准备")!!
+        assertFalse(SerialPagePreparation.active(first))
+        assertTrue(runCatching { SerialPagePreparation.submit(first) { 1 } }.isFailure)
+        assertEquals(2, SerialPagePreparation.submit(second) { 2 })
+        assertFalse(SerialPagePreparation.active(second))
+    }
+
     @Test fun largePlanDownloadsOneAtATimeAndCompletesOnce() {
         var cursor = 0
         var transfers = 0

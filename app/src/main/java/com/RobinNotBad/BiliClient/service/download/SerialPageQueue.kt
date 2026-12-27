@@ -22,6 +22,26 @@ internal object SerialPageQueue {
         } finally { helper.close() }
     }
 
+    /** 重新识别媒体失败时仍可沿用原计划，避免回落成同稿件的独立下载。 */
+    enum class Existing { ABSENT, PRESENT, RESUMED }
+
+    fun resumeExisting(aid: Long): Existing = transaction { db ->
+        val id = db.rawQuery("SELECT id,state FROM download WHERE aid=? AND part_count>0 LIMIT 1",
+            arrayOf(aid.toString())).use {
+            if (!it.moveToFirst()) return@transaction Existing.ABSENT
+            if (it.getString(1) != "error") return@transaction Existing.PRESENT
+            it.getLong(0)
+        }
+        db.update("download", ContentValues().apply { put("state", "none"); putNull("fail_reason") },
+            "id=? AND state='error'", arrayOf(id.toString()))
+        Existing.RESUMED
+    }
+
+    fun hasActivePlan(aid: Long): Boolean = transaction { db ->
+        db.rawQuery("SELECT 1 FROM download WHERE aid=? AND part_count>0 AND state!='error' LIMIT 1",
+            arrayOf(aid.toString())).use { it.moveToFirst() }
+    }
+
     fun enqueue(aid: Long, title: String, cover: String, qn: Int, pages: List<MultiPageCacheEntry>): Enqueued =
         transaction { db -> enqueueIn(db, aid, title, GlideUtil.url(cover), qn, pages) }
 
@@ -34,13 +54,20 @@ internal object SerialPageQueue {
         val plan = pages.distinctBy { it.cid }
         require(plan.distinctBy { it.pageName }.size == plan.size)
         val cids = plan.mapTo(HashSet()) { it.cid }
-        db.rawQuery("SELECT title,cid,part_count FROM download WHERE aid=?", arrayOf(aid.toString())).use { c ->
+        var failedId: Long? = null
+        db.rawQuery("SELECT title,cid,part_count,state,id FROM download WHERE aid=?", arrayOf(aid.toString())).use { c ->
             while (c.moveToNext()) {
+                if (c.getInt(2) > 0) {
+                    if (title != c.getString(0) || c.getString(3) != "error") return Enqueued.EXISTING
+                    failedId = c.getLong(4)
+                    continue
+                }
                 if (title != c.getString(0)) continue
-                if (c.getInt(2) > 0) return Enqueued.EXISTING
                 if (c.getLong(1) in cids) return Enqueued.LEGACY_QUEUE
             }
         }
+        // 调用方已按磁盘成品重算缺项。仅替换失败计划，暂停和运行中的计划原样保留。
+        failedId?.let { db.delete("download", "id=? AND state='error'", arrayOf(it.toString())) }
         val id = db.insertOrThrow("download", null, ContentValues().apply {
             put("type", DownloadPathSpec.TASK_VIDEO_MULTI); put("state", "none")
             put("aid", aid); put("cid", plan.first().cid); put("qn", qn)
@@ -73,8 +100,8 @@ internal object SerialPageQueue {
     /** 迟到的取流结果不得把已暂停或已删除的任务重新置为下载中。 */
     fun markActive(s: DownloadSection): Boolean = transaction { db ->
         db.update("download", ContentValues().apply { put("state", "downloading") },
-            "id=? AND part_index=? AND state IN ('none','downloading')",
-            arrayOf(s.id.toString(), s.partIndex.toString())) == 1
+            "id=? AND part_index=? AND cid=? AND state IN ('none','downloading')",
+            arrayOf(s.id.toString(), s.partIndex.toString(), s.cid.toString())) == 1
     }
 
     /** 不覆盖稍早到达的暂停、删除；服务退出也不能把暂停项重新排队。 */
@@ -85,8 +112,8 @@ internal object SerialPageQueue {
     }
 
     private fun activeIn(db: SQLiteDatabase, s: DownloadSection): Boolean =
-        db.rawQuery("SELECT 1 FROM download WHERE id=? AND part_index=? AND state='downloading'",
-            arrayOf(s.id.toString(), s.partIndex.toString())).use { it.moveToFirst() }
+        db.rawQuery("SELECT 1 FROM download WHERE id=? AND part_index=? AND cid=? AND state='downloading'",
+            arrayOf(s.id.toString(), s.partIndex.toString(), s.cid.toString())).use { it.moveToFirst() }
 
     /** 目录中恰好有非空文件不等于本段成功，必须与下载器成功返回后记录的凭据一致。 */
     fun hasReceipt(s: DownloadSection): Boolean = transaction { db ->
@@ -134,7 +161,27 @@ internal object SerialPageQueue {
         if (s.partIndex + 1 == s.partCount) {
             return if (db.delete("download", guard, args) == 1) SerialPageRunner.Next.Done else SerialPageRunner.Next.Stopped
         }
-        val next = s.partIndex + 1
+        return selectIn(db, s, s.partIndex + 1)
+    }
+
+    fun defer(s: DownloadSection) = transaction { deferIn(it, s) }
+
+    internal fun deferIn(db: SQLiteDatabase, s: DownloadSection): SerialPageRunner.Next<DownloadSection> {
+        if (!activeIn(db, s)) return SerialPageRunner.Next.Stopped
+        // position 允许有空档。只移动队首和候补，长队列连续断网也不用反复改写整份清单。
+        db.execSQL("UPDATE download_pages SET position=(SELECT max(position)+1 FROM download_pages WHERE task_id=?) " +
+            "WHERE task_id=? AND position=? AND cid=?", arrayOf<Any>(s.id, s.id, s.partIndex, s.cid))
+        return selectIn(db, s, s.partIndex)
+    }
+
+    private fun selectIn(db: SQLiteDatabase, s: DownloadSection, next: Int): SerialPageRunner.Next<DownloadSection> {
+        val id = s.id.toString()
+        val guard = "id=? AND part_index=? AND cid=? AND state='downloading'"
+        val args = arrayOf(id, s.partIndex.toString(), s.cid.toString())
+        // 把最靠前的剩余段放回游标处，保持当前段的凭据、暂停恢复和旧计划兼容。
+        db.execSQL("UPDATE download_pages SET position=? WHERE task_id=? AND position>? AND position=" +
+            "(SELECT min(position) FROM download_pages WHERE task_id=? AND position>=?)",
+            arrayOf<Any>(next, s.id, next, s.id, next))
         val row = db.rawQuery("SELECT cid,child FROM download_pages WHERE task_id=? AND position=?",
             arrayOf(id, next.toString())).use { c -> if (c.moveToFirst()) c.getLong(0) to c.getString(1) else null }
         if (row == null) {
