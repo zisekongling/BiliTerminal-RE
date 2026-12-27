@@ -186,7 +186,7 @@ class ExternalCacheMetadataParserTest {
         val item = scan.videos[0]
         assertEquals("单词合集", item.title)
         assertEquals(87089114L, item.aid)
-        assertTrue(item.cover.endsWith("148810443/cover.png"))
+        assertEquals(File(aidDir, "148810443/cover.png"), File(item.cover))
         assertEquals(
             listOf("P1 单词合集-第1课", "P2 单词合集-第2课", "P5 单词合集-第5课", "P14 单词合集-第14课"),
             item.pageList
@@ -196,8 +196,8 @@ class ExternalCacheMetadataParserTest {
             item.title, item.pageList, item.videoFileList, item.danmakuFileList, item.cover
         )!!
         assertEquals(4, entry.pageCount())
-        assertTrue(entry.videoFiles[0].endsWith("148810443/video.mp4"))
-        assertTrue(entry.videoFiles[3].endsWith("148811402/video.mp4"))
+        assertEquals(File(aidDir, "148810443/video.mp4"), File(entry.videoFiles[0]))
+        assertEquals(File(aidDir, "148811402/video.mp4"), File(entry.videoFiles[3]))
     }
 
     // ==================== 通用外部缓存优化 ====================
@@ -230,10 +230,12 @@ class ExternalCacheMetadataParserTest {
         val orbitRoot = temp.newFolder("mig_orbit_src")
         val destRoot = temp.newFolder("mig_orbit_dst")
         val bvDir = File(orbitRoot, "BV1BDk2YCEHF").apply { mkdirs() }
-        File(bvDir, "测试合集:A/".replace("/", "／") + "_P1_1001_16.mp4").writeBytes(ByteArray(20))
-        File(bvDir, "测试合集:A/".replace("/", "／") + "_P1_1001_16.mp4.cover.webp").writeText("webp-bytes")
-        File(bvDir, "测试合集:A/".replace("/", "／") + "_P1_1001_16.mp4.danmaku.xml").writeText("<i><chatid>1001</chatid></i>")
-        File(bvDir, "测试合集:A/".replace("/", "／") + "_P2_1002_64.mp4").writeBytes(ByteArray(30))
+        // Windows 把半角冒号解释为数据流分隔符，目录枚举时看不到四个独立文件。
+        val prefix = if (File.separatorChar == '\\') "测试合集：A／" else "测试合集:A／"
+        File(bvDir, prefix + "_P1_1001_16.mp4").writeBytes(ByteArray(20))
+        File(bvDir, prefix + "_P1_1001_16.mp4.cover.webp").writeText("webp-bytes")
+        File(bvDir, prefix + "_P1_1001_16.mp4.danmaku.xml").writeText("<i><chatid>1001</chatid></i>")
+        File(bvDir, prefix + "_P2_1002_64.mp4").writeBytes(ByteArray(30))
 
         val res = CacheMigrator.migrateExternalDir(bvDir, destRoot)
         assertTrue(res.ok)
