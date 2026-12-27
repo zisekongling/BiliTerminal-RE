@@ -1,15 +1,10 @@
 package com.RobinNotBad.BiliClient.activity.article
 
 import android.annotation.SuppressLint
-import android.content.Context
-import android.os.Build
 import android.os.Bundle
-import android.util.DisplayMetrics
-import android.view.Display
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
@@ -17,7 +12,7 @@ import com.RobinNotBad.BiliClient.adapter.article.OpusContentAdapter
 import com.RobinNotBad.BiliClient.model.Opus
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.view.LandscapeContent
 import com.RobinNotBad.BiliClient.util.TerminalContext
 
 class OpusInfoFragment : Fragment() {
@@ -54,15 +49,7 @@ class OpusInfoFragment : Fragment() {
 
         recyclerView = view.findViewById(R.id.recyclerView)
 
-        if (SharedPreferencesUtil.getBoolean("ui_landscape", false)) {
-            val windowManager = view.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val display = windowManager.defaultDisplay
-            val metrics = DisplayMetrics()
-            if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics)
-            else display.getMetrics(metrics)
-            val paddings = metrics.widthPixels / 6
-            recyclerView.setPadding(paddings, 0, paddings, 0)
-        }
+        LandscapeContent.applyTo(recyclerView)
 
         // 优先使用 Activity 已加载并传入的 opus，避免二次网络请求导致的数据不一致/竞态
         if (opus != null) {

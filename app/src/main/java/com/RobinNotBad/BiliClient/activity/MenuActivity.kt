@@ -877,8 +877,13 @@ class MenuActivity : BaseActivity() {
         }
         if (strictMenu) {
             // 圆屏给末项留出向上滚动的余地，避免标签和图标落在表盘下沿外。
-            val side = dp((resources.configuration.screenWidthDp * 0.052f + 0.5f).toInt())
-            val bottom = if (isRoundScreen()) dp(26) else dp(4)
+            val round = isRoundScreen()
+            val side = if (round) {
+                dp((resources.configuration.screenWidthDp * 0.052f + 0.5f).toInt())
+            } else {
+                resources.getDimensionPixelSize(R.dimen.activity_padding_horizontal)
+            }
+            val bottom = if (round) dp(26) else dp(4)
             menuLayout.setPadding(side, basePaddingTop, side, basePaddingBottom + bottom)
             return
         }

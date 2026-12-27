@@ -11,7 +11,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
@@ -19,13 +18,10 @@ import android.text.Spanned
 import android.text.TextPaint
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
-import android.util.DisplayMetrics
-import android.view.Display
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
 import android.widget.ImageView
@@ -89,6 +85,7 @@ import com.RobinNotBad.BiliClient.util.MusicEntryText
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.view.LandscapeContent
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -595,6 +592,7 @@ class VideoInfoFragment : BaseFragment() {
 
     override fun onViewCreated(rootview: View, savedInstanceState: Bundle?) {
         super.onViewCreated(rootview, savedInstanceState)
+        LandscapeContent.applyTo(rootview)
 
         TerminalContext.getInstance().getVideoInfoByAidOrBvId(aid, bvid).observe(viewLifecycleOwner) { videoInfoResult ->
             videoInfoResult.onSuccess { videoInfo ->
@@ -615,16 +613,6 @@ class VideoInfoFragment : BaseFragment() {
 
     @SuppressLint("SetTextI18n")
     private fun initView(rootview: View) {
-        if (SharedPreferencesUtil.getBoolean("ui_landscape", false)) {
-            val windowManager = rootview.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val display = windowManager.defaultDisplay
-            val metrics = DisplayMetrics()
-            if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics)
-            else display.getMetrics(metrics)
-            val paddings = metrics.widthPixels / 6
-            rootview.setPadding(paddings, 0, paddings, 0)
-        }
-
         val cover = rootview.findViewById<ImageView>(R.id.img_cover)
         val title = rootview.findViewById<TextView>(R.id.text_title)
         titleView = title
