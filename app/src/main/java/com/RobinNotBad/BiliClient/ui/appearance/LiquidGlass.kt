@@ -102,12 +102,7 @@ internal class LiquidGlass private constructor(
     // 窗口底图先安装，风格和系统动态色随后才叠加，首次绘制时再取色。
     private val panelTint by lazy { ThemeAttrs.color(content.context, MaterialR.attr.colorSurfaceContainer) }
     private val rimBase by lazy { ThemeAttrs.color(content.context, MaterialR.attr.colorOnSurface) }
-    private val glassTint = if (light) floatArrayOf(0.58f, 0.58f, 0.62f)
-        else floatArrayOf(0.085f, 0.077f, 0.125f)
-    private val glassGleam = if (light) floatArrayOf(1f, 0.99f, 1f)
-        else floatArrayOf(0.96f, 0.95f, 1f)
-    // 暗色把亮度压到 0.40 保住浅色字；亮色不压暗（上限放大到不起作用），保住深色字。
-    private val glassLumaCap = if (light) 4f else 0.40f
+    private val optics = LiquidGlassTuning.optics(light)
 
     // 只缓存几何信息，列表回收后不再持有原来的 View。
     private class Panel {
@@ -155,14 +150,14 @@ internal class LiquidGlass private constructor(
     private fun prepareTexture(width: Int, height: Int) {
         windowWidth = width
         windowHeight = height
-        val scale = min(0.5f, 400f / maxOf(width, height))
+        val scale = LiquidGlassTuning.backdropScale(width, height)
         val image = backdropBitmap(width, height, scale)
         val sampler = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         texture = sampler
         textureScale = scale
         lens = if (Build.VERSION.SDK_INT >= 33 && content.isHardwareAccelerated && !powerSaveAtPrepare) {
             try {
-                AgslLens(content, sampler, scale, density, glassTint, glassGleam, glassLumaCap)
+                AgslLens(content, sampler, scale, density, optics)
             } catch (e: RuntimeException) {
                 android.util.Log.w("LiquidGlass", "透镜初始化失败，使用兼容绘制", e)
                 null
@@ -358,7 +353,7 @@ internal class LiquidGlass private constructor(
                     canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
                     paint.shader = null
                     paint.color = panelTint
-                    paint.alpha = panel.alpha * (if (light) 160 else 112) / 255
+                    paint.alpha = panel.alpha * optics.fallbackTintAlpha / 255
                     canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
                     rim.color = Color.argb(
                         panel.alpha * 90 / 255,
@@ -387,9 +382,7 @@ internal class LiquidGlass private constructor(
         texture: BitmapShader,
         scale: Float,
         density: Float,
-        tint: FloatArray,
-        gleam: FloatArray,
-        lumaCap: Float
+        optics: LiquidGlassTuning.Optics
     ) : Lens {
         companion object {
             private var source: String? = null
@@ -400,9 +393,11 @@ internal class LiquidGlass private constructor(
             setInputShader("backdrop", texture)
             setFloatUniform("textureScale", scale, scale)
             setFloatUniform("density", density)
-            setFloatUniform("tint", tint[0], tint[1], tint[2])
-            setFloatUniform("gleamColor", gleam[0], gleam[1], gleam[2])
-            setFloatUniform("lumaCap", lumaCap)
+            setFloatUniform("imageGain", optics.imageGain)
+            setFloatUniform("tint", optics.tint[0], optics.tint[1], optics.tint[2])
+            setFloatUniform("gleamColor", optics.gleamColor[0], optics.gleamColor[1], optics.gleamColor[2])
+            setFloatUniform("lumaFloor", optics.lumaFloor)
+            setFloatUniform("lumaCap", optics.lumaCap)
         }
 
         override fun forPanel(panel: Panel): Shader = shader.apply {
