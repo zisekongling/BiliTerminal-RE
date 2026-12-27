@@ -22,6 +22,8 @@ class RadiusBackgroundSpan(
     private val label: String? = null
 ) : ReplacementSpan() {
 
+    private val bgRect = RectF()
+
     override fun getSize(
         paint: Paint,
         text: CharSequence,
@@ -29,9 +31,8 @@ class RadiusBackgroundSpan(
         end: Int,
         fm: Paint.FontMetricsInt?
     ): Int {
-        val newPaint = getCustomTextPaint(paint)
         val drawn = resolveRadiusSpanLabel(label, text, start, end)
-        return newPaint.measureText(drawn).toInt() + margin * 2
+        return paint.measureText(drawn).toInt() + margin * 2
     }
 
     override fun draw(
@@ -45,30 +46,26 @@ class RadiusBackgroundSpan(
         bottom: Int,
         paint: Paint
     ) {
-        val newPaint = getCustomTextPaint(paint)
         val drawn = resolveRadiusSpanLabel(label, text, start, end)
+        val textWidth = paint.measureText(drawn).toInt()
 
-        val textWidth = newPaint.measureText(drawn).toInt()
-
-        val rect = RectF()
         val adjustedTop = if (bottom - top > maxHeight) max(bottom - maxHeight, 0) else top
-        rect.top = (adjustedTop + margin).toFloat()
-        rect.bottom = (bottom - margin).toFloat()
-        rect.left = (x + margin)
-        rect.right = rect.left + textWidth + margin
-        paint.color = bgColor
-        canvas.drawRoundRect(rect, radius.toFloat(), radius.toFloat(), paint)
+        bgRect.top = (adjustedTop + margin).toFloat()
+        bgRect.bottom = (bottom - margin).toFloat()
+        bgRect.left = x + margin
+        bgRect.right = bgRect.left + textWidth + margin
 
-        newPaint.color = textColor
-        val fontMetrics = newPaint.fontMetrics
-        val offsetX = ((rect.right - rect.left - textWidth) / 2).toInt() + margin
+        val savedColor = paint.color
+        paint.color = bgColor
+        canvas.drawRoundRect(bgRect, radius.toFloat(), radius.toFloat(), paint)
+
+        paint.color = textColor
+        val fontMetrics = paint.fontMetrics
+        val offsetX = ((bgRect.right - bgRect.left - textWidth) / 2).toInt() + margin
         val offsetY = ((y + fontMetrics.ascent + y + fontMetrics.descent) / 2 - (adjustedTop + bottom) / 2).toInt()
         // 用 String 重载绘制，不走 drawText(CharSequence, start, end, …)
-        canvas.drawText(drawn, x + offsetX, y - offsetY.toFloat(), newPaint)
-    }
-
-    private fun getCustomTextPaint(srcPaint: Paint): TextPaint {
-        return TextPaint(srcPaint)
+        canvas.drawText(drawn, x + offsetX, y - offsetY.toFloat(), paint)
+        paint.color = savedColor
     }
 }
 

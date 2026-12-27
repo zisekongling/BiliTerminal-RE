@@ -298,14 +298,19 @@ public class StringUtil {
     }
 
     public static void setSingleAt(SpannableStringBuilder spannableString, String atName, long atMid) {
-        Pattern pattern = Pattern.compile("@" + Pattern.quote(atName));
+        if (atName == null || atName.isEmpty()) return;
+        String target = "@" + atName;
         String text = spannableString.toString();
-        Matcher matcher = pattern.matcher(text);
-        while (matcher.find()) {
-            int start = matcher.start();
-            int end = matcher.end();
-            spannableString.setSpan(new LinkClickableSpan(text.substring(start, end), TYPE_USER, String.valueOf(atMid)),
+        String midStr = String.valueOf(atMid);
+        int targetLen = target.length();
+        int from = 0;
+        while (true) {
+            int start = text.indexOf(target, from);
+            if (start < 0) break;
+            int end = start + targetLen;
+            spannableString.setSpan(new LinkClickableSpan(target, TYPE_USER, midStr),
                     start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            from = end;
         }
     }
 
