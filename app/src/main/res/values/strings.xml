@@ -4621,6 +4621,7 @@
     <string name="audio_status_switch_cdn">正在切换备用线路…</string>
     <string name="audio_status_queue_end">播放队列已结束</string>
     <string name="audio_sleep_triggered">定时已到，已暂停</string>
+    <string name="audio_err_source_network">音频线路连接失败，请重试</string>
     <string name="audio_err_timeout">线路超时，请重试</string>
     <string name="audio_err_video_info">获取视频信息失败</string>
     <string name="audio_err_no_stream">无法获取音频流（可能需要登录或受限）</string>
