@@ -350,7 +350,11 @@ private fun PlayerActivity.initButtonSlots() {
     lock_holder.bringToFront()
     if (strictStyle) PlayerSlider.applyTo(seekbar_progress)
     val slots = PlayerButtonSlots(this, button_pool) { key -> buttonViewById(key) }
-    val sideIcon = if (strictStyle) resources.getDimension(R.dimen.strict_player_side_icon_size) / resources.displayMetrics.density else sideCellDp
+    val sideIcon = if (strictStyle) {
+        resources.getDimension(R.dimen.strict_player_side_icon_size) / resources.displayMetrics.density
+    } else {
+        24f
+    }
     slots.bind(
         PlayerUiLayout.Region.LEFT, left_column_slots, left_group_scroll, left_group_slots,
         sideCellDp, sideCellDp, sideIcon, sideIcon,

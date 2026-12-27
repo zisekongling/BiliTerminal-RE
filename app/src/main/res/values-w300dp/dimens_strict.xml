@@ -6,7 +6,7 @@
     <dimen name="strict_control_size">48dp</dimen>
     <dimen name="strict_icon_size">24dp</dimen>
     <dimen name="strict_player_side_button_size">44dp</dimen>
-    <dimen name="strict_player_side_icon_size">22dp</dimen>
+    <dimen name="strict_player_side_icon_size">20dp</dimen>
     <dimen name="strict_player_bottom_button_size">34dp</dimen>
     <dimen name="strict_player_bottom_icon_size">18dp</dimen>
     <dimen name="strict_player_slider_height">26dp</dimen>

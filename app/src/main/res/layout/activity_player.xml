@@ -347,12 +347,13 @@
                 放在 bottom_control 里而不是 bottom_buttons 里，是因为 bottom_buttons 用
                 wrap_content 的 RelativeLayout 承载按钮行，一旦里面有贴底的子项它就会撑满父容器。
             -->
-            <HorizontalScrollView
+            <com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView
                 android:id="@+id/bottom_group_scroll"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:background="?attr/playerHintSurface"
+                android:padding="@dimen/space_xs"
                 android:scrollbars="none"
                 android:visibility="gone">
 
@@ -360,10 +361,8 @@
                     android:id="@+id/bottom_group_slots"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="4dp"
-                    android:paddingVertical="4dp" />
-            </HorizontalScrollView>
+                    android:orientation="horizontal" />
+            </com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView>
 
             <!--
                 底部按钮行（26.11.06 起可自定义）：左槽位 + 播放/暂停（不可自定义）+ 右槽位，各最多 3 格。
@@ -483,6 +482,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="?attr/playerHintSurface"
+                android:padding="@dimen/space_xs"
                 android:scrollbars="none"
                 android:visibility="gone">
 
@@ -490,9 +490,7 @@
                     android:id="@+id/right_group_slots"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="4dp"
-                    android:paddingVertical="4dp" />
+                    android:orientation="horizontal" />
 
             </com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView>
 
@@ -1584,6 +1582,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="?attr/playerHintSurface"
+            android:padding="@dimen/space_xs"
             android:scrollbars="none"
             android:visibility="gone">
 
@@ -1591,9 +1590,7 @@
                 android:id="@+id/left_group_slots"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingHorizontal="4dp"
-                android:paddingVertical="4dp" />
+                android:orientation="horizontal" />
         </com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView>
 
     </LinearLayout>

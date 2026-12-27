@@ -64,6 +64,7 @@ class PlayerButtonSlots(
         val iconAlign: IconAlign,
         /** 每个格子左右各留多少外边距（底部行靠它凑出按钮之间的 6dp 间距；竖列不用）。 */
         val marginHorizontalDp: Float,
+        val isSide: Boolean,
     ) {
         /** 当前展开的槽位下标；-1 = 都收着。 */
         var openIndex: Int = -1
@@ -125,7 +126,8 @@ class PlayerButtonSlots(
     ) {
         regions[region] = Region(
             container, stripHost, strip, cellWidthDp, cellHeightDp,
-            iconWidthDp, iconHeightDp, iconAlign, marginHorizontalDp
+            iconWidthDp, iconHeightDp, iconAlign, marginHorizontalDp,
+            isSide = region == PlayerUiLayout.Region.LEFT || region == PlayerUiLayout.Region.RIGHT
         )
     }
 
@@ -490,8 +492,11 @@ class PlayerButtonSlots(
     private fun cellParams(view: View, region: Region, inStrip: Boolean = false): LinearLayout.LayoutParams {
         val w = ToolsUtil.dp2px(region.cellWidthDp)
         val h = ToolsUtil.dp2px(region.cellHeightDp)
+        val insetSide = strictStyle && region.isSide
         if (strictStyle) {
-            view.setBackgroundResource(R.drawable.strict_player_action)
+            view.setBackgroundResource(
+                if (insetSide) R.drawable.strict_player_side_action else R.drawable.strict_player_action
+            )
             if (view is TextView) {
                 view.minWidth = w
                 view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(R.dimen.strict_label_small))
@@ -530,8 +535,8 @@ class PlayerButtonSlots(
             }
             LinearLayout.LayoutParams(w, h)
         }
-        // 底部行靠左右外边距凑出按钮之间的间距（11.02 是 6dp）；竖列展开条为横向排布，也至少留 2dp 避免按钮粘连
-        val marginDp = if (inStrip) maxOf(region.marginHorizontalDp, 2f) else region.marginHorizontalDp
+        // 严格档侧栏的圆底每边已内收 3dp，展开时共用这段间距，横滑热区连续。
+        val marginDp = if (inStrip && !insetSide) maxOf(region.marginHorizontalDp, 2f) else region.marginHorizontalDp
         val margin = ToolsUtil.dp2px(marginDp)
         if (margin > 0) {
             params.leftMargin = margin
