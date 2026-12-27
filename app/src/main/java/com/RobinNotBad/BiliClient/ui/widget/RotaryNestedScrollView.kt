@@ -29,7 +29,9 @@ class RotaryNestedScrollView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : NestedScrollView(context, attrs, defStyleAttr) {
+) : NestedScrollView(context, attrs, defStyleAttr), RoundTopFade {
+    override fun getBottomFadingEdgeStrength(): Float = 0f
+
 
     // 仅使用方设置时通知，不消费触摸/按键/表冠事件；用于让异步自动定位尊重后续手动操作。
     internal var onUserScrollInteraction: (() -> Unit)? = null

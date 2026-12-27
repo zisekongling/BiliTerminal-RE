@@ -20,6 +20,10 @@ import kotlin.math.sqrt
  */
 object RoundListEffectMath {
 
+    /** 上沿最多占视口的八分之一，小面板也保留足够的清晰区域。 */
+    fun topFadeLength(height: Int, density: Float): Int =
+        minOf(height / 8, (16f * density + .5f).toInt()).coerceAtLeast(0)
+
     /** 缩放下限：屏缘条目缩到一半，曲率一眼可见但还能看清。 */
     const val MIN_SCALE = 0.50f
 

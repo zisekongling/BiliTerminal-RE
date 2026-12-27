@@ -3,7 +3,7 @@ package com.RobinNotBad.BiliClient.ui.widget
 import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.widget.ScrollView
+
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 
 /**
@@ -22,7 +22,7 @@ class RotaryScrollView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : ScrollView(context, attrs, defStyleAttr) {
+) : RoundScrollView(context, attrs, defStyleAttr) {
 
     /**
      * 一格一档的接管（默认 null，行为与从前一致）。

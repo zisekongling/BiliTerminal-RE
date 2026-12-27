@@ -40,7 +40,7 @@
 
     </RelativeLayout>
 
-    <ScrollView
+    <com.RobinNotBad.BiliClient.ui.widget.RoundScrollView
         android:id="@+id/scrollView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -79,6 +79,6 @@
                 android:textSize="11sp" />
 
         </LinearLayout>
-    </ScrollView>
+    </com.RobinNotBad.BiliClient.ui.widget.RoundScrollView>
 
 </RelativeLayout>

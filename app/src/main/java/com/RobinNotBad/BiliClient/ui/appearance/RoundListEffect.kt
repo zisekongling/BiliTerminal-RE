@@ -10,6 +10,7 @@ import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.RobinNotBad.BiliClient.ui.widget.RoundTopFade
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.PowerSavePolicy
@@ -27,7 +28,7 @@ import com.RobinNotBad.BiliClient.util.RoundScreenCompat
  * 整段消失。
  *
  * <h3>实现约束（性能红线，改这里之前先读）</h3>
- * - 效果只写 View 的变换属性（scaleX/scaleY/alpha/translationY），不 requestLayout、不加层，
+ * - 逐行效果只写 View 的变换属性（scaleX/scaleY/alpha/translationY），不 requestLayout、不加层，
  *   属性 setter 内部有等值短路，连续写同一个值几乎没有开销；
  * - 滚动回调里只做数学变换，全程零对象分配（坐标数组、扫描栈都在 State 里复用）；
  * - 容器扫描（全树走一遍）只挂在 OnGlobalLayoutListener 上，布局变化本来就不频繁；
@@ -98,8 +99,18 @@ object RoundListEffect {
         while (state.stack.isNotEmpty()) {
             val view = state.stack.removeAt(state.stack.size - 1)
             if (view.visibility != View.VISIBLE) continue
-            if (com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay.owns(view)) continue
+            if (com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay.owns(view)) {
+                if (view is RoundTopFade) view.isVerticalFadingEdgeEnabled = false
+                continue
+            }
             val kind = classify(view)
+            // 在实际裁切边界渐隐，覆盖高卡片和非线性正文。横向复用时撤销。
+            if (view is RoundTopFade) {
+                val length = RoundListEffectMath.topFadeLength(view.height, view.resources.displayMetrics.density)
+                val enabled = kind >= 0 && length > 0
+                if (view.isVerticalFadingEdgeEnabled != enabled) view.isVerticalFadingEdgeEnabled = enabled
+                if (enabled && view.verticalFadingEdgeLength != length) view.setFadingEdgeLength(length)
+            }
             if (kind >= 0) {
                 state.containers.add(Container(view, kind))
                 // 命中容器就不再下钻：列表嵌列表（如卡片里的横向封面轮播）不该被外层效果带动

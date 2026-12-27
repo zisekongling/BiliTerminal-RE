@@ -15,6 +15,13 @@ import org.junit.Test
  */
 class RoundListEffectMathTest {
 
+    @Test fun 上沿渐隐随密度换算且受小窗口限制() {
+        assertEquals(0, RoundListEffectMath.topFadeLength(0, 2f))
+        assertEquals(12, RoundListEffectMath.topFadeLength(96, 2f))
+        assertEquals(32, RoundListEffectMath.topFadeLength(360, 2f))
+        assertEquals(16, RoundListEffectMath.topFadeLength(360, 1f))
+    }
+
     @Test fun 缩小后圆心两侧不同高度的卡片仍保持原始行距() {
         val spacing = RoundListEffectMath.RowSpacing()
         for (direction in listOf(-1, 1)) {

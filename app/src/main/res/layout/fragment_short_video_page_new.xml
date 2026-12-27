@@ -381,7 +381,7 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <ScrollView
+            <com.RobinNotBad.BiliClient.ui.widget.RoundScrollView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_marginTop="4dp"
@@ -393,7 +393,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
-            </ScrollView>
+            </com.RobinNotBad.BiliClient.ui.widget.RoundScrollView>
         </LinearLayout>
     </FrameLayout>
 </FrameLayout>

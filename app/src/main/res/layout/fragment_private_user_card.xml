@@ -5,7 +5,7 @@
   圆角跟随主题 materialCardViewStyle（CardStyle），不写死。
   举报按钮默认 gone，由 OptionalFeatures.userReportLabel 决定（公开包不显示）。
 -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<com.RobinNotBad.BiliClient.ui.widget.RoundScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -116,4 +116,4 @@
 
     </LinearLayout>
 
-</ScrollView>
+</com.RobinNotBad.BiliClient.ui.widget.RoundScrollView>

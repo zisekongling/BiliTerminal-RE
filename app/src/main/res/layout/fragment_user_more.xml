@@ -6,7 +6,7 @@
     按钮用 ButtonStyle（单行 + 自动缩字），手表窄屏上不会折行；
     举报按钮默认 gone，由 OptionalFeatures.userReportLabel 决定是否显示。
 -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<com.RobinNotBad.BiliClient.ui.widget.RoundScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -66,4 +66,4 @@
             android:textSize="10sp"
             android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
-</ScrollView>
+</com.RobinNotBad.BiliClient.ui.widget.RoundScrollView>

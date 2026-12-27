@@ -52,7 +52,7 @@
             android:paddingHorizontal="@dimen/activity_padding_horizontal"
             android:id="@+id/linearLayout">
 
-            <androidx.recyclerview.widget.RecyclerView
+            <com.RobinNotBad.BiliClient.ui.widget.RoundRecyclerView
                 android:id="@+id/debug_var_list"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />

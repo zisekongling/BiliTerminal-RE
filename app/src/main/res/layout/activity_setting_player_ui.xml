@@ -46,7 +46,7 @@
     </RelativeLayout>
 
     <!-- 一类「点一下改一下」的设置：一列一节，一格一行（见 SettingPlayerUiActivity.rebuildRows） -->
-    <androidx.recyclerview.widget.RecyclerView
+    <com.RobinNotBad.BiliClient.ui.widget.RoundRecyclerView
         android:id="@+id/contentList"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -108,7 +108,7 @@
 
             </LinearLayout>
 
-            <androidx.recyclerview.widget.RecyclerView
+            <com.RobinNotBad.BiliClient.ui.widget.RoundRecyclerView
                 android:id="@+id/cardList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
