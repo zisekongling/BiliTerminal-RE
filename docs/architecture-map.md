@@ -2615,6 +2615,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **坑 6：左列显隐与长按倍速提示不能在 `hidecon` 里对单颗按钮硬写 `GONE`（26.12.08 修）**。`left_control` 与 `right_control` 一样随控制栏显隐一起切换；`hidecon` 若直接把 `text_speed` / `lock_btn` 置 `GONE`，当它们被用户放进组/收纳格时会被 `refreshEmptyGroups()` 误藏。现在未锁定态交由各自槽位父容器一起隐藏；长按加速时通过 `parkSpeedHintForLongPress()` / `unparkSpeedHintAfterLongPress()` 把 `text_speed` 临时停靠到 `lock_holder` 显示 `x 3.0`，松手、重排或锁定时还回原父容器，保证无论倍速按钮摆在哪一区或未摆放都能出提示。
 - **坑 7：设置页 `SettingPlayerUiActivity` 的单按钮与分组交互（26.12.08 修）**。① 每区末尾入口「＋ 添加按钮 / 分组」支持直接添加单按钮，或新建空组（收纳格）并直达组管理卡；单成员组也支持「拆成单个按钮」。② 卡片采用返回栈 `cardStack`（`cardTitle` / 返回键可回退上一级，切卡已可见时原地刷新不重播滑入动画）与 `layoutManager` 滚动位置恢复；`onResume` 仅在 `PLAYER_UI_LAYOUT` 存储串实际变化时才重建，避免下拉选值或选清晰度回来把列表重置到顶部。③ 单按钮菜单补齐「设置：%1$s」入口，越界的「往前/往后挪一格」不再露出。④ `PlayerButtonSlots` 的 `mirrorOf`/`moreButton` 统一用 `VectorImageButton` 兼容 pre-21 矢量图，横向展开条固定 `IconAlign.CENTER` 并保留最小 `2dp` 间距，仅在存在可见子项时展示 `stripHost`。
 - **播放器展开条与进度条（26.12.27）**。`PlayerControlLayout` 将左右按钮列边界换算到根布局，`PlayerSideStripPolicy` 从中间宽度扣除 2dp 间隙，单侧可用余下空间，两侧同时展开各用一半。`PlayerActivity.dispatchTouchEvent` 在展开时按下暂停自动隐藏，松开或取消重新计时，`PlayerButtonSlots` 的组按钮点击也会续时。`HighEnergyProgressBar` 有波形时预留底部 14dp 给视频轨道和指示点，触摸仍走整条 `SeekBar`。
+- **播放器侧栏尺寸和「更多」两端裁剪（26.12.27）**。`PlayerButtonSlots` 按槽位大小接收点按，严格 M3 的侧栏圆底通过 `strict_player_side_action` 每边内收 3dp，按压态共用同一边界。左右两列和底栏的分组展开条共用 `MaxWidthHorizontalScrollView`，4dp 留白归滚动容器。内容超宽时在布局阶段缓存内侧圆弧路径，`dispatchDraw` 抵消滚动偏移设置裁剪后再绘制子项。`PlayerStripClipDeviceTest` 覆盖首尾、中段、缩窄和内容重新放得下的情况。
 
 ### 7.72 「老是掉登录」：-101 不等于登出，刷新必须互斥且带待确认口令（26.11.22）
 
