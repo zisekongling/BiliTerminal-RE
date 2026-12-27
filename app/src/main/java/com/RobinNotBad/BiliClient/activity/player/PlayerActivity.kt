@@ -62,6 +62,7 @@ import com.RobinNotBad.BiliClient.player.ViewPointSkip
 import com.RobinNotBad.BiliClient.player.VodPrepareTimeoutPolicy
 import com.RobinNotBad.BiliClient.service.PlaybackService
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
+import com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
@@ -148,16 +149,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     // 槽位容器：按钮放哪几个、怎么排，由用户布局决定（见 player/PlayerButtonSlots.kt）
     internal lateinit var button_pool: LinearLayout
     internal lateinit var left_column_slots: LinearLayout
-    internal lateinit var left_group_scroll: HorizontalScrollView
+    internal lateinit var left_group_scroll: MaxWidthHorizontalScrollView
     internal lateinit var left_group_slots: LinearLayout
     internal lateinit var right_column_slots: LinearLayout
-    internal lateinit var right_group_scroll: HorizontalScrollView
+    internal lateinit var right_group_scroll: MaxWidthHorizontalScrollView
     internal lateinit var right_group_slots: LinearLayout
     internal lateinit var bottom_left_slots: LinearLayout
     internal lateinit var bottom_right_slots: LinearLayout
     internal lateinit var bottom_group_scroll: HorizontalScrollView
     internal lateinit var bottom_group_slots: LinearLayout
     internal var buttonSlots: PlayerButtonSlots? = null
+    internal var touchingOpenGroup = false
+        private set
 
     /** 四个区的容量是否已经按这台机器的实际可用尺寸量过（反馈 #453，一次页面生命周期里只量一次）。 */
     internal var capacityResolved = false
@@ -1620,8 +1623,21 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         // 系统取消手势时，GestureDetector 不保证转发 onDoubleTapEvent。
         if (ev.actionMasked == MotionEvent.ACTION_CANCEL) cancelPendingDoubleTap()
+        // 组内按钮会消费点击，横向滚动又会中途接管手势。在分发入口统一暂停，直到最后一指松开。
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && buttonSlots != null && layout_top.isShown &&
+            (left_group_scroll.isShown || right_group_scroll.isShown || bottom_group_scroll.isShown)
+        ) {
+            touchingOpenGroup = true
+            layout_control.removeCallbacks(hidecon)
+        }
         scaleFedByControlListener = false
         val handled = super.dispatchTouchEvent(ev)
+        if (touchingOpenGroup && (ev.actionMasked == MotionEvent.ACTION_UP ||
+                ev.actionMasked == MotionEvent.ACTION_CANCEL || (ev.actionMasked == MotionEvent.ACTION_DOWN && !handled))
+        ) {
+            touchingOpenGroup = false
+            if (layout_top.isShown && !isSeeking) autohideReset()
+        }
         val cardOpen = ::layout_card_bg.isInitialized && layout_card_bg.visibility == View.VISIBLE
         // 锁定态不补喂（26.11.21 反馈：锁屏后仍能缩放）。遮罩把 layout_control 藏起来以后，
         // 兜底投喂原样把双指事件交给 detector，等于绕过锁定；锁定的约定是「只留一个解锁图标」。

@@ -78,7 +78,7 @@ class PlayerNewProgressRenderer(
         val width = bar.width.toFloat()
         if (width <= 0f) return
         val fraction = if (bar.max <= 0) 0f else (bar.progress.toFloat() / bar.max).coerceIn(0f, 1f)
-        // 拖动时设计稿把轨道加粗到 5dp、滑块放大到 6dp。
+        // 指示点和描边一起算，拖动时也给上方波形留出间隔。
         val dragging = bar.isPressed || bar.isFocused
         val barHeight = (if (dragging) 5f else 3f) * scale * density
 
@@ -102,10 +102,10 @@ class PlayerNewProgressRenderer(
             canvas.drawRoundRect(rect, radius, radius, playedPaint)
         }
 
-        val thumbRadius = (if (dragging) 6f else 4f) * scale * density
+        val thumbRadius = (if (dragging) 4f else 3f) * scale * density
         val x = width * fraction
         canvas.drawCircle(x, centerY, thumbRadius, thumbFill)
-        thumbStroke.strokeWidth = 2f * scale * density
+        thumbStroke.strokeWidth = 1.5f * scale * density
         canvas.drawCircle(x, centerY, thumbRadius, thumbStroke)
 
         // 片段与点标记画在最上层：旧版由 HighEnergyProgressBar 自己画，customRenderer

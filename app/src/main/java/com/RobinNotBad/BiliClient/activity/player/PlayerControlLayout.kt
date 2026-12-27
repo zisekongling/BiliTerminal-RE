@@ -5,6 +5,7 @@ import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.text.SpannableString
 import android.text.Spanned
@@ -49,7 +50,6 @@ import com.RobinNotBad.BiliClient.player.speedLockState
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
-import com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -67,7 +67,7 @@ internal val PlayerActivity.strictStyle: Boolean get() = UiStyle.isStrict()
 
 /** 槽位布局和容量计算都接收 dp，统一按当前窗口的严格档尺寸换算。 */
 internal val PlayerActivity.sideCellDp: Float
-    get() = if (strictStyle) resources.getDimension(R.dimen.strict_control_size) / resources.displayMetrics.density else 28f
+    get() = if (strictStyle) resources.getDimension(R.dimen.strict_player_side_button_size) / resources.displayMetrics.density else 26f
 
 /** 严格 M3 底栏专用按钮尺寸（比侧栏及通用按钮紧凑，降低底栏占位）。 */
 private val PlayerActivity.strictBottomCellDp: Float
@@ -348,8 +348,9 @@ private fun PlayerActivity.initButtonSlots() {
     //（字幕列表回来、报错后选「切换清晰度」）会盖住解锁键。顺序与 XML 一致：遮罩在前、holder 在后。
     lock_overlay.bringToFront()
     lock_holder.bringToFront()
+    if (strictStyle) PlayerSlider.applyTo(seekbar_progress)
     val slots = PlayerButtonSlots(this, button_pool) { key -> buttonViewById(key) }
-    val sideIcon = if (strictStyle) resources.getDimension(R.dimen.strict_icon_size) / resources.displayMetrics.density else sideCellDp
+    val sideIcon = if (strictStyle) resources.getDimension(R.dimen.strict_player_side_icon_size) / resources.displayMetrics.density else sideCellDp
     slots.bind(
         PlayerUiLayout.Region.LEFT, left_column_slots, left_group_scroll, left_group_slots,
         sideCellDp, sideCellDp, sideIcon, sideIcon,
@@ -361,8 +362,8 @@ private fun PlayerActivity.initButtonSlots() {
         if (strictStyle) PlayerButtonSlots.IconAlign.CENTER else PlayerButtonSlots.IconAlign.END
     )
     // 底栏保留横向滚动，窄屏可滑到两侧的全部槽位。
-    val bottomWidth = if (strictStyle) strictBottomCellDp else 32f
-    val bottomHeight = if (strictStyle) strictBottomCellDp else 37f
+    val bottomWidth = if (strictStyle) strictBottomCellDp else 30f
+    val bottomHeight = if (strictStyle) strictBottomCellDp else 35f
     val iconWidth = if (strictStyle) strictBottomIconDp else bottomWidth
     val iconHeight = if (strictStyle) strictBottomIconDp else bottomHeight
     val gap = if (strictStyle) 2f else 3f
@@ -375,7 +376,8 @@ private fun PlayerActivity.initButtonSlots() {
         bottomWidth, bottomHeight, iconWidth, iconHeight, marginHorizontalDp = gap
     )
     buttonSlots = slots
-    // 展开/收起组会改变两侧列高，中线要重新对齐；展开条的层级与半屏上限也要跟着调整。
+    slots.onGroupClick = { autohideReset() }
+    // 展开/收起组会改变两侧列高，中线要重新对齐，展开条的层级与可用宽度也要跟着调整。
     slots.onLayoutChanged = {
         alignLeftControlToRight()
         applyLeftControlOrder()
@@ -604,8 +606,8 @@ private fun PlayerActivity.buttonViewById(key: String): View? = when (key) {
  */
 internal fun PlayerActivity.setSubtitleBottomMargin(marginDp: Float) {
     val lp = text_subtitle.layoutParams as RelativeLayout.LayoutParams
-    // 严格档的播放键、滑块随屏幕高度调整，字幕按两者相对原布局的增量向上避让。
-    val extra = if (strictStyle && marginDp == PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP) {
+    // 字幕按播放键、滑块相对原布局的高度变化避让。
+    val extra = if (marginDp == PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP) {
         btn_control.layoutParams.height + seekbar_progress.layoutParams.height - ToolsUtil.dp2px(37f + 20f)
     } else 0
     lp.bottomMargin = ToolsUtil.dp2px(marginDp) + extra
@@ -618,7 +620,7 @@ internal fun PlayerActivity.setSubtitleBottomMargin(marginDp: Float) {
  */
 internal fun PlayerActivity.refreshStrictControlsForScreen() {
     if (!strictStyle) return
-    PlayerSlider.applyTo(seekbar_progress)
+    if (newPlayerUi == null) PlayerSlider.applyTo(seekbar_progress)
     PlayerSlider.applyTo(seekbar_speed)
     PlayerSlider.applyTo(seekbar_volume)
     val playSize = resources.getDimensionPixelSize(R.dimen.strict_player_bottom_button_size)
@@ -634,38 +636,27 @@ internal fun PlayerActivity.refreshStrictControlsForScreen() {
     )
 }
 
-/**
- * 所有界面风格统一限制左右两侧「更多」展开条的长度：展开后靠中线的边缘停在屏幕二分之一处
- * （算上靠边留白与「更多」按钮所在列宽），超出的按钮在展开条内横向滑动。
- */
+/** 单侧展开可用到对侧按钮列，左右同时展开才平分中间的空位。 */
 internal fun PlayerActivity.updateSideGroupStripMaxWidths() {
-    val root = findViewById<View>(R.id.root_layout) ?: return
-    val rootWidth = if (root.width > 0) root.width else screen_width
-    if (rootWidth <= 0) return
-    updateSideGroupStripMaxWidth(left_control, left_column_slots, left_group_scroll, rootWidth, isLeft = true)
-    updateSideGroupStripMaxWidth(right_control, right_column_slots, right_group_scroll, rootWidth, isLeft = false)
-}
-
-private fun PlayerActivity.updateSideGroupStripMaxWidth(
-    control: View,
-    column: View,
-    stripHost: HorizontalScrollView,
-    rootWidth: Int,
-    isLeft: Boolean,
-) {
-    val maxScroll = stripHost as? MaxWidthHorizontalScrollView ?: return
-    val controlLp = control.layoutParams as? ViewGroup.MarginLayoutParams
-    val edgeMargin = controlLp?.let {
-        if (isLeft) maxOf(it.leftMargin, it.marginStart) else maxOf(it.rightMargin, it.marginEnd)
-    } ?: 0
-    val edgePadding = if (isLeft) control.paddingLeft else control.paddingRight
-    val columnLp = column.layoutParams as? ViewGroup.MarginLayoutParams
-    val columnMargins = columnLp?.let { it.leftMargin + it.rightMargin } ?: 0
-    val columnWidth = if (column.width > 0) column.width else ToolsUtil.dp2px(sideCellDp)
-    val stripLp = stripHost.layoutParams as? ViewGroup.MarginLayoutParams
-    val stripMargins = stripLp?.let { it.leftMargin + it.rightMargin } ?: 0
-    val occupied = edgeMargin + edgePadding + columnMargins + columnWidth + stripMargins
-    maxScroll.maxWidthPx = PlayerSideStripPolicy.maxStripWidthPx(rootWidth, occupied)
+    val root = findViewById<ViewGroup>(R.id.root_layout) ?: return
+    if (root.width <= 0) return
+    // 两列的父布局不同。把布局后的边界换到同一个坐标系，圆屏留白和文字实宽都已包含在内。
+    val bounds = Rect()
+    left_column_slots.getDrawingRect(bounds)
+    root.offsetDescendantRectToMyCoords(left_column_slots, bounds)
+    val leftEdge = bounds.right
+    right_column_slots.getDrawingRect(bounds)
+    root.offsetDescendantRectToMyCoords(right_column_slots, bounds)
+    val rightEdge = bounds.left
+    val maxWidth = PlayerSideStripPolicy.maxStripWidthPx(
+        containerWidthPx = root.width,
+        leftOccupiedPx = leftEdge,
+        rightOccupiedPx = root.width - rightEdge,
+        gapPx = ToolsUtil.dp2px(2f),
+        bothOpen = left_group_scroll.visibility == View.VISIBLE && right_group_scroll.visibility == View.VISIBLE,
+    )
+    left_group_scroll.maxWidthPx = maxWidth
+    right_group_scroll.maxWidthPx = maxWidth
 }
 
 /**
@@ -682,13 +673,15 @@ internal fun PlayerActivity.initLockUi() {
     // translationY 不改 layout bounds，不会自激。
     left_control.addOnLayoutChangeListener(alignOnLayoutChange)
     right_control.addOnLayoutChangeListener(alignOnLayoutChange)
-    // 根容器或任一侧列宽变化（如旋转、分屏、文字按钮显隐）时重算展开条的半屏上限。
+    // 根容器或任一侧列宽变化（如旋转、分屏、文字按钮显隐）时重算两列之间的可用宽度。
     val updateMaxWidthOnWidthChange = View.OnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-        if (right - left != oldRight - oldLeft) updateSideGroupStripMaxWidths()
+        if (left != oldLeft || right != oldRight) updateSideGroupStripMaxWidths()
     }
     findViewById<View>(R.id.root_layout)?.addOnLayoutChangeListener(updateMaxWidthOnWidthChange)
     left_column_slots.addOnLayoutChangeListener(updateMaxWidthOnWidthChange)
     right_column_slots.addOnLayoutChangeListener(updateMaxWidthOnWidthChange)
+    left_control.addOnLayoutChangeListener(updateMaxWidthOnWidthChange)
+    right_control.addOnLayoutChangeListener(updateMaxWidthOnWidthChange)
     // 调试按钮贴在左列上方，它自己的布局一变（显隐、尺寸）也要重贴一次；
     // translationY 不改 layout bounds，不会自激。
     btn_debug.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->

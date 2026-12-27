@@ -276,7 +276,7 @@ internal fun PlayerActivity.setVideoGestures() {
 
 internal fun PlayerActivity.autohideReset() {
     layout_control.removeCallbacks(hidecon)
-    layout_control.postDelayed(hidecon, 4000)
+    if (!touchingOpenGroup) layout_control.postDelayed(hidecon, 4000)
 }
 
 /**
