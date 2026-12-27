@@ -294,14 +294,17 @@ public class AsyncLayoutInflaterX {
      *
      * 为什么必须按「帧数」而不是「时间」驱动：低配手表单帧绘制耗时可能就超过动画总时长
      * （对方在 W527 上实测如此），纯时间型淡入会在第一帧绘制时就已经算完，观感仍是硬切。
-     * 因此取「3 帧」和「300ms」两个上限中的更小者：帧数保证至少跨 3 次绘制才到不透明，
-     * 时间上限只作兜底，防止极端情况下长时间停在半透明。
+     * 按 3 帧渐入，300ms 只做慢帧兜底。正常刷新时不让整页在开始滚动后还要持续半透明合成。
      *
      * @param view      刚 setContentView 上去的内容视图
      * @param cancelled 宿主是否已销毁的回调；返回 true 时立刻收尾（置为完全不透明）并停止续帧，
      *                  避免对已销毁页面持续请求下一帧
      */
     public static void fadeIn(@NonNull final View view, @Nullable final CancelledChecker cancelled) {
+        if (!SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.LOAD_TRANSITION, true)) {
+            view.setAlpha(1f);
+            return;
+        }
         view.setAlpha(0f);
         Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
             private final long startMs = SystemClock.uptimeMillis();
@@ -311,7 +314,7 @@ public class AsyncLayoutInflaterX {
             public void doFrame(long frameTimeNanos) {
                 frameCount++;
                 long elapsedMs = SystemClock.uptimeMillis() - startMs;
-                float alpha = Math.min(Math.min(frameCount / 3f, elapsedMs / 300f), 1f);
+                float alpha = fadeAlpha(frameCount, elapsedMs);
                 view.setAlpha(alpha);
                 if (alpha < 1f && (cancelled == null || !cancelled.isCancelled())) {
                     Choreographer.getInstance().postFrameCallback(this);
@@ -320,5 +323,9 @@ public class AsyncLayoutInflaterX {
                 }
             }
         });
+    }
+
+    static float fadeAlpha(int frameCount, long elapsedMs) {
+        return elapsedMs >= 300L ? 1f : Math.min(1f, frameCount / 3f);
     }
 }

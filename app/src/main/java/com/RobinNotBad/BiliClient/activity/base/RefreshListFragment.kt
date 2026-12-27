@@ -60,7 +60,6 @@ open class RefreshListFragment : BaseFragment() {
         swipeRefreshLayout.isRefreshing = true
         recyclerView = view.findViewById(R.id.recyclerView)
         recyclerView.setHasFixedSize(true)
-        recyclerView.setItemViewCacheSize(10)
         recyclerView.recycledViewPool.setMaxRecycledViews(0, 20)
         recyclerView.layoutManager = getLayoutManager()
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {

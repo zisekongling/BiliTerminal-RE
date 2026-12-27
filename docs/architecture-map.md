@@ -972,7 +972,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **无头部**（直接用 list 构造）：`adapter/video/VideoCardAdapter.kt:103` `getItemCount() = videoCardList.size`、`adapter/article/ArticleCardAdapter.kt:123`、`adapter/LiveCardAdapter.kt:64` → 起点就是 `lastSize`。26.10.04 修掉的 3 个搜索页（`SearchVideoFragment` / `SearchArticleFragment` / `SearchLiveFragment`）原来写成 `lastSize + 1`，是**真越界**（第 2 页起 `IndexOutOfBounds` / `Inconsistency detected`）。
 - **有头部**：`adapter/ReplyAdapter.kt:678-680` `replyList.size + 1`、`adapter/dynamic/UserDynamicAdapter.kt:115-117` `dynamicList.size + 1`、`activity/video/series/SeriesInfoActivity` 的内部 adapter `data.size + 1` → 这些调用点的 `+ 1` 是**对的**（`ReplyFragment.kt:250`、`UserDynamicFragment.kt:89`、`SeriesInfoActivity.kt:86`），已核实、别动。`adapter/user/FollowGroupAdapter.kt:125` 的 `groupPosition + 1` 是分组结构，同理。
 - **通知前必须先改数据，且同在主线程**：`ReplyFragment.kt:238` 的注释就是这个约定。反面教材是 `activity/video/series/UserSeriesActivity.kt`——原来只 `notifyItemRangeInserted(oldSize, seasonList.size)` 却**从没 `addAll` 进 adapter 的 list**，报出的数量和真实条数永远对不上；已改成记住第 1 页的 adapter、第 2 页起先 `seasonList.addAll(...)` 再通知（`adapter/video/SeriesCardAdapter.kt` 的 `seasonList` 因此由 `List` 放宽为 `MutableList`）。
-- 配套：`activity/RefreshListActivity` 的 `getRecyclerViewCacheSize()` / `getRecyclerViewPrefetchCount()` 来自 `PerformanceManager`，与 `notifyItemRangeInserted` 无关，别混为一谈。
+- 配套：`RotaryRecyclerView` 从 `PerformanceManager` 读取离屏位置缓存数，`RefreshListActivity` 另取预取数量。两者各自独立于 `notifyItemRangeInserted`。
 
 ### 7.10 设备档位参数的唯一出口：`PerformanceManager`（26.10.04 批次 3 整理）
 
@@ -2040,7 +2040,7 @@ setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别
 | 触发阈值 | `findLastVisibleItemPosition >= itemCount-4`，IDLE 也查 | 完全可见项 `>= itemCount-3` 且 `!canScrollVertically(1)` |
 | 空视图 | 有 `showEmptyView/hideEmptyView` | 有（`emptyView` / `showEmptyView` / `hideEmptyView` / `setOnEmptyRetry`，26.10.10 已补） |
 | 底部状态条 | 共用 `util/view/LoadMoreTipController`（「正在加载…」保持到加载结束；「没有更多了」2 秒自动收起，不是常驻横幅） | 同上（显示策略在 `util/view/LoadMoreTipPolicy`，纯函数带单测） |
-| 性能 | `PerformanceManager` 动态缓存 + 独立 RecycledViewPool | 固定 cacheSize 10、pool max 20 |
+| 性能 | `RotaryRecyclerView` 按性能档保留 0 / 1 / 2 个离屏位置，布局管理器另计预取 | 同左，类型 0 的复用池上限 20 |
 
 ### 8.3 Adapter 写法
 
@@ -2672,6 +2672,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **按钮和开关卡片（26.12.18）**。严格档的默认行数与内缩由 `ButtonStyle.Strict` 提供，`AppearanceApplier.applyStrict` 按按钮上下内缩补足可见高度，并沿用具体布局声明的行数、最小宽度与内缩。更新页和用户主页的固定高度按钮用 `CompactActionButton` 单行适配字号。带说明的开关卡片由 `SettingsSwitchContent` 统一提供留白，开关本身用 `Widget.ReBili.SettingsSwitch`。
 
 - **窗口首帧与液态玻璃（26.12.26）**。`BaseActivity.asyncInflate` 先提交正文解析，再显示加载页，回调只接受当前请求。`AppearanceApplier` 对严格档一次遍历完成外观和层级监听，内容替换时只处理加入的子树。`LiquidGlass` 按窗口尺寸、明暗、背景图像素版本、裁剪、遮罩和光晕参数弱引用最近一张底图，每个窗口各自管理着色器。普通容器从本层可见范围逐级累积滚动和裁剪，跳过屏外子树。缩放、位移、复杂裁剪及旧系统回到控件实际坐标，滚动层在绘制时补采样晚到的位移。
+- **列表首滑与正文淡入（26.12.27）**。`RotaryRecyclerView` 集中设置按位置缓存的离屏行数，使同类卡片尽早回到复用池。`AsyncLayoutInflaterX.fadeIn` 读取加载过渡开关，开启时按三帧淡入并以 300 毫秒兜底，关闭时直接显示正文。
 
 - **菜单行距和液态玻璃随动（26.12.18）**。`MenuActivity` 给相邻行留出 4dp，普通按钮已有的内缩计入间距。`LiquidGlass` 每个窗口共享一张背景纹理，`onPreDraw` 遇到 `ScrollView`、`NestedScrollView`、`HorizontalScrollView` 或 `RecyclerView` 时，把后代控件的透镜交给最近的滚动容器背景绘制。窗口层只画容器外的透镜。行和父布局的缩放计入透镜边界，整层越界拉伸由滚动容器统一处理。
 

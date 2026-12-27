@@ -69,7 +69,6 @@ open class RefreshMainActivity : InstanceActivity() {
         recyclerView = findViewById(R.id.recyclerView)
         recyclerView.layoutManager = getLayoutManager()
         recyclerView.setHasFixedSize(true)
-        recyclerView.setItemViewCacheSize(10)
         recyclerView.recycledViewPool.setMaxRecycledViews(0, 20)
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
