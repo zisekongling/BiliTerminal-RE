@@ -26,9 +26,10 @@ object RoundListEffectMath {
         fun dp(n: Int) = (n * density + .5f).toInt()
         return Edges(
             title + dp(if (list) 4 else 6),
-            if (fixedBottom) dp(10) else (height * .24f).toInt(),
-            title + dp(12),
-            if (fixedBottom) 0 else dp(30)
+            if (fixedBottom) dp(10) else (height * .22f).toInt(),
+            // 顶部按预览覆盖约 29%，大字顶栏最多延伸到 40%，中间保留清晰区。
+            if (title == 0) dp(12) else maxOf((height * .29f).toInt(), title + dp(12)).coerceAtMost(height * 2 / 5),
+            if (fixedBottom) 0 else (height * .18f).toInt()
         )
     }
 

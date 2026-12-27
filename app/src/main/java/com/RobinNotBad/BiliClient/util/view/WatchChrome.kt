@@ -222,12 +222,13 @@ object WatchChrome {
      */
     fun apply(activity: Activity) {
         if (!isTight(activity)) return
-        activity.findViewById<TextView>(R.id.pageName)?.let { capText(it) }
-        activity.findViewById<TextView>(R.id.timeText)?.let { capText(it) }
+        val bar = activity.findViewById<View>(R.id.top)
+        bar?.findViewById<TextView>(R.id.pageName)?.let { capText(it) }
+        bar?.findViewById<TextView>(R.id.timeText)?.let { capText(it) }
         if (activity.resources.configuration.screenHeightDp in 1..200) {
             val tightV = (1f * activity.resources.displayMetrics.density).toInt()
             listOf(R.id.pageName, R.id.timeText).forEach { id ->
-                val v = activity.findViewById<View>(id) ?: return@forEach
+                val v = bar?.findViewById<View>(id) ?: return@forEach
                 val lp = v.layoutParams as? ViewGroup.MarginLayoutParams ?: return@forEach
                 if (lp.topMargin > tightV || lp.bottomMargin > tightV) {
                     lp.topMargin = minOf(lp.topMargin, tightV)

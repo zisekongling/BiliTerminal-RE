@@ -12,6 +12,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.viewpager.widget.PagerAdapter
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.MenuActivity
+import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
+import com.RobinNotBad.BiliClient.activity.settings.TodoListActivity
 import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -99,13 +101,80 @@ class RoundScrollEdgesTest {
                     assertTrue(alpha(0) < 10)
                     assertTrue(alpha(top.height / 2) in 10..180)
                     assertEquals(255, alpha(scroll.height / 2))
-                    assertTrue(alpha(scroll.height - 1) in 115..160)
+                    assertTrue(alpha(scroll.height * 92 / 100) in 120..170)
+                    assertTrue(alpha(scroll.height - 1) < 10)
                     bitmap.recycle()
+                    // 让正文里的同名 timeText 明显低于时钟，再模拟多次离开和返回。
+                    val date = scroll.findViewById<View>(R.id.timeText)
+                    assertNotSame(top.findViewById<View>(R.id.timeText), date)
+                    date.layout(date.left, scroll.height, date.right, scroll.height + 40)
+                    activity.setRound()
+                }
+                inst.waitForIdleSync()
+                repeat(2) {
+                    ActivityScenario.launch(SettingMainActivity::class.java).use { inst.waitForIdleSync() }
+                    inst.waitForIdleSync()
+                    scene.onActivity { activity ->
+                        val top = activity.findViewById<View>(R.id.top)
+                        val list = activity.findViewById<RecyclerView>(R.id.recyclerView)
+                        assertTrue("顶栏点击区域不得覆盖正文", top.bottom in 1..(list.height * 2 / 5))
+                        assertTrue("标题下方应保留可滚动区域", list.paddingTop < list.height / 2)
+                        checkBounds(top, list)
+                    }
                 }
             }
         } finally {
             val edit = prefs.edit()
             old.forEach { (key, value) -> if (value == null) edit.remove(key) else edit.putBoolean(key, value) }
+            edit.commit()
+        }
+    }
+
+    @Test fun recommendationFillsWindowWithCustomInsets() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val prefs = SharedPreferencesUtil.getSharedPreferences()
+        val keys = listOf(SettingsKeys.UI_ROUND, SettingsKeys.POWER_SAVE_MODE, SettingsKeys.PADDING_TOP, SettingsKeys.PADDING_BOTTOM)
+        val old = keys.associateWith { prefs.all[it] }
+        try {
+            assertTrue(prefs.edit().putBoolean(keys[0], true).putBoolean(keys[1], false)
+                .putInt(keys[2], 3).putInt(keys[3], 4).commit())
+            ActivityScenario.launch(TodoListActivity::class.java).use { scene ->
+                val deadline = android.os.SystemClock.uptimeMillis() + 5000
+                var ready = false
+                while (!ready && android.os.SystemClock.uptimeMillis() < deadline) {
+                    inst.waitForIdleSync()
+                    scene.onActivity { ready = it.findViewById<View>(R.id.scrollView) != null }
+                }
+                assertTrue(ready)
+                scene.onActivity { activity ->
+                    activity.setContentView(R.layout.activity_simple_main_refresh)
+                    activity.findViewById<RecyclerView>(R.id.recyclerView).layoutManager = LinearLayoutManager(activity)
+                    activity.setRound()
+                }
+                inst.waitForIdleSync()
+                scene.onActivity { activity ->
+                    val content = activity.findViewById<View>(android.R.id.content)
+                    val top = activity.findViewById<View>(R.id.top)
+                    val list = activity.findViewById<RecyclerView>(R.id.recyclerView)
+                    val xy = IntArray(2)
+                    content.getLocationInWindow(xy)
+                    val start = xy[1]
+                    list.getLocationInWindow(xy)
+                    assertEquals("上沿", start, xy[1])
+                    assertEquals("下沿", start + content.height, xy[1] + list.height)
+                    assertTrue("用户设置仍应下移时钟", top.top > 0)
+                    assertTrue(list.paddingTop > top.bottom)
+                }
+            }
+        } finally {
+            val edit = prefs.edit()
+            old.forEach { (key, value) ->
+                when (value) {
+                    is Boolean -> edit.putBoolean(key, value)
+                    is Int -> edit.putInt(key, value)
+                    else -> edit.remove(key)
+                }
+            }
             edit.commit()
         }
     }

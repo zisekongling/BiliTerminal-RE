@@ -186,6 +186,25 @@ open class BaseActivity : AppCompatActivity() {
     protected fun userContentInsets(): RoundInsets.Insets =
         RoundInsets.Insets(userPaddingH, userPaddingT, userPaddingRight, userPaddingB)
 
+    /**
+     * 整页圆屏列表的留白随内容滚动。顶栏仍按用户设置下移，固定底栏和系统栏继续避让。
+     * 每次从设置的原值计算，不能把上次布局留下的边距再次累加。
+     */
+    internal fun prepareRoundViewport(root: View, top: View, fixedBottom: Boolean): Int {
+        val content = root.parent as? ViewGroup ?: return 0
+        if (content.id != android.R.id.content || !applyUserPaddingToContentContainer || readingBounds) return 0
+        val lp = top.layoutParams as? RelativeLayout.LayoutParams ?: return 0
+        if (lp.topMargin != userPaddingT) {
+            lp.topMargin = userPaddingT
+            top.layoutParams = lp
+        }
+        val bottom = if (fixedBottom) userPaddingB else 0
+        if (content.paddingTop != 0 || content.paddingBottom != bottom) {
+            content.setPadding(content.paddingLeft, 0, content.paddingRight, bottom)
+        }
+        return if (fixedBottom) 0 else userPaddingB
+    }
+
     override fun onCreate(@Nullable savedInstanceState: Bundle?) {
         val theme = SharedPreferencesUtil.getString(ColorScheme.PREF_KEY_THEME, ColorScheme.THEME_DEFAULT)
         // 「禁用返回键」为的是拦住手表自带的右滑返回；那只手势在窗口层直接 finish，不走 onBackPressed，
@@ -548,8 +567,10 @@ open class BaseActivity : AppCompatActivity() {
         WatchChrome.apply(this)
         val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
         applyTopbarCornerInset(roundMode)
-        val pagename = findViewById<TextView>(R.id.pageName)
-        val clock = findViewById<TextView>(R.id.timeText)
+        // 正文的发布时间也叫 timeText。顶栏置前后，整窗查找会先命中正文。
+        val bar = findViewById<ViewGroup>(R.id.top)
+        val pagename = bar?.findViewById<TextView>(R.id.pageName)
+        val clock = bar?.findViewById<TextView>(R.id.timeText)
         if (pagename != null) {
             pagename.maxLines = 1
             pagename.ellipsize = TextUtils.TruncateAt.END
@@ -584,7 +605,7 @@ open class BaseActivity : AppCompatActivity() {
                         ToolsUtil.dp2px(ROUND_TITLE_BLOCK_DP - ROUND_TITLE_SIBLING_DP)
                     else ToolsUtil.dp2px(ROUND_TITLE_BLOCK_DP)
                     val pnParams = newTopbarParams(pagename)
-                    val shareVisible = findViewById<View>(R.id.btn_share)?.visibility == View.VISIBLE
+                    val shareVisible = bar.findViewById<View>(R.id.btn_share)?.visibility == View.VISIBLE
                     if (pnParams is RelativeLayout.LayoutParams) {
                         // 有 5 份顶栏把标题约束在右侧按钮（分享 / 刷新 / 全屏）左边；圆屏下改成整体居中，
                         // 这些约束必须摘掉，否则 CENTER_HORIZONTAL 与 toStartOf 打架、位置随厂商实现漂移。
@@ -617,16 +638,14 @@ open class BaseActivity : AppCompatActivity() {
                         // 标题下推要看整条顶栏的最下边，而不只是时钟：紧屏大字号时分享按钮
                         // 可能比时钟高。topbarAction 本来就排在标题下面，不能反过来推高标题。
                         var lowest = clockView.bottom
-                        val bar = findViewById<ViewGroup>(R.id.top)
-                        if (bar != null) {
-                            for (i in 0 until bar.childCount) {
-                                val child = bar.getChildAt(i)
-                                if (child === pagename || child.id == R.id.topbarAction ||
-                                    child.visibility != View.VISIBLE) continue
-                                lowest = maxOf(lowest, child.bottom)
-                            }
+                        if (pagename.parent !== bar || clockView.parent !== bar || !bar.isAttachedToWindow) return@post
+                        for (i in 0 until bar.childCount) {
+                            val child = bar.getChildAt(i)
+                            if (child === pagename || child.id == R.id.topbarAction ||
+                                child.visibility != View.VISIBLE) continue
+                            lowest = maxOf(lowest, child.bottom)
                         }
-                        val share = findViewById<View>(R.id.btn_share)
+                        val share = bar.findViewById<View>(R.id.btn_share)
                         val shareRow = shareVisible && share != null && share.visibility == View.VISIBLE
                         if (shareRow) {
                             // 分享与标题同一行：下边只以时钟为准，右边界留给分享按钮。
