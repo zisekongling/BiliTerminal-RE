@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
@@ -261,7 +262,7 @@ class DownloadListActivity : RefreshListActivity() {
         // 弧本身不该有底——只在三行文字后面留一块，见下面 textStack 的背景。
         bar.background = null
         // 没有背景就没有轮廓，elevation 的投影也不该再出现（否则会在黑底位置留一圈灰影）
-        bar.elevation = 0f
+        ViewCompat.setElevation(bar, 0f)
 
         val gaugeHeight = RoundGaugeGeometry.viewHeightPx(diameter)
         // 弧和文字叠在同一块里：弧铺满整块，文字三行竖排、整体贴着碗底居中

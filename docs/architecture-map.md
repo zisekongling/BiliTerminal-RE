@@ -997,7 +997,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 | 链路 | 校验落点 | 失败处理 |
 | --- | --- | --- |
-| `util/UpdateManager.kt` → `downloadApk()` → `installApk()`（更新页走这条） | `writeResponseToFile` 之后、`onComplete` 之前 | **删掉下载的文件** + `onError("安装包校验失败：…")`。删文件是必须的：留残片会被下次 `Range` 续传当成"已下载一部分"，永远拼不出完整包 |
+| `util/UpdateManager.kt` → `downloadApk()` → `installApk()`（更新页走这条） | 完整写入之后、`onComplete` 之前 | 传输不完整不送验签；完整但验签失败时，`keepRejectedPackage` 尝试另存到 Download 或改名隔离，通过 `onError` 提示，不自动安装 |
 | `activity/DownloadActivity.kt` → `installApk()`（最老的「下成 `.bak` 再改名安装」链路） | 方法开头 | 返回 `false`，由调用方走既有「安装失败，已保存到下载文件夹」分支（该方法**不在主线程**，不要在里面弹 Toast） |
 
 - 判定规则：包名一致 **且** 签名集合与已安装应用一致（`GET_SIGNATURES` + `getPackageArchiveInfo`）。**读不到签名一律判定失败**（失败关闭）——`ApkVerifierTest` 专门锁住这条。
@@ -1693,7 +1693,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.69 更新包另存到 Download：MediaStore.Downloads 与「复制而非移动」（26.11.18 新增）
 
-- **落点**：`util/ApkDownloadStore.kt`（纯函数 `fileName(versionName, coexisting)` + `canSave(context)` + `saveToDownloads(context, source, fileName)`）；调用点在 `util/UpdateManager.kt` 的 `downloadApk` 里，**在 `ApkVerifier.verify` 通过之后、`onComplete` 之前**——验签不过的包绝不能出现在用户的 Download 里。
+- **落点**：`util/ApkDownloadStore.kt`（纯函数 `fileName(versionName, coexisting)` + `canSave(context)` + `saveToDownloads(context, source, fileName)`）；正常另存在 `util/UpdateManager.kt` 的 `downloadApk` 里，位于 `ApkVerifier.verify` 通过之后、`onComplete` 之前。验签拒绝时的单独保留路径见 §7.11。
+- **更新包续传（26.12.27）**：缓存旁的 `.resume` 记录 URL、版本、强 ETag 和总长，偏移取实际文件长度。续传请求带 `Range` 和 `If-Range`；206 的标记和区间必须与剩余部分一致，200 则直接用这份响应从头覆盖。已知总长时要核对实际字节数再报完成。交给安装器时用 Intent 的 `FLAG_GRANT_READ_URI_PERMISSION`，不向候选包另行授权。
 - **只复制、不移动**：缓存那份（`externalCacheDir/update/bili_terminal_update.apk`）继续承担三件事——Range 续传的起始偏移、`KEY_SILENT_UPDATE_VERSION` 的「已下载就不重下」、`AppStorageManager.updateApkFile` 的存储统计。挪去 Download 要连带改这三处，所以 26.11.18 按用户选定只复制（代价是同版本占两份空间）。
 - **API 29+ 走 `MediaStore.Downloads.EXTERNAL_CONTENT_URI`**：`insert(IS_PENDING=1)` → `openOutputStream` 写字节 → `update(IS_PENDING=0)`；中途失败必须 `delete(uri)`，否则文件管理器里留一个打不开的空壳。写之前先按 `DISPLAY_NAME=? AND RELATIVE_PATH="Download/"` 删同名旧包，免得重下时堆成「xxx (1).apk」。**别用 `DATA` 列拼路径、也别在 29+ 调 `Environment.getExternalStoragePublicDirectory` 写入**（分区存储下不可写）。
 - **API <29 只能裸写公共 Download**，需要 `WRITE_EXTERNAL_STORAGE`：能不能写用 `FileUtil.canWriteDirectory`（试写判据）判断，**不要查 `checkSelfPermission`**——ROM 上「权限给了但存储只读」查不出来。申请点在 `activity/settings/UpdateActivity.kt` 的 `storagePermissionLauncher`（仅 SDK 23–28，在 `startDownload()` 里、真正开始下载之前），**用户拒绝也照常下载安装**，只是不落 Download。

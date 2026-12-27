@@ -16,9 +16,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 object UpdateManager {
@@ -147,13 +145,12 @@ object UpdateManager {
 
     fun deleteOldApkFile() {
         try {
-            val apkFile = getApkFile()
-            if (apkFile?.exists() == true) {
-                apkFile.delete()
-            }
+            val apkFile = getApkFile() ?: return
+            apkFile.delete()
+            UpdateApkTransfer.metadataFile(apkFile).delete()
             // 校验被拒、又没另存成功的那份也一起清掉（见 [keepRejectedPackage]），
             // 否则它会一直躺在缓存目录里占空间，用户也没法从界面上看到它。
-            File(apkFile?.parentFile ?: return, REJECTED_APK_FILE_NAME).takeIf { it.exists() }?.delete()
+            File(apkFile.parentFile, REJECTED_APK_FILE_NAME).delete()
         } catch (e: Exception) {
         }
     }
@@ -332,7 +329,7 @@ object UpdateManager {
      *
      * 26.11.18 起，验签通过后还会**另存一份**到系统 Download（[ApkDownloadStore]），文件名带版本号：
      *
-     * @param versionName 版本号，只用于拼 Download 里的文件名；null 时用「未知版本」兜底
+     * @param versionName 版本号，用于匹配续传记录和拼 Download 里的文件名；null 时文件名用「未知版本」兜底
      * @param onSaved     另存成功后的回调，参数是给用户看的路径（Download/RE哔哩终端-26.11.17.apk）。
      *                    另存失败不会回调，也不影响更新本身的任何一步
      * @param saveToDownloads 验签通过后是否自动另存一份到系统 Download，默认 true。更新页的
@@ -354,36 +351,15 @@ object UpdateManager {
                 val apkDir = File(context.externalCacheDir ?: context.cacheDir, "update")
                 if (!apkDir.exists()) apkDir.mkdirs()
 
-                val existingFile = File(apkDir, APK_FILE_NAME)
-                var downloadedBytes = if (existingFile.exists()) existingFile.length() else 0L
-
-                val requestBuilder = Request.Builder().url(url).get()
-                if (downloadedBytes > 0) {
-                    requestBuilder.addHeader("Range", "bytes=$downloadedBytes-")
+                val result = UpdateApkTransfer.download(
+                    okHttpClient, url, versionName.orEmpty(), File(apkDir, APK_FILE_NAME),
+                    canceled = { downloadCanceled }
+                ) { bytes, total ->
+                    val fraction = if (total > 0) (bytes.toFloat() / total).coerceAtMost(0.9999f) else 0f
+                    CenterThreadPool.runOnUiThread { onProgress(DownloadProgress(bytes, total, fraction)) }
                 }
-
-                var response = okHttpClient.newCall(requestBuilder.build()).execute()
-
-                if (!response.isSuccessful && response.code() != 206) {
-                    // 请求失败：丢弃残片从头重试
-                    response.close()
-                    downloadedBytes = 0L
-                    existingFile.delete()
-                    val retryRequest = Request.Builder().url(url).get().build()
-                    response = okHttpClient.newCall(retryRequest).execute()
-                    if (!response.isSuccessful) {
-                        // 重试仍失败：body 不会有人读，必须显式关闭，否则连接不归还
-                        response.close()
-                        CenterThreadPool.runOnUiThread { onError(context.getString(R.string.text_update_download_failed, response.code().toString())) }
-                        return@run
-                    }
-                } else if (downloadedBytes > 0 && response.code() != 206) {
-                    // 服务器忽略 Range 头返回 200 全量：必须丢弃旧残片从头写，
-                    // 否则全量内容会被追加到残片之后，产出永久损坏的 APK
-                    existingFile.delete()
-                }
-
-                val result = writeResponseToFile(response, existingFile, onProgress)
+                val size = result.length()
+                CenterThreadPool.runOnUiThread { onProgress(DownloadProgress(size, size, 1f)) }
 
                 // 26.10.04 批次 4（E6）：交给系统安装器之前先自查包名与签名，不通过就把中文原因交给调用方展示。
                 // 26.11.21（反馈 #222）：**不再直接删包**——华为表上验签失败往往不是包的问题（商店/系统重签后
@@ -426,6 +402,15 @@ object UpdateManager {
 
                 CenterThreadPool.runOnUiThread { onComplete(result) }
             } catch (e: CancellationException) {
+            } catch (e: UpdateApkTransfer.Incomplete) {
+                CenterThreadPool.runOnUiThread {
+                    val reason = if (e.expected > 0) {
+                        context.getString(R.string.text_download_fail_incomplete, e.actual, e.expected)
+                    } else {
+                        context.getString(R.string.text_download_failed)
+                    }
+                    onError(reason)
+                }
             } catch (e: IOException) {
                 CenterThreadPool.runOnUiThread { onError(context.getString(R.string.text_update_download_failed, e.message)) }
             } catch (e: Exception) {
@@ -473,60 +458,6 @@ object UpdateManager {
         return null
     }
 
-    @Throws(IOException::class, CancellationException::class)
-    private fun writeResponseToFile(
-        response: okhttp3.Response,
-        file: File,
-        onProgress: (DownloadProgress) -> Unit
-    ): File {
-        val body = response.body() ?: throw IOException("响应体为空")
-        val remainingBytes = body.contentLength()
-        val inputStream: InputStream = body.byteStream()
-        val append = file.exists()
-        val outputStream = FileOutputStream(file, append)
-
-        val buffer = ByteArray(8192)
-        var bytesRead: Int
-        var totalRead = if (append) file.length() else 0L
-        
-        val totalSize = if (remainingBytes > 0) {
-            if (append) remainingBytes + totalRead else remainingBytes
-        } else {
-            0L
-        }
-        
-        var lastReportTime = System.currentTimeMillis()
-
-        try {
-            while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                if (downloadCanceled) {
-                    throw CancellationException("下载已取消")
-                }
-                outputStream.write(buffer, 0, bytesRead)
-                totalRead += bytesRead
-
-                val now = System.currentTimeMillis()
-                if (now - lastReportTime >= 200) {
-                    lastReportTime = now
-                    val progress = if (totalSize > 0) totalRead.toFloat() / totalSize.toFloat() else 0f
-                    CenterThreadPool.runOnUiThread {
-                        onProgress(DownloadProgress(totalRead, totalSize, progress.coerceIn(0f, 1f)))
-                    }
-                }
-            }
-            outputStream.flush()
-        } finally {
-            inputStream.close()
-            outputStream.close()
-            response.close()
-        }
-
-        CenterThreadPool.runOnUiThread {
-            onProgress(DownloadProgress(totalRead, totalRead, 1f))
-        }
-        return file
-    }
-
     fun cancelDownload() {
         downloadCanceled = true
     }
@@ -545,17 +476,9 @@ object UpdateManager {
 
         val intent = Intent(Intent.ACTION_VIEW)
         intent.setDataAndType(uri, "application/vnd.android.package-archive")
+        // 多个安装器时 resolveActivity 可能指向选择器；让系统随 Intent 向实际接收方临时授权。
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val resInfoList = context.packageManager.queryIntentActivities(intent, 0)
-            for (resolveInfo in resInfoList) {
-                val packageName = resolveInfo.activityInfo.packageName
-                context.grantUriPermission(packageName, uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            }
-        }
 
         // 这里的 context 不一定是 Activity（可能是 Service/Application），基类的 startActivity
         // 兜底覆盖不到，所以自己接一次：没有安装器的设备上点"安装"不该把进度条崩掉。
