@@ -50,6 +50,7 @@ import com.RobinNotBad.BiliClient.player.speedLockState
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -126,6 +127,7 @@ internal fun PlayerActivity.findview() {
     loading_text0 = findViewById(R.id.loading_text0)
     loading_text1 = findViewById(R.id.loading_text1)
     text_title = findViewById(R.id.text_title)
+    (text_title as? MarqueeTextView)?.keepMarqueeOnFocusLoss = true
     text_volume = findViewById(R.id.showsound)
     layout_volume = findViewById(R.id.layout_volume)
     seekbar_volume = findViewById(R.id.seekbar_volume)
