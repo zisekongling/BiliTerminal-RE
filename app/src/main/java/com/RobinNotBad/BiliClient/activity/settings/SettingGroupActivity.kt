@@ -1594,11 +1594,13 @@ class SettingGroupActivity : RefreshListActivity() {
      * 既不会丢设置，也不会被重新打开。旧位置（`SettingPrefActivity` 的「更新提醒」段）
      * 已同步移除，避免两个入口指向同一开关、状态还不同步。
      *
-     * 这里只放「会让通知栏响」的开关；「新动态数量检查」「消息数量检查」等只影响应用内红点、
+     * 这里放通知栏提醒及「夜深了」启动提醒；「新动态数量检查」「消息数量检查」等只影响应用内红点、
      * 不产生系统通知的项仍留在通用偏好，不搬过来——搬了会让用户以为关掉它们就不会有通知了。
      */
     private fun buildNotifyGroup() {
         title("通知开关")
+        // 设置搜索迁移到通知组，复用原存档键和默认值，让“夜深了”仍能直接关闭。
+        sections.add(NonPlayerSettings.row(SharedPreferencesUtil.NIGHT_REMINDER_ENABLE).switch(this))
         switch("新消息通知", getString(R.string.desc_private_msg_notify_enable),
             SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, true)
         switch("追番更新提醒", getString(R.string.desc_bangumi_update_notify_enable),
