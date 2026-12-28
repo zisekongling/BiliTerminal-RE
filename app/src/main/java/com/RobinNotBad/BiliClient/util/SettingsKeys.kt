@@ -105,7 +105,7 @@ object SettingsKeys {
     const val UI_LANDSCAPE = "ui_landscape"
     const val SPLASH_TEXT = "ui_splashtext"
     const val MARQUEE_ENABLE = "marquee_enable"
-    /** 圆屏列表效果（实验性）：圆屏模式下给滚动列表加曲率缩放与边缘淡出，见 `ui/appearance/RoundListEffect`。 */
+    /** 独立圆屏列表效果：给滚动列表加曲率缩放与逐行淡出，不受圆屏适配或省电模式控制。 */
     const val UI_ROUND_LIST_EFFECT = "ui_round_list_effect"
     /**
      * 视频卡片封面右下角的时长角标，**默认开**（26.11.29 用户拍板改为默认开启；原先默认关，

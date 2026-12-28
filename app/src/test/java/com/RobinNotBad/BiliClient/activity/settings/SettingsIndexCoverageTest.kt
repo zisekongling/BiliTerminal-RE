@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
 import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,6 +40,22 @@ class SettingsIndexCoverageTest {
 
     private val groups = AppearanceTree.GROUPS
     private val nodes = AppearanceTree.NODES
+
+    @Test
+    fun `圆屏适配和列表分别是布局分组里的独立搜索目标`() {
+        val round = AppearanceTree.node("round")!!
+        val list = AppearanceTree.node("round_list")!!
+        assertEquals(AppearanceTree.GROUP_LAYOUT, round.group)
+        assertEquals(round.group, list.group)
+        assertEquals(AppearanceTree.Kind.SWITCH, round.kind)
+        assertEquals(AppearanceTree.Kind.SWITCH, list.kind)
+        assertEquals(SettingsKeys.UI_ROUND, round.key)
+        assertEquals(SettingsKeys.UI_ROUND_LIST_EFFECT, list.key)
+        assertEquals(AppearanceTree.Effect.ROUND_MODE, round.effect)
+        assertEquals(AppearanceTree.Effect.ROUND_LIST, list.effect)
+        assertTrue("列表选择不能由圆屏适配关键词充当", "圆屏列表" !in round.keywords)
+        assertTrue("圆屏列表必须有独立搜索别名", "圆屏列表" in list.keywords)
+    }
 
     @Test
     fun `节点 id 全局唯一`() {

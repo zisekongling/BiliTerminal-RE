@@ -21,10 +21,13 @@ class PowerSavePolicyTest {
     }
 
     @Test
-    fun roundListEffectRequiresUserAndRoundAndNoPowerSave() {
-        assertTrue(PowerSavePolicy.allowRoundListEffect(userEnabled = true, roundEnabled = true, powerSave = false))
-        assertFalse(PowerSavePolicy.allowRoundListEffect(userEnabled = false, roundEnabled = true, powerSave = false))
-        assertFalse(PowerSavePolicy.allowRoundListEffect(userEnabled = true, roundEnabled = false, powerSave = false))
-        assertFalse(PowerSavePolicy.allowRoundListEffect(userEnabled = true, roundEnabled = true, powerSave = true))
+    @Suppress("DEPRECATION")
+    fun roundListEffectRespectsOnlyItsOwnSwitch() {
+        for (roundEnabled in listOf(false, true)) {
+            for (powerSave in listOf(false, true)) {
+                assertTrue(PowerSavePolicy.allowRoundListEffect(true, roundEnabled, powerSave))
+                assertFalse(PowerSavePolicy.allowRoundListEffect(false, roundEnabled, powerSave))
+            }
+        }
     }
 }

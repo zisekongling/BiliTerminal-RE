@@ -65,7 +65,7 @@ object AppearanceTree {
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE,
+        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, TOPBAR_CORNER_INSET, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
@@ -319,7 +319,12 @@ object AppearanceTree {
         Node(
             "round", GROUP_LAYOUT, Kind.SWITCH, R.string.section_ui_round,
             R.string.desc_setting_ui_round, SettingsKeys.UI_ROUND, default = "false",
-            effect = Effect.ROUND_MODE, keywords = "圆屏 圆形屏幕 圆屏列表 曲率 鱼眼"
+            effect = Effect.ROUND_MODE, keywords = "圆屏适配 圆形屏幕 圆屏布局"
+        ),
+        Node(
+            "round_list", GROUP_LAYOUT, Kind.SWITCH, R.string.setting_index_round_list,
+            R.string.desc_ui_round_list_effect, SettingsKeys.UI_ROUND_LIST_EFFECT, default = "false",
+            effect = Effect.ROUND_LIST, keywords = "圆屏列表 曲率 鱼眼"
         ),
         Node(
             "landscape", GROUP_LAYOUT, Kind.SWITCH, R.string.settingtext_settinggroupactivity_021,
