@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.28 播放器「更多」展开条单侧限宽至屏宽 70%（L0 已验，L2 待真机人工）**：收回 `9fa32a85` 单侧展开占满两列间余宽的做法，改为单侧展开时靠内一侧边缘停在自本侧起算屏宽的 70% 处，并保留坐标换算与防撞保护。`PlayerSideStripPolicy.maxStripWidthPx` 按单侧实际占用（`occupiedPx`）计算 `width * 70 / 100 - occupiedPx` 并与两列间可用空位（`width - occupiedPx - oppositeOccupiedPx - gapPx`）取小，双侧同时展开时各自退回屏幕 50% 中线以内并在中线两侧各退半个间隙；`PlayerControlLayout.updateSideGroupStripMaxWidths` 按左右列实测边界独立赋值，超出部分继续由 `MaxWidthHorizontalScrollView` 横向滚动承载。**L0**：`assembleStandardDebug` / `assembleCoexistDebug` 通过，`PlayerSideStripPolicyTest`（7/7）与 `PlayerUiLayoutTest`（54/54）在双 flavor 均全绿。**未验证（L2，交人工）**：真机方屏与圆屏展开右侧（及双侧）「更多」按钮组，确认单侧展开条左缘停在自右侧起算 70% 处、不顶左列，双侧同开互不重叠，且横滑切换按钮顺手无裁切异常。
+
 - **26.12.28 新增「3X 锁定」开关**。双版本各 6618 项单测通过。未验证：锁定后关闭开关能否恢复原倍速、隐藏按钮并阻止再次锁定（模拟器未就绪，设备测试已暂停）。
 
 - **26.12.28 搜索页顶部横滑选择条默认关闭**。L1 已验证，手表模拟器上的 26.12.28.7 共存调试包未设置该项时，搜索页可见控件树中没有 `headerPageSegments`，开启后重新进入可见。
@@ -33,8 +35,6 @@
   - [ ] **引导与批量操作（2 分钟）**：在新装测试包从引导卡片一键开启，返回后不改纵向，预览并确认。应六项全开、边距横 5 / 上 3 / 下 0，底部不多空一截；一键关闭应全关且三格归零。引导只显示横 5、纵 3 属正常；「布局与尺寸」的恢复默认保留圆屏列表，区别于引导重置。**AI 半自动**：单测验写入，人看回填后的画面。
   - [ ] **播放器与媒体（2 分钟）**：一键关闭后只开播放器控件，重播同一视频，再从「画面与手势」开启内接圆缩放。先是弧形控件配大画面，再缩入圆内；单切媒体项后重进听歌和短视频，表圈进度弧和安全区应随之切换。缩放默认关时四角可能被裁，属正常。**AI 判不了**：看视频四角及控件位置。
   - [ ] **通用页面和列表（2 分钟）**：开通用、关列表，重进长评论滚动，检查操作行、下载和更新页底栏、播放器按钮布局顶栏；有条件再对照系统漏报的圆表与两种伪装页。文字按键应在圆内，边缘渐隐和弧形滚动条仍在；反过来只开列表应只有逐行缩放淡出。停滚后滚动条隐藏正常。**AI 判不了**：看裁切、渐隐与滚动手感。
-
-- **26.12.28 播放器「更多」展开条限宽回屏幕 50% 中线（L0 已验，L2 待真机人工）**：收回 `9fa32a85` 单侧展开占满两列间余宽的做法，恢复「靠中线边缘止步屏宽二分之一」规则并保留坐标换算与防撞保护。`PlayerSideStripPolicy.maxStripWidthPx` 改为按单侧实际占用（`occupiedPx`）计算 `width / 2 - occupiedPx` 并与两列间可用空位（`width - occupiedPx - oppositeOccupiedPx - gapPx`）取小，双侧同时展开时在中线两侧各退半个间隙；`PlayerControlLayout.updateSideGroupStripMaxWidths` 改为左右两侧各自按实测边界独立赋值，超出部分继续由 `MaxWidthHorizontalScrollView` 横向滚动承载。**L0**：`assembleStandardDebug` / `assembleCoexistDebug` 通过，`PlayerSideStripPolicyTest`（7/7）与 `PlayerUiLayoutTest`（54/54）在双 flavor 均全绿。**未验证（L2，交人工）**：真机方屏与圆屏展开右侧（及双侧）「更多」按钮组，确认展开条左缘停在屏幕正中、不挡画面中央，且横滑切换按钮顺手无裁切异常。
 
 - **26.12.27 恢复独立「圆屏列表」开关并解除省电联动（反馈 #838，L0 已验，L2 待真机人工）**：在「界面与外观 → 布局与尺寸」恢复独立的 `ui_round_list_effect` 开关与搜索落点（`AppearanceTree` / `SettingGroupActivity`），与「圆屏适配」及省电模式解耦；`RoundListPreferences` 保留旧显式真/假值，仅缺键时按当前圆屏适配状态初始化一次并落盘；`RoundListEffect` 与 `RoundChoiceListOverlay` 将满圆结构（视口、渐隐、弧形滚动条）与逐行曲率/淡出分离，方屏单独开启「圆屏列表」同样生效且不改动顶栏/视口；`SettingsTransfer` 支持跨设备迁移独立列表偏好。**未验证（L2，交人工）**：真机圆/方屏分别验收「圆屏适配 × 圆屏列表 × 省电模式」组合下的顶栏透明、边缘渐隐与逐行曲率滚动手感。
 

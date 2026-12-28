@@ -644,7 +644,7 @@ internal fun PlayerActivity.refreshStrictControlsForScreen() {
     )
 }
 
-/** 左右两侧「更多」展开条限宽至屏幕中线（各自按本侧实测列宽计算，超出部分横向滑动）。 */
+/** 左右两侧「更多」展开条单侧限宽至屏宽 70%（双侧同开退回中线，各自按本侧实测列宽计算，超出部分横向滑动）。 */
 internal fun PlayerActivity.updateSideGroupStripMaxWidths() {
     val root = findViewById<ViewGroup>(R.id.root_layout) ?: return
     if (root.width <= 0) return
