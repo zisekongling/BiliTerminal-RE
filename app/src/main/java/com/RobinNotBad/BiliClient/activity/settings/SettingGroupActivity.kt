@@ -1607,6 +1607,8 @@ class SettingGroupActivity : RefreshListActivity() {
      * 读的时候又按 String 取，取不到就回退默认值——设置页显示的和实际用的会悄悄不一致。
      */
     private fun buildDisguiseGroup() {
+        // 隐私模式的搜索项已迁移至此分组；与搜索共用原存档键和默认值。
+        sections.add(NonPlayerSettings.row(SharedPreferencesUtil.PRIVACY_MODE).switch(this))
         title(getString(R.string.text_setting_disguise_group))
 
         switch(
