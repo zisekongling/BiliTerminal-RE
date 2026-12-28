@@ -96,8 +96,17 @@ public class Logu {
     /** 每行日志正文的长度上限，防止一条巨大的响应体把文件冲爆。 */
     private static final int MAX_LINE_CHARS = 4000;
 
-    private static final SimpleDateFormat TIME_FORMAT =
-            new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
+    private static final ThreadLocal<SimpleDateFormat> TIME_FORMAT = new ThreadLocal<SimpleDateFormat>() {
+        @Override
+        protected SimpleDateFormat initialValue() {
+            return new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US);
+        }
+    };
+
+    private static String formatNow() {
+        SimpleDateFormat fmt = TIME_FORMAT.get();
+        return fmt == null ? "" : fmt.format(new Date());
+    }
 
     /**
      * 落盘任务队列。
@@ -233,8 +242,11 @@ public class Logu {
 
     /** 把异常按错误级打出来（含堆栈），同时进 logcat 与日志文件。 */
     public static void e(String tag, String info, Throwable throwable) {
-        e(tag, info + " : " + throwable);
-        if (throwable != null) toFile("E", getCaller(), stackTraceOf(throwable));
+        String caller = getCaller();
+        String message = tag + ">" + info + " : " + throwable;
+        cat(Log.ERROR, caller, message);
+        toFile("E", caller, message);
+        if (throwable != null) toFile("E", caller, stackTraceOf(throwable));
     }
 
     private static String getCaller() {
@@ -389,7 +401,7 @@ public class Logu {
      */
     private static void toFile(String level, String caller, String text) {
         String sanitized = text == null ? null : LogSanitizer.sanitize(text);
-        String line = TIME_FORMAT.format(new Date()) + " " + level + " " + caller + " | " + shorten(sanitized);
+        String line = formatNow() + " " + level + " " + caller + " | " + shorten(sanitized);
         // 全量模式下 v/d/i 不再进环形缓冲，否则崩溃页附带的 W/E/F 会被刷掉
         if (!FULL_LOG_TO_PUBLIC || !isVerboseLevel(level)) recordToRing(line);
         if (FULL_LOG_TO_PUBLIC) {
@@ -408,7 +420,7 @@ public class Logu {
         // 不脱敏就直接落盘等于把它们写进 http.log。顺序与 [toFile] 一致——先脱敏、再 shorten()：
         // 若先截断再脱敏，超长行被截断后敏感值可能只剩前半截，脱敏就匹配不全、凭证反而漏出去。
         String sanitized = text == null ? null : LogSanitizer.sanitize(text);
-        String line = TIME_FORMAT.format(new Date()) + " " + level + " " + shorten(sanitized);
+        String line = formatNow() + " " + level + " " + shorten(sanitized);
         if (FULL_LOG_TO_PUBLIC) {
             PublicLogRecorder.record(line);
         } else {
@@ -518,12 +530,22 @@ public class Logu {
             long keep = MAX_FILE_BYTES / 2;
             long length = raf.length();
             if (length <= keep) return;
-            byte[] tail = new byte[(int) keep];
-            raf.seek(length - keep);
-            raf.readFully(tail);
-            raf.seek(0);
-            raf.write(tail);
-            raf.setLength(keep);
+            long readPos = length - keep;
+            long writePos = 0L;
+            byte[] buf = new byte[32 * 1024];
+            long remaining = keep;
+            while (remaining > 0) {
+                int toRead = (int) Math.min(buf.length, remaining);
+                raf.seek(readPos);
+                int read = raf.read(buf, 0, toRead);
+                if (read <= 0) break;
+                raf.seek(writePos);
+                raf.write(buf, 0, read);
+                readPos += read;
+                writePos += read;
+                remaining -= read;
+            }
+            raf.setLength(writePos);
         } catch (Exception ignored) {
         }
     }

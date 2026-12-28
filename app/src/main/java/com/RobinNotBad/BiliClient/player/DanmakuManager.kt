@@ -353,7 +353,9 @@ class DanmakuManager(
             BaseDanmaku.TYPE_SCROLL_RL to DanmakuRenderPolicy.effectiveMaxLines(st.maxLines, powerSave)
         )
         val overlap = hashMapOf(
+            BaseDanmaku.TYPE_SCROLL_RL to st.allowOverlap,
             BaseDanmaku.TYPE_SCROLL_LR to st.allowOverlap,
+            BaseDanmaku.TYPE_FIX_TOP to st.allowOverlap,
             BaseDanmaku.TYPE_FIX_BOTTOM to st.allowOverlap
         )
 

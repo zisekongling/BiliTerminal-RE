@@ -633,18 +633,19 @@ public class DynamicApi {
             String key = entry.getKey();
             long val = entry.getValue();
 
-            Pattern pattern = Pattern.compile("@" + Pattern.quote(key) + " ");  //昵称里可能带 .*[\ 等正则元字符，不转义会抛 PatternSyntaxException
-            Matcher matcher = pattern.matcher(content);
-            List<AtRange> mIndex = new ArrayList<>();
-            while (matcher.find()) {
-                int start = matcher.start();
+            String target = "@" + key + " ";
+            int targetLen = target.length();
+            int from = 0;
+            while (true) {
+                int start = content.indexOf(target, from);
+                if (start < 0) break;
                 // 不包含空格，我直接按照我抓的请求内容弄的
-                int end = matcher.end();
+                int end = start + targetLen;
                 AtRange range = new AtRange(start, end);
-                mIndex.add(range);
+                indexes.add(range);
                 uidIndexes.put(range, val);
+                from = end;
             }
-            indexes.addAll(mIndex);
         }
 
         ArrayList<AtRange> indexesList = new ArrayList<>(indexes);

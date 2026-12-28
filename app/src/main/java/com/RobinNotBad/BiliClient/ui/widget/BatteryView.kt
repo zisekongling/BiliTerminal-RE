@@ -18,7 +18,11 @@ class BatteryView @JvmOverloads constructor(
     private var mPower = 100
     private var mCharging = false
 
-    @SuppressLint("DrawAllocation")
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val strokeRect = Rect()
+    private val headRect = Rect()
+    private val fillRect = Rect()
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
@@ -44,18 +48,16 @@ class BatteryView @JvmOverloads constructor(
         val fillRight = ((batteryWidth - insidePadding) * powerPercent).toInt()
         val fillBottom = batteryHeight - insidePadding
 
-        val paint = Paint()
         paint.color = Color.WHITE
-        paint.isAntiAlias = true
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = strokeWidth.toFloat()
 
-        val stroke = Rect(padding, padding, batteryWidth, batteryHeight)
-        canvas.drawRect(stroke, paint)
+        strokeRect.set(padding, padding, batteryWidth, batteryHeight)
+        canvas.drawRect(strokeRect, paint)
 
         paint.style = Paint.Style.FILL
-        val head = Rect(batteryWidth, headTop, headRight, headBottom)
-        canvas.drawRect(head, paint)
+        headRect.set(batteryWidth, headTop, headRight, headBottom)
+        canvas.drawRect(headRect, paint)
 
         paint.strokeWidth = 0f
         paint.color = if (mCharging) Color.GREEN
@@ -63,8 +65,8 @@ class BatteryView @JvmOverloads constructor(
         else Color.WHITE
 
         if (powerPercent != 0f) {
-            val fill = Rect(fillLeft, fillTop, fillRight, fillBottom)
-            canvas.drawRect(fill, paint)
+            fillRect.set(fillLeft, fillTop, fillRight, fillBottom)
+            canvas.drawRect(fillRect, paint)
         }
     }
 

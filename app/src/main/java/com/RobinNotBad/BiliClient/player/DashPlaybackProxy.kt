@@ -53,8 +53,8 @@ class DashPlaybackProxy(
     private val resumeMs: Long = 0L,
     cacheDir: File? = null
 ) : Closeable {
-    private val http = client ?: mediaClient()
-    private val ownsPool = client == null
+    private val http = client ?: sharedMediaClient()
+    private val ownsPool = false
     private val activeCalls = mutableSetOf<Call>()
     private val server: ServerSocket
     private val path = "/" + UUID.randomUUID() + "/"
@@ -696,6 +696,16 @@ class DashPlaybackProxy(
             !android.os.Process.is64Bit()
         } else {
             android.os.Build.CPU_ABI != "arm64-v8a"
+        }
+
+        @Volatile
+        private var sharedMediaClientField: OkHttpClient? = null
+
+        private fun sharedMediaClient(): OkHttpClient {
+            sharedMediaClientField?.let { return it }
+            synchronized(this) {
+                return sharedMediaClientField ?: mediaClient().also { sharedMediaClientField = it }
+            }
         }
 
         private fun mediaClient(): OkHttpClient = NetWorkUtil.setOkHttpSsl(OkHttpClient.Builder())

@@ -676,7 +676,7 @@ public class PlayerApi {
         // 先试 v2（播放数据在 result.video_info），不可用再回退 v1（播放数据在 result）。
         // 回退判据见 PlayUrlFallbackPolicy 的 classifyBangumiBody。
         JSONObject body = requestBangumiPlayData(reqData.toString());
-        Logu.v(body.toString());
+        if (Logu.LOGV_ENABLED) Logu.v(body.toString());
 
         // v2 的播放数据在 result.video_info，v1 在 result 本身；统一由策略类取出。
         JSONObject data = PlayUrlFallbackPolicy.bangumiPayload(body);

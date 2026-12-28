@@ -58,7 +58,11 @@ class PrivateChatFragment : Fragment() {
     private var adapter: PrivateMsgAdapter? = null
 
     private var isLoadingMore = false
-    private var animTimer: Timer? = null
+    private val showWriteBtnRunnable = Runnable {
+        if (!isAdded || !::writeMsgBtn.isInitialized) return@Runnable
+        writeMsgBtn.startAnimation(getViewAnimation(writeMsgBtn, true, true))
+        writeMsgBtn.postDelayed({ animVisible = true }, 200)
+    }
     private var animVisible = true
 
     override fun onCreateView(
@@ -123,19 +127,8 @@ class PrivateChatFragment : Fragment() {
                                 }
                                 RecyclerView.SCROLL_STATE_IDLE -> {
                                     if (!animVisible) {
-                                        animTimer?.cancel()
-                                        animTimer = Timer()
-                                        animTimer!!.schedule(object : TimerTask() {
-                                            override fun run() {
-                                                activity?.runOnUiThread {
-                                                    if (!isAdded) return@runOnUiThread
-                                                    writeMsgBtn.startAnimation(
-                                                        getViewAnimation(writeMsgBtn, true, true)
-                                                    )
-                                                    writeMsgBtn.postDelayed({ animVisible = true }, 200)
-                                                }
-                                            }
-                                        }, 500)
+                                        writeMsgBtn.removeCallbacks(showWriteBtnRunnable)
+                                        writeMsgBtn.postDelayed(showWriteBtnRunnable, 500)
                                     }
                                 }
                             }
@@ -305,8 +298,9 @@ class PrivateChatFragment : Fragment() {
                     allMsg = PrivateMsgApi.getPrivateMsg(uid, sessionType, 15, 0, list[0].msgSeqno)
                     val newList = PrivateMsgApi.getPrivateMsgList(allMsg)
                     Collections.reverse(newList)
-                    for (i in 0 until PrivateMsgApi.getEmoteJsonArray(allMsg).length()) {
-                        emoteArray.put(PrivateMsgApi.getEmoteJsonArray(allMsg).getJSONObject(i))
+                    val emotes = PrivateMsgApi.getEmoteJsonArray(allMsg)
+                    for (i in 0 until emotes.length()) {
+                        emoteArray.put(emotes.getJSONObject(i))
                     }
                     activity?.runOnUiThread {
                         if (!isAdded) return@runOnUiThread
@@ -326,8 +320,9 @@ class PrivateChatFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        animTimer?.cancel()
-        animTimer = null
+        if (::writeMsgBtn.isInitialized) {
+            writeMsgBtn.removeCallbacks(showWriteBtnRunnable)
+        }
         super.onDestroyView()
     }
 }

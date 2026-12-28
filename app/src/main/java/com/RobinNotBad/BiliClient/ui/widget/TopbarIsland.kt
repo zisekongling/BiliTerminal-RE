@@ -143,9 +143,11 @@ object TopbarIsland {
      * 之后关掉圆屏适配不会连带关掉灵动岛。判据本身在 `IslandPolicy.resolveEnabled`。
      */
     private fun isEnabled(activity: Activity): Boolean {
-        // 总闸关着时一律不挂载，并把残留的 true 落回 false，避免存档状态与界面不一致。
+        // 总闸关着时一律不挂载；仅在残留 true 时才落回 false，避免每次 onStart 都无条件触发 SP 写盘。
         if (!IslandPolicy.FEATURE_ENABLED) {
-            SharedPreferencesUtil.putBoolean(SettingsKeys.TOPBAR_ISLAND, false)
+            if (SharedPreferencesUtil.getBoolean(SettingsKeys.TOPBAR_ISLAND, false)) {
+                SharedPreferencesUtil.putBoolean(SettingsKeys.TOPBAR_ISLAND, false)
+            }
             return false
         }
         val prefs = SharedPreferencesUtil.getSharedPreferences()

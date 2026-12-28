@@ -568,6 +568,7 @@ class RecommendActivity : RefreshMainActivity() {
                 var chosen: List<VideoCard> = emptyList()
                 var fallbackCandidate: List<VideoCard>? = null
 
+                val preFetchedTaste = if (rerank) tasteSignal() else null
                 for (attempt in 0..RecommendPagePolicy.MAX_DEDUP_SKIP_PAGES) {
                     if (generation != loadGeneration) return@run
                     if (requestAccountGeneration != NetWorkUtil.getAccountGeneration()) break
@@ -584,7 +585,7 @@ class RecommendActivity : RefreshMainActivity() {
                         curAppCursor = batch.nextAppCursor
                     }
                     if (batch.cards.isEmpty()) break
-                    val processed = postProcess(batch.cards, rerank, recent)
+                    val processed = postProcess(batch.cards, rerank, recent, preFetchedTaste)
                     val filtered = RecommendDedupStore.filterBatch(
                         processed,
                         sessionBvids,
@@ -787,7 +788,12 @@ class RecommendActivity : RefreshMainActivity() {
      * <p>公开构建里可选过滤原样返回，这一层等价于不存在。重排内部还会用画像里的 watchedBvids
      * 剔掉已看过的稿件。
      */
-    private fun postProcess(cards: List<VideoCard>, rerank: Boolean, recent: List<Long>): List<VideoCard> {
+    private fun postProcess(
+        cards: List<VideoCard>,
+        rerank: Boolean,
+        recent: List<Long>,
+        preFetchedTaste: RecommendTasteSignal? = null
+    ): List<VideoCard> {
         val filtered = OptionalFeatures.filterBlockedAuthors(cards)
         // 名单每次现读：设置页加完词就生效，不必让推荐页重进（SP 读一次是内存操作，不是 IO）
         val keywords = BlockedKeywordStore.list()
@@ -799,7 +805,7 @@ class RecommendActivity : RefreshMainActivity() {
             Logu.d("recommend", "关键词屏蔽 " + (filtered.size - visible.size) + " 条")
         }
         if (!rerank || visible.isEmpty()) return visible
-        return RecommendRerank.rerank(visible, tasteSignal(), recent)
+        return RecommendRerank.rerank(visible, preFetchedTaste ?: tasteSignal(), recent)
     }
 
     /**

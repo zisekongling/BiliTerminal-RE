@@ -58,6 +58,6 @@ class RadiusBackgroundSpanLabelTest {
             src.contains("canvas.drawText(text, start, end"),
         )
         assertTrue(src.contains("canvas.drawText(drawn,"))
-        assertTrue(src.contains("newPaint.measureText(drawn)"))
+        assertTrue(src.contains("paint.measureText(drawn)"))
     }
 }

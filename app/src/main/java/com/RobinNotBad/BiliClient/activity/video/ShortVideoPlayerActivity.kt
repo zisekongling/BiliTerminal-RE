@@ -264,6 +264,7 @@ class ShortVideoPlayerActivity : InstanceActivity() {
                     // 滑去详情页时信息流整页还在屏幕上，视频继续解码会让两页同时出帧，
                     // 真机上明显加重横滑负担；先暂停，滑回来再恢复。
                     shellAdapter.activeFeedFragment?.pauseForShellSwipe()
+                    shellAdapter.onDetailPageSelected(position)
                 }
             }
         })

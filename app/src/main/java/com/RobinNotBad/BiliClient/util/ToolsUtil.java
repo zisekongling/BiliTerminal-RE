@@ -62,21 +62,36 @@ public class ToolsUtil {
         return (int) (spValue * metrics.scaledDensity + 0.5f);
     }
 
+    private static final char[] HEX_CHARS = "0123456789abcdef".toCharArray();
+    private static final ThreadLocal<MessageDigest> MD5_DIGEST = new ThreadLocal<MessageDigest>() {
+        @Override
+        protected MessageDigest initialValue() {
+            try {
+                return MessageDigest.getInstance("MD5");
+            } catch (NoSuchAlgorithmException e) {
+                throw new RuntimeException("没有md5这个算法！", e);
+            }
+        }
+    };
+
     public static String md5(String plainText) {
-        byte[] secretBytes;
-        try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
-            md.update(plainText.getBytes(StandardCharsets.UTF_8));
-            secretBytes = md.digest();
-        } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("没有md5这个算法！");
+        MessageDigest md = MD5_DIGEST.get();
+        if (md == null) {
+            try {
+                md = MessageDigest.getInstance("MD5");
+            } catch (NoSuchAlgorithmException e) {
+                throw new RuntimeException("没有md5这个算法！", e);
+            }
         }
-        StringBuilder md5code = new StringBuilder(new BigInteger(1, secretBytes).toString(16));
-        int pad = 32 - md5code.length();
-        if (pad > 0) {
-            md5code.insert(0, "00000000000000000000000000000000", 0, pad);
+        md.reset();
+        byte[] secretBytes = md.digest(plainText.getBytes(StandardCharsets.UTF_8));
+        char[] out = new char[secretBytes.length * 2];
+        for (int i = 0; i < secretBytes.length; i++) {
+            int v = secretBytes[i] & 0xFF;
+            out[i * 2] = HEX_CHARS[v >>> 4];
+            out[i * 2 + 1] = HEX_CHARS[v & 0x0F];
         }
-        return md5code.toString();
+        return new String(out);
     }
 
 
