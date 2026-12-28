@@ -5,9 +5,11 @@ uniform float4 panel;
 uniform float radius;
 uniform float density;
 uniform float pressed;
-// 玻璃底色 / 高光 / 亮度上限由 Kotlin 侧按亮暗主题角色传入（暗色压暗、亮色提亮）。
+// 玻璃底色 / 增益 / 高光 / 亮度上下限由 Kotlin 侧按亮暗主题角色传入，避免亮色过曝与暗色欠曝。
+uniform float imageGain;
 uniform float3 tint;
 uniform float3 gleamColor;
+uniform float lumaFloor;
 uniform float lumaCap;
 
 half4 main(float2 point) {
@@ -31,12 +33,19 @@ half4 main(float2 point) {
         image.b = backdrop.eval(uv - spread).b;
     }
 
-    // 只给向光侧和对侧的窄边提亮，面内压暗亮背景，让前景保持可读。
+    // 只给向光侧和对侧的窄边提亮；面内按亮暗双端亮度夹取，兼顾通透度与文字可读性。
     float light = dot(normal, float2(-0.60, -0.80));
     float rim = 1.0 - smoothstep(0.0, 1.45 * density, distanceIn);
     float gleam = (0.12 + 0.54 * abs(light)) * rim + edge * max(light, 0.0) * 0.12;
-    float3 glass = float3(image) * 0.66 + tint;
-    glass *= min(1.0, lumaCap / max(dot(glass, float3(0.2126, 0.7152, 0.0722)), 0.001));
+    float3 glass = float3(image) * imageGain + tint;
+    float luma = max(dot(glass, float3(0.2126, 0.7152, 0.0722)), 0.001);
+    if (luma < lumaFloor) {
+        float lift = clamp((lumaFloor - luma) / max(1.0 - luma, 0.001), 0.0, 1.0);
+        glass = mix(glass, gleamColor, lift);
+    } else if (luma > lumaCap) {
+        glass *= lumaCap / luma;
+    }
+    glass = clamp(glass, 0.0, 1.0);
     glass = mix(glass, gleamColor, gleam + pressed * 0.08);
-    return half4(half3(glass), 1.0);
+    return half4(half3(clamp(glass, 0.0, 1.0)), 1.0);
 }

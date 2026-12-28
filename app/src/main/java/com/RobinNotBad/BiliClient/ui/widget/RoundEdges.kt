@@ -14,7 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
 
-/** 只处理滚动子项，固定栏、下拉刷新指示器和窗口壁纸不参与合成。 */
+/** 连同视图自身背景层（含液态玻璃面板）一并按视口渐隐，固定栏、下拉刷新指示器和窗口壁纸位于外层不参与合成。 */
 internal interface RoundEdgeHost {
     var roundEdges: RoundEdges?
 }
@@ -25,10 +25,16 @@ open class RoundScrollView @JvmOverloads constructor(
     defStyleAttr: Int = android.R.attr.scrollViewStyle
 ) : ScrollView(context, attrs, defStyleAttr), RoundEdgeHost {
     override var roundEdges: RoundEdges? = null
+        set(value) {
+            field = value
+            // 无背景时 ViewGroup 默认 WILL_NOT_DRAW=true 会跳过 draw(Canvas) 直走 dispatchDraw；
+            // 挂载圆屏渐隐后必须清掉该标记，才能连同 LiquidGlass 等背景层一起经过 EdgeMask。
+            if (value != null && willNotDraw()) setWillNotDraw(false)
+        }
 
-    override fun dispatchDraw(canvas: Canvas) {
-        val edges = roundEdges ?: return super.dispatchDraw(canvas)
-        edges.draw(this, canvas) { super.dispatchDraw(canvas) }
+    override fun draw(canvas: Canvas) {
+        val edges = roundEdges ?: return super.draw(canvas)
+        edges.draw(this, canvas) { super.draw(canvas) }
     }
 }
 
@@ -38,10 +44,14 @@ open class RoundRecyclerView @JvmOverloads constructor(
     defStyleAttr: Int = androidx.recyclerview.R.attr.recyclerViewStyle
 ) : RecyclerView(context, attrs, defStyleAttr), RoundEdgeHost {
     override var roundEdges: RoundEdges? = null
+        set(value) {
+            field = value
+            if (value != null && willNotDraw()) setWillNotDraw(false)
+        }
 
-    override fun dispatchDraw(canvas: Canvas) {
-        val edges = roundEdges ?: return super.dispatchDraw(canvas)
-        edges.draw(this, canvas) { super.dispatchDraw(canvas) }
+    override fun draw(canvas: Canvas) {
+        val edges = roundEdges ?: return super.draw(canvas)
+        edges.draw(this, canvas) { super.draw(canvas) }
     }
 }
 
@@ -50,16 +60,24 @@ class RoundEdges internal constructor(view: View) {
     private val mask = RoundChoiceListOverlay.EdgeMask()
     private val viewport = RoundChoiceListOverlay.Viewport(view.paddingTop, view.paddingBottom)
     private var fullPage = false
+    private var topFade = 0
+    private var bottomFade = 0
 
     internal inline fun draw(view: ViewGroup, canvas: Canvas, content: () -> Unit) {
         // 固定页签和弹层只在还能滚动的一侧渐隐，首末项仍能完整露出。
+        val top: Int
+        val bottom: Int
         if (!fullPage) {
             val length = minOf(view.height / 8, (16f * view.resources.displayMetrics.density + .5f).toInt())
-            val start = if (view.canScrollVertically(-1)) length else 0
-            val end = if (view.canScrollVertically(1)) length else 0
-            if (start == 0 && end == 0) return content()
-            mask.update(view.height, start, end)
+            top = if (view.canScrollVertically(-1)) length else 0
+            bottom = if (view.canScrollVertically(1)) length else 0
+        } else {
+            top = topFade
+            bottom = bottomFade
         }
+        if (top == 0 && bottom == 0) return content()
+        // 每次绘制按当前真实高度更新遮罩，避免 expand 后首次重绘沿用旧高度导致底部裁切或错位。
+        mask.update(view.height, top, bottom)
         mask.draw(canvas, view.width, view.scrollY, content)
     }
 
@@ -102,8 +120,11 @@ class RoundEdges internal constructor(view: View) {
             else -> !fullPage
         }
         if (clips) view.clipToPadding = false
+        if (view.willNotDraw()) view.setWillNotDraw(false)
         fullPage = true
-        mask.update(view.height, spec.topFade, spec.bottomFade)
+        topFade = spec.topFade
+        bottomFade = spec.bottomFade
+        mask.update(view.height, topFade, bottomFade)
         RoundChoiceListOverlay.syncRoundEdgeScrollbar(activity, view, root)
     }
 }

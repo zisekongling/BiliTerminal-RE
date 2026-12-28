@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.ui.widget
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -238,7 +239,7 @@ internal object RotaryEncoderSupport {
             probe("控件级：位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
         }
-        dispatchScroll(scrollTarget, dy, if (scrollTarget === view) smoothScrollBy else null)
+        dispatchScroll(scrollTarget, dy, if (scrollTarget === view) smoothScrollBy else null, event.eventTime)
         if (requestFocus) view.requestFocus()
         return true
     }
@@ -308,7 +309,7 @@ internal object RotaryEncoderSupport {
                 )
                 return runFramework()
             }
-            dispatchScroll(scrollTarget, dy)
+            dispatchScroll(scrollTarget, dy, eventTimeMs = event.eventTime)
             probePerView(
                 "接管祖先：落点滚不动，改滚外层容器", view, event,
                 "target=" + scrollTarget.javaClass.simpleName + " dy=" + dy + " multiple=" + multiple
@@ -338,7 +339,7 @@ internal object RotaryEncoderSupport {
                     probePerView("滚轮：整格量位移为 0，交回框架", view, event, "ratio=$ratio multiple=$multiple")
                     return runFramework()
                 }
-                dispatchScroll(view, dy, smoothScrollBy)
+                dispatchScroll(view, dy, smoothScrollBy, event.eventTime)
                 probePerView(
                     "滚轮：整格量按量级换算（列表保量级、阅读容器封顶）", view, event,
                     "ratio=$ratio dy=$dy multiple=$multiple cap=$cap factor=$factor"
@@ -354,7 +355,8 @@ internal object RotaryEncoderSupport {
             val frameworkDelta = scrollOffset() - before
             if (RotaryEventPolicy.shouldConsumeAfterFramework(frameworkHandled, frameworkDelta != 0)) {
                 val topUp = RotaryEventPolicy.topUpDelta(target, frameworkDelta)
-                if (topUp != 0) dispatchScroll(view, topUp, smoothScrollBy)
+                if (topUp != 0) dispatchScroll(view, topUp, smoothScrollBy, event.eventTime)
+                else if (frameworkDelta != 0) emitScrollHaptic(view, event.eventTime)
                 probePerView(
                     "滚轮：细量框架先跑后补差额", view, event,
                     "ratio=$ratio target=$target frameworkDelta=$frameworkDelta topUp=$topUp multiple=$multiple"
@@ -368,7 +370,7 @@ internal object RotaryEncoderSupport {
                 )
                 return false
             }
-            dispatchScroll(view, target, smoothScrollBy)
+            dispatchScroll(view, target, smoothScrollBy, event.eventTime)
             probePerView(
                 "滚轮：细量框架没动，App 接管", view, event,
                 "ratio=$ratio target=$target multiple=$multiple factor=$factor"
@@ -398,13 +400,14 @@ internal object RotaryEncoderSupport {
 
             val topUp = RotaryEventPolicy.topUpDelta(target, frameworkDelta)
             if (topUp == 0) {
+                emitScrollHaptic(view, event.eventTime)
                 probePerView(
                     "系统优先：框架已滚够", view, event,
                     "target=$target frameworkDelta=$frameworkDelta multiple=$multiple"
                 )
                 return true
             }
-            dispatchScroll(view, topUp, smoothScrollBy)
+            dispatchScroll(view, topUp, smoothScrollBy, event.eventTime)
             probePerView(
                 "系统优先：框架滚得不够，补足差额", view, event,
                 "target=$target frameworkDelta=$frameworkDelta topUp=$topUp multiple=$multiple"
@@ -420,7 +423,7 @@ internal object RotaryEncoderSupport {
             )
             return false
         }
-        dispatchScroll(view, target, smoothScrollBy)
+        dispatchScroll(view, target, smoothScrollBy, event.eventTime)
         probePerView("补位：框架没动，App 接管", view, event, "target=$target multiple=$multiple")
         return true
     }
@@ -468,7 +471,7 @@ internal object RotaryEncoderSupport {
             probe("兜底：位移为 0，不吞事件", event, "target=${target.javaClass.simpleName} multiple=$multiple")
             return false
         }
-        if (!dispatchScroll(target, dy)) return false
+        if (!dispatchScroll(target, dy, eventTimeMs = event.eventTime)) return false
         probe("兜底：滚动成功", event, "dy=$dy target=${target.javaClass.simpleName}")
         return true
     }
@@ -637,7 +640,9 @@ internal object RotaryEncoderSupport {
             return false
         }
         if (view is RotaryRecyclerView && view.requestNextPage(dy)) return true
+        val canMove = canScrollInDirection(view, dy)
         smoothScrollBy(dy)
+        if (canMove) emitScrollHaptic(view, event.eventTime)
         if (requestFocus) view.requestFocus()
         return true
     }
@@ -677,7 +682,9 @@ internal object RotaryEncoderSupport {
             return false
         }
         if (view is RotaryRecyclerView && view.requestNextPage(dy)) return true
+        val canMove = canScrollInDirection(view, dy)
         smoothScrollBy(dy)
+        if (canMove) emitScrollHaptic(view, event.eventTime)
         probe(
             "兼容兜底：滚轮源框架不会处理（NestedScrollView 只认 AXIS_SCROLL），App 接管", event,
             "view=" + view.javaClass.simpleName + " dy=" + dy + " multiple=" + multiple +
@@ -712,6 +719,7 @@ internal object RotaryEncoderSupport {
             }
             val topUp = RotaryEventPolicy.topUpDelta(target, frameworkDelta)
             if (topUp != 0) smoothScrollBy(topUp)
+            emitScrollHaptic(view, event.eventTime)
             return true
         }
 
@@ -720,7 +728,9 @@ internal object RotaryEncoderSupport {
             return false
         }
         if (view is RotaryRecyclerView && view.requestNextPage(target)) return true
+        val canMove = canScrollInDirection(view, target)
         smoothScrollBy(target)
+        if (canMove) emitScrollHaptic(view, event.eventTime)
         return true
     }
 
@@ -755,7 +765,9 @@ internal object RotaryEncoderSupport {
             )
             return false
         }
+        val canMove = canScrollInDirection(target, dy)
         if (!smoothScrollVertically(target, dy)) return false
+        if (canMove) emitScrollHaptic(target, event.eventTime)
         probe(
             "兼容兜底：滚轮源、容器框架不处理（NestedScrollView 只认 AXIS_SCROLL），App 接管", event,
             "target=${target.javaClass.simpleName} dy=$dy multiple=$multiple ratio=${rawScrollRatio(event)}"
@@ -787,7 +799,9 @@ internal object RotaryEncoderSupport {
             probe("兼容：位移为 0，不吞事件", event, "target=${target.javaClass.simpleName} multiple=$multiple")
             return false
         }
+        val canMove = canScrollInDirection(target, dy)
         if (!smoothScrollVertically(target, dy)) return false
+        if (canMove) emitScrollHaptic(target, event.eventTime)
         if (successProbed.compareAndSet(false, true)) {
             probe("兼容：滚动成功（本进程首次）", event, "dy=$dy target=${target.javaClass.simpleName}")
         }
@@ -918,7 +932,7 @@ internal object RotaryEncoderSupport {
         val rect = Rect()
         val cached = cachedTargetRef?.get()
         if (cached != null && generateSequence<View>(cached) { it.parent as? View }.any { it === root } &&
-            isScrollable(cached) && isCandidateVisible(cached, rect)
+            !isInsideOffscreenPagerPage(cached) && isScrollable(cached) && isCandidateVisible(cached, rect)
         ) {
             return cached
         }
@@ -938,16 +952,13 @@ internal object RotaryEncoderSupport {
     private fun scanScrollTarget(view: View, rect: Rect, stats: ScanStats): View? {
         if (view is ViewGroup) stats.groups++
         if (stats.shortList == null && view is RotaryRecyclerView && view.canLoadNext() &&
-            (view.adapter?.itemCount ?: 0) > 0 && isCandidateVisible(view, rect)
+            (view.adapter?.itemCount ?: 0) > 0 && !isInsideOffscreenPagerPage(view) && isCandidateVisible(view, rect)
         ) stats.shortList = view
         if (isScrollable(view)) {
             stats.scrollable++
             when {
-                // 先判几何可见：只要与窗口有交集就一定是用户看得见的那个（含翻页过程中的两页），
-                // 不受 ViewPager 子序号与页号对不对得上的影响。
-                isCandidateVisible(view, rect) -> return view
-                // 再排除离屏页：宽松轮（只看 isShown）正是 #228 / #205 那类「滚了没反应」的来源。
                 isInsideOffscreenPagerPage(view) -> stats.offscreenPage++
+                isCandidateVisible(view, rect) -> return view
                 !view.isShown -> stats.hidden++
                 else -> {
                     stats.noOverlap++
@@ -970,10 +981,10 @@ internal object RotaryEncoderSupport {
      * 「在当前页转表冠，看不见的那一页在后台滚，当前页纹丝不动」——事件还被吞掉。返回 false 之后
      * 事件冒泡到 DecorView 的兜底（[handlePage]），由它按「当前页」重新选目标。
      *
-     * 已布局的控件以实际可见区域为准，避免依赖 ViewPager 的子控件序号推断页号。
+     * 先按 `ViewPager.currentItem` 排除正在退场或离屏的旧页，避免翻页落位瞬间仍误命旧页。
      */
     internal fun isOffscreenPageWidget(view: View): Boolean =
-        if (view.isLaidOut) !isCandidateVisible(view, Rect()) else isInsideOffscreenPagerPage(view)
+        isInsideOffscreenPagerPage(view) || (view.isLaidOut && !isCandidateVisible(view, Rect()))
 
     /**
      * 这个 View 是否躺在 ViewPager 的非当前页里。
@@ -988,7 +999,16 @@ internal object RotaryEncoderSupport {
         while (true) {
             val parent = child.parent ?: return false
             if (parent !is ViewGroup) return false
-            if (parent is ViewPager) return parent.indexOfChild(child) != parent.currentItem
+            if (parent is ViewPager) {
+                val adapter = parent.adapter as? com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
+                val currentRoot = adapter?.getFragment(parent.currentItem)?.view
+                if (currentRoot != null) return child !== currentRoot
+                return if (parent.childCount == parent.adapter?.count) {
+                    parent.indexOfChild(child) != parent.currentItem
+                } else {
+                    false
+                }
+            }
             child = parent
         }
     }
@@ -1067,20 +1087,58 @@ internal object RotaryEncoderSupport {
         else -> false
     }
 
+    private var lastHapticMs = -1L
+
+    /** 统一触发一次轻触感刻度反馈（遵循应用开关、系统与视图触感设置及 [RotaryEventPolicy.ROTARY_HAPTIC_INTERVAL_MS] 节流）。 */
+    internal fun emitScrollHaptic(view: View, eventTimeMs: Long = android.os.SystemClock.uptimeMillis()) {
+        if (!OptionalFeatures.inputScrollHapticsEnabled()) return
+        if (!RotaryEventPolicy.shouldEmitHaptic(lastHapticMs, eventTimeMs)) return
+        lastHapticMs = eventTimeMs
+        val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            HapticFeedbackConstants.CLOCK_TICK
+        } else {
+            HapticFeedbackConstants.VIRTUAL_KEY
+        }
+        view.performHapticFeedback(constant)
+    }
+
     /**
      * 统一的非兼容路径竖直滚动分发（反馈 #778）：
      * - 小于 [RotaryEventPolicy.SMOOTH_SCROLL_MIN_DY] 的细量位移走 [scrollNow] 立即 `scrollBy`，
      *   避免高频微事件互相取消 `smoothScrollBy` 的动画首帧（「有震无滚」）；
-     * - 达到阈值的位移照旧平滑滚动（优先用调用方传入的 [smoothAction]，否则按容器类型分发）。
+     * - 达到阈值的位移照旧平滑滚动（优先用调用方传入的 [smoothAction]，否则按容器类型分发）；
+     * - 目标沿本次方向确实可滚时，按统一节流触发轻触感反馈。
      */
-    private fun dispatchScroll(view: View, dy: Int, smoothAction: ((Int) -> Unit)? = null): Boolean {
+    private fun dispatchScroll(
+        view: View,
+        dy: Int,
+        smoothAction: ((Int) -> Unit)? = null,
+        eventTimeMs: Long = android.os.SystemClock.uptimeMillis()
+    ): Boolean {
         if (view is RotaryRecyclerView && view.requestNextPage(dy)) return true
-        if (!RotaryEventPolicy.shouldSmoothScroll(dy)) return scrollNow(view, dy)
-        if (smoothAction != null) {
+        val canMove = canScrollInDirection(view, dy)
+        val handled = if (!RotaryEventPolicy.shouldSmoothScroll(dy)) {
+            scrollNow(view, dy)
+        } else if (smoothAction != null) {
             smoothAction(dy)
-            return true
+            true
+        } else {
+            smoothScrollVertically(view, dy)
         }
-        return smoothScrollVertically(view, dy)
+        if (handled && canMove) emitScrollHaptic(view, eventTimeMs)
+        return handled
+    }
+
+    private fun canScrollInDirection(view: View, dy: Int): Boolean {
+        if (dy == 0) return false
+        val direction = if (dy > 0) 1 else -1
+        return if (view is NestedScrollView) {
+            val child = view.getChildAt(0) ?: return false
+            if (direction < 0) view.scrollY > 0
+            else child.bottom + view.paddingBottom > view.scrollY + view.height
+        } else {
+            view.canScrollVertically(direction)
+        }
     }
 
     /** 立即滚动 [dy] 像素：同步改偏移并在下一帧统一绘制，同一帧多条微事件自然累加。 */
