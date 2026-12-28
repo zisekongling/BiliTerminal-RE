@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.28 评论区关闭禁用评论按钮**：`ReplyAdapter` 在 `sectionMode.isClosed()`（UP 主关闭 12061 / 当前视频评论功能关闭 12002）时把顶部「写评论」按钮和每条评论的「回复」按钮置灰禁用（`isEnabled=false`、`alpha=0.5`），点击不再进入写评论页；恢复普通状态后重新可用。**L0**：`assembleStandardDebug` 通过；`ReplySectionModeTest`（9）、`ReplyApiTest`（29）、`ConventionGuardTest`（11）、`LayoutAccessibilityTest`（4）全部通过；`compileStandardDebugAndroidTestKotlin` 通过（含新增 `ReplyTargetSwitchTest.closedSectionDisablesWriteAndReplyButtons`）。**L1 未跑**（无模拟器/真机）。**未验证（L2，交人工）**：打开 UP 主关闭评论区视频（如 `BV1cihYzdETK`）或当前视频评论功能关闭视频，确认评论页「写评论」按钮与评论「回复」按钮置灰、点击无反应；恢复普通视频后按钮可用。
+
 - **26.12.28 评论区状态提示（UP 主关闭/视频评论关闭/精选）**：主楼首页状态解析新增 `CLOSED_BY_UP`（服务端 12061），与 `CLOSED`（12002）区分；评论页在列表空态显示「UP主已关闭评论区」或「当前视频的评论功能已关闭」，精选/筛选（`web_selection=true`）时在「写评论」入口下方和写评论页输入框显示服务端 `root_input_text`（缺省退回「评论被up主精选后，对所有人可见」），普通视频的输入引导语不参与判定；视频简介提示同步区分两种关闭原因，写评论失败提示补 12002/12061。**L0**：`assembleStandardDebug` 通过；`ReplySectionModeTest`（9）、`ReplyApiTest`（29）、`ConventionGuardTest`（11）、`LayoutAccessibilityTest`（4）全部通过；`compileStandardDebugAndroidTestKotlin` 通过。**L1 未跑**（无模拟器/真机）。**未验证（L2，交人工）**：打开 UP 主关闭评论区视频（如 `BV1cihYzdETK`）、当前视频评论功能关闭视频与精选评论区视频（如 `BV1ftJ86PEaX`），检查评论页提示文案、写评论入口下方精选提示、进入写评论页后输入框占位文案；切换排序/下拉刷新确认提示不丢，普通视频不出现精选提示。
 
 - **26.12.28 播放器边距独立**。L1 已验证：466×466 模拟器共存调试包从设置定位到「播放器边距」，控件树显示上一行为界面边距说明，播放器三格均为 0。未验证：真机横竖屏留白观感。用本次共存调试包在「布局与尺寸」设播放器边距为 4 / 2 / 6，播放视频并切换横竖屏，检查两侧等宽、下方留白大于上方，再归零确认无残留（约 1 分钟）。

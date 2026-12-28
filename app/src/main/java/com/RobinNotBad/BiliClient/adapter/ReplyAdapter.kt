@@ -235,6 +235,10 @@ class ReplyAdapter(
         }
         if (holder is WriteReply) {
             val writeReply = holder as WriteReply
+            // 评论区关闭（平台关闭当前视频评论或 UP 主关闭评论区）时禁用写评论入口
+            val closed = sectionMode.isClosed()
+            writeReply.write_reply.isEnabled = !closed
+            writeReply.write_reply.alpha = if (closed) 0.5f else 1f
             // 精选/筛选评论时在输入入口下方展示服务端提示（如「评论被up主精选后，对所有人可见」）
             val curatedHint = if (!isDetail && sectionMode == ReplySectionMode.CURATED) inputHint else null
             if (curatedHint.isNullOrBlank()) {
@@ -244,6 +248,7 @@ class ReplyAdapter(
                 writeReply.mode_hint.visibility = View.VISIBLE
             }
             writeReply.write_reply.setOnClickListener {
+                if (sectionMode.isClosed()) return@setOnClickListener
                 val address = writeRoute.header() ?: return@setOnClickListener
                 val intent = Intent()
                 intent.setClass(context, WriteReplyActivity::class.java)
@@ -632,7 +637,12 @@ class ReplyAdapter(
             } else
                 replyHolder.item_reply_delete.visibility = View.GONE
 
+            // 评论区关闭时同样禁用每条评论的「回复」入口，避免从列表里绕过禁用进入写评论页
+            val closed = sectionMode.isClosed()
+            replyHolder.replyBtn.isEnabled = !closed
+            replyHolder.replyBtn.alpha = if (closed) 0.5f else 1f
             replyHolder.replyBtn.setOnClickListener {
+                if (sectionMode.isClosed()) return@setOnClickListener
                 val noParent = isDetail && realPosition == 0
                 val address = writeRoute.row(isDetail, noParent, reply.rpid) ?: return@setOnClickListener
                 val intent = Intent()
