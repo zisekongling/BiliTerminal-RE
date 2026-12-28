@@ -275,6 +275,57 @@ public class NetWorkUtil {
         }
     }
 
+    // chain.proceed 只运行后续拦截器，不会重新进入本拦截器；每一跳都必须在这里重新校验。
+    static Response followRedirects(Interceptor.Chain chain) throws IOException {
+        Request request = chain.request();
+        while (true) {
+            Response response = chain.proceed(request);
+            RedirectHandler handler;
+            String location = response.header("Location");
+            boolean isSslRedirect = false;
+            try {
+                if (location != null && !request.isHttps()) {
+                    URI locationUri = new URI(location);
+                    String scheme = locationUri.getScheme();
+                    String host = locationUri.getHost();
+                    // 相对路径 Location 时 scheme/host 为 null，必须先判空避免 NPE
+                    if (scheme != null && host != null) {
+                        isSslRedirect = scheme.equalsIgnoreCase("https") && request.url().host().equalsIgnoreCase(host);
+                    }
+                }
+            } catch (URISyntaxException ignored) {
+            }
+
+            if (response.isRedirect() && location != null) {
+                // 短链域统一交给挂在 request 上的回调（b23.tv 与 bili22/23/33/2233.cn 一视同仁），
+                // 调用方拿到 Location 后走站内路由，而不是把短链当普通页面请求回来
+                if (DeepLinkPolicy.isShortLinkHost(request.url().host()) && !isSslRedirect && (handler = request.tag(RedirectHandler.class)) != null) {
+                    handler.handleRedirect(location);
+                } else {
+                    // 安全边界（审计 S1）：手动跟跳会把完整请求头（含登录 Cookie）带到新地址，
+                    // 因此 Location 必须解析成绝对地址并落在 B 站域名白名单内才允许跟随。
+                    // 被劫持/伪造的 302 再也无法把凭据引到任意主机：命中不了就原样返回这枚 3xx。
+                    HttpUrl target = request.url().resolve(location);
+                    if (!shouldFollowRedirect(request, target)) {
+                        return response;
+                    }
+                    // 用 request tag 累计跳数，封死"白名单内互相跳转"构成的无限重定向环
+                    Integer hopsTag = request.tag(Integer.class);
+                    int hops = hopsTag != null ? hopsTag : 0;
+                    if (hops >= 5) {
+                        return response;
+                    }
+                    // 手动跟进重定向前必须先关闭原响应，否则连接泄漏
+                    int code = response.code();
+                    response.close();
+                    request = buildRedirectRequest(request, target, hops + 1, code);
+                    continue;
+                }
+            }
+            return response;
+        }
+    }
+
     public static OkHttpClient getOkHttpInstance() {
         OkHttpClient client = INSTANCE;
         if (client != null) return client;
@@ -286,53 +337,7 @@ public class NetWorkUtil {
             if (client == null) {
                 client = setOkHttpSsl(new OkHttpClient.Builder())
                     .followRedirects(false)
-                    .addInterceptor(chain -> {
-                        Request request = chain.request();
-                        Response response = chain.proceed(request);
-                        RedirectHandler handler;
-                        String location = response.header("Location");
-                        boolean isSslRedirect = false;
-                        try {
-                            if (location != null && !request.isHttps()) {
-                                URI locationUri = new URI(location);
-                                String scheme = locationUri.getScheme();
-                                String host = locationUri.getHost();
-                                // 相对路径 Location 时 scheme/host 为 null，必须先判空避免 NPE
-                                if (scheme != null && host != null) {
-                                    isSslRedirect = scheme.equalsIgnoreCase("https") && request.url().host().equalsIgnoreCase(host);
-                                }
-                            }
-                        } catch (URISyntaxException ignored) {
-                        }
-
-                        if (response.isRedirect() && location != null) {
-                            // 短链域统一交给挂在 request 上的回调（b23.tv 与 bili22/23/33/2233.cn 一视同仁），
-                            // 调用方拿到 Location 后走站内路由，而不是把短链当普通页面请求回来
-                            if (DeepLinkPolicy.isShortLinkHost(request.url().host()) && !isSslRedirect && (handler = request.tag(RedirectHandler.class)) != null) {
-                                handler.handleRedirect(location);
-                            } else {
-                                // 安全边界（审计 S1）：手动跟跳会把完整请求头（含登录 Cookie）带到新地址，
-                                // 因此 Location 必须解析成绝对地址并落在 B 站域名白名单内才允许跟随。
-                                // 被劫持/伪造的 302 再也无法把凭据引到任意主机：命中不了就原样返回这枚 3xx。
-                                HttpUrl target = request.url().resolve(location);
-                                if (!shouldFollowRedirect(request, target)) {
-                                    return response;
-                                }
-                                // 用 request tag 累计跳数，封死"白名单内互相跳转"构成的无限重定向环
-                                Integer hopsTag = request.tag(Integer.class);
-                                int hops = hopsTag != null ? hopsTag : 0;
-                                if (hops >= 5) {
-                                    return response;
-                                }
-                                // 手动跟进重定向前必须先关闭原响应，否则连接泄漏
-                                int code = response.code();
-                                response.close();
-                                Request newRequest = buildRedirectRequest(request, target, hops + 1, code);
-                                return chain.proceed(newRequest);
-                            }
-                        }
-                        return response;
-                    })
+                    .addInterceptor(NetWorkUtil::followRedirects)
                     .addInterceptor(new CookieSaveInterceptor())
                     .addInterceptor(new HttpTraceInterceptor())
                     .dns(new Inet4Selector())
