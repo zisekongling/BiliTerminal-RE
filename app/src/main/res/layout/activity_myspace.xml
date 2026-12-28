@@ -48,7 +48,9 @@
         android:layout_height="match_parent"
         android:layout_below="@id/top">
 
+        <!-- 每张卡片都直接参加圆屏逐行缩放，提示始终是最后一行。 -->
         <LinearLayout
+            android:id="@+id/menuContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
@@ -59,7 +61,7 @@
                  也不再用 showDividers 隔行（行自带 2dp 上下 margin，行间合计 4dp）。
                  这张用户卡没有行样式，所以横向 6dp 与下方 2dp 由它自己给：
                  2dp + 首行的 2dp = 4dp，和行间距一致。
-                 挂在 myinfo 的 marginBottom 而非 menuContainer 的 marginTop：MySpaceMoreActivity
+                 挂在 myinfo 的 marginBottom 而非首个菜单项的 marginTop：MySpaceMoreActivity
                  复用本布局并把 myinfo 置为 GONE，GONE 视图的 margin 不参与测量，
                  「更多」页因此不会平白多出间距。详见 docs/review/fix-progress.md §3.22 -->
             <com.google.android.material.card.MaterialCardView
@@ -130,12 +132,6 @@
                 </androidx.constraintlayout.widget.ConstraintLayout>
 
             </com.google.android.material.card.MaterialCardView>
-
-            <LinearLayout
-                android:id="@+id/menuContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
 
             <!-- 同一布局也供「更多」使用；提示只在「我的」主页显示。 -->
             <TextView

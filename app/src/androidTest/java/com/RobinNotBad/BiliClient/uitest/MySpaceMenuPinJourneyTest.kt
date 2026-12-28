@@ -53,7 +53,7 @@ class MySpaceMenuPinJourneyTest {
                     var clicked = false
                     page.onActivity { a ->
                         val cells = a.findViewById<LinearLayout>(R.id.menuContainer) ?: return@onActivity
-                        val row = cells.getChildAt(0) ?: return@onActivity
+                        val row = cells.getChildAt(cells.indexOfChild(a.findViewById(R.id.myinfo)) + 1) ?: return@onActivity
                         assertEquals(MySpaceMenu.labelOf(a, "favorite"), row.findViewById<TextView>(R.id.item_label).text)
                         clicked = row.performLongClick()
                     }

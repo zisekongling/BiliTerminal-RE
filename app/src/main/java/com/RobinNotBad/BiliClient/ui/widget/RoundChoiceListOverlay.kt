@@ -370,7 +370,11 @@ object RoundChoiceListOverlay {
     }
 
     // 翻页器的多个页面共享同一个宿主。记录原高度，筛选条出现时可还原顶栏下方的约束。
-    private val promoted = WeakHashMap<View, Int>()
+    private data class HostLayout(val height: Int, val below: Int)
+    private val promoted = WeakHashMap<View, HostLayout>()
+
+    internal fun originalAnchor(host: View, lp: RelativeLayout.LayoutParams): Int =
+        promoted[host]?.below ?: lp.rules[RelativeLayout.BELOW]
 
     internal fun isPromoted(host: View) = promoted.containsKey(host)
 
@@ -378,12 +382,13 @@ object RoundChoiceListOverlay {
         val lp = host.layoutParams as? RelativeLayout.LayoutParams ?: return
         if (expand) {
             if (isPromoted(host)) return
-            promoted[host] = lp.height
+            promoted[host] = HostLayout(lp.height, lp.rules[RelativeLayout.BELOW])
             lp.removeRule(RelativeLayout.BELOW)
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT
         } else {
-            lp.height = promoted.remove(host) ?: return
-            lp.addRule(RelativeLayout.BELOW, R.id.top)
+            val original = promoted.remove(host) ?: return
+            lp.height = original.height
+            lp.addRule(RelativeLayout.BELOW, original.below)
         }
         host.layoutParams = lp
     }
@@ -678,15 +683,17 @@ object RoundChoiceListOverlay {
         fun sync(
             activity: Activity, parent: View, top: View, view: ViewGroup,
             swipe: SwipeRefreshLayout? = null, horizontalInsetRatio: Float? = null,
-            behindTitle: Boolean = true
+            behindTitle: Boolean = true, pager: View? = null, fadeAboveFooter: Boolean = false
         ): RoundListEffectMath.Edges {
             val title = if (behindTitle) {
                 if (top.bottom > 0) top.bottom else ToolsUtil.dp2px(46f)
             } else {
                 0
             }
-            var bottom = view.bottom
-            var ancestor = view.parent as? View
+            // 翻页器内的搜索栏可随内容折叠，整页底栏位置始终以翻页器为准。
+            val frame = pager ?: view
+            var bottom = frame.bottom
+            var ancestor = frame.parent as? View
             while (ancestor != null && ancestor !== parent) {
                 bottom += ancestor.top
                 ancestor = ancestor.parent as? View
@@ -694,7 +701,8 @@ object RoundChoiceListOverlay {
             val fixedBottom = parent.height - bottom > ToolsUtil.dp2px(12f)
             val inset = (activity as? BaseActivity)?.prepareRoundViewport(parent, top, fixedBottom) ?: 0
             val edges = RoundListEffectMath.edges(
-                parent.height, title, view.resources.displayMetrics.density, fixedBottom, view is RecyclerView
+                parent.height, title, view.resources.displayMetrics.density, fixedBottom, view is RecyclerView,
+                if (fadeAboveFooter) view.height else null
             )
             // 焦点菜单自己留出半屏，让首末行能停在正中。
             if (view !is RotaryScrollView || !view.centeredRows) {

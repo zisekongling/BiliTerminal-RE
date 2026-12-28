@@ -56,6 +56,6 @@ class MySpaceMoreActivity : BaseActivity() {
             MySpaceMenu.open(this, key, SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0))
         }
         MySpaceMenuPins.bind(this, cell, key, item.label)
-        menuContainer.addView(cell)
+        menuContainer.addView(cell, menuContainer.childCount - 1) // 保持底部提示在最后
     }
 }

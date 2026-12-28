@@ -5,6 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
+import android.widget.TextView
+import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
@@ -12,8 +15,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.viewpager.widget.PagerAdapter
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.MenuActivity
-import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
 import com.RobinNotBad.BiliClient.activity.settings.TodoListActivity
+import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
@@ -140,7 +143,9 @@ class RoundScrollEdgesTest {
                 }
                 inst.waitForIdleSync()
                 repeat(2) {
-                    ActivityScenario.launch(SettingMainActivity::class.java).use { inst.waitForIdleSync() }
+                    // 第二次 launch 会带 CLEAR_TASK 销毁被测页。直接让原实例经历停止和恢复。
+                    scene.moveToState(Lifecycle.State.CREATED)
+                    scene.moveToState(Lifecycle.State.RESUMED)
                     inst.waitForIdleSync()
                     scene.onActivity { activity ->
                         val top = activity.findViewById<View>(R.id.top)
@@ -149,6 +154,80 @@ class RoundScrollEdgesTest {
                         assertTrue("标题下方应保留可滚动区域", list.paddingTop < list.height / 2)
                         checkBounds(top, list)
                     }
+                }
+            }
+        } finally {
+            val edit = prefs.edit()
+            old.forEach { (key, value) -> if (value == null) edit.remove(key) else edit.putBoolean(key, value) }
+            edit.commit()
+        }
+    }
+
+    /** 不发起账号或收藏夹请求，用页面原布局检查搜索栏、页签与固定底栏的相对位置。 */
+    @Test fun userTabsAndFavoriteToolbarDoNotCoverContent() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val prefs = SharedPreferencesUtil.getSharedPreferences()
+        val keys = listOf(SettingsKeys.UI_ROUND, SettingsKeys.POWER_SAVE_MODE)
+        val old = keys.associateWith { prefs.all[it] as? Boolean }
+        try {
+            assertTrue(prefs.edit().putBoolean(keys[0], true).putBoolean(keys[1], false).commit())
+            ActivityScenario.launch(MenuActivity::class.java).use { scene ->
+                scene.onActivity { activity ->
+                    activity.setContentView(R.layout.activity_user_detail_pager)
+                    activity.setRound()
+                    val pager = activity.findViewById<SafeViewPager>(R.id.viewPager)
+                    pager.roundScrollingPages = true
+                    pager.adapter = object : PagerAdapter() {
+                        override fun getCount() = 2
+                        override fun isViewFromObject(view: View, item: Any) = view === item
+                        override fun instantiateItem(container: ViewGroup, position: Int): Any {
+                            val layout = if (position == 0) R.layout.fragment_simple_refresh else R.layout.fragment_user_video
+                            val page = activity.layoutInflater.inflate(layout, container, false)
+                            page.findViewById<RecyclerView>(R.id.recyclerView).layoutManager = LinearLayoutManager(activity)
+                            container.addView(page)
+                            return page
+                        }
+                        override fun destroyItem(container: ViewGroup, position: Int, item: Any) {
+                            container.removeView(item as View)
+                        }
+                    }
+                }
+                inst.waitForIdleSync()
+                scene.onActivity { activity ->
+                    val top = activity.findViewById<View>(R.id.top)
+                    val pager = activity.findViewById<SafeViewPager>(R.id.viewPager)
+                    assertEquals(0, pager.top)
+                    val search = activity.findViewById<View>(R.id.videoSearchAppBar)
+                    assertTrue("搜索栏须避让顶栏", search.top >= top.bottom)
+                    val strip = activity.findViewById<View>(R.id.headerPageSegments)
+                    strip.minimumHeight = 40
+                    strip.visibility = View.VISIBLE
+                }
+                inst.waitForIdleSync()
+                scene.onActivity { activity ->
+                    val strip = activity.findViewById<View>(R.id.headerPageSegments)
+                    assertEquals(strip.bottom, activity.findViewById<View>(R.id.viewPager).top)
+                    assertEquals(0, activity.findViewById<View>(R.id.videoSearchAppBar).top)
+                    activity.setContentView(R.layout.activity_simple_refresh)
+                    activity.findViewById<TextView>(R.id.pageName).text = "收藏夹".repeat(15)
+                    activity.findViewById<View>(R.id.btn_share).visibility = View.VISIBLE
+                    activity.findViewById<RecyclerView>(R.id.recyclerView).layoutManager = LinearLayoutManager(activity)
+                    val footer = activity.findViewById<ViewStub>(R.id.multiEntryBarStub).inflate()
+                    footer.visibility = View.VISIBLE
+                    RoundBottomBar.inset(activity, footer)
+                    activity.setRound()
+                }
+                inst.waitForIdleSync()
+                scene.onActivity { activity ->
+                    val title = activity.findViewById<View>(R.id.pageName)
+                    val share = activity.findViewById<View>(R.id.btn_share)
+                    val clock = activity.findViewById<View>(R.id.timeText)
+                    assertTrue(title.width > 0 && share.width > 0)
+                    assertTrue("标题不能占用分享按钮的宽度", title.right < share.left)
+                    assertTrue("标题行不能与时钟重叠", minOf(title.top, share.top) >= clock.bottom)
+                    val list = activity.findViewById<RecyclerView>(R.id.recyclerView)
+                    assertFalse(list.clipToPadding)
+                    assertTrue("末项要能完整滚出固定底栏", list.paddingBottom >= list.height / 10)
                 }
             }
         } finally {

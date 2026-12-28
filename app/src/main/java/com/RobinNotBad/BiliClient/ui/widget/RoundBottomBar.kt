@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
@@ -151,7 +152,8 @@ object RoundBottomBar {
         // 紧凑化只做一次：fitSingleLine / trimCompactHeight 都会 requestLayout，
         // 若跟着 compute（onLayoutChange）反复执行，会在「布局 → 再请求布局」之间打转，
         // 多选栏切换时表现为按钮一直 isLayoutRequested、自动化等待布局稳定超时。
-        if (tight && bar is ViewGroup && compacted[bar] != true) {
+        val compactEntry = bar.id == R.id.multiEntryBar && isRound(activity)
+        if ((tight || compactEntry) && bar is ViewGroup && compacted[bar] != true) {
             compactTextButtons(bar)
             compacted[bar] = true
         }

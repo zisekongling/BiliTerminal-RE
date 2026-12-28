@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.ScrollView
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
@@ -93,6 +94,7 @@ class RoundEdges internal constructor(view: View) {
         unclipped = true
         var host: View = view
         var swipe: SwipeRefreshLayout? = null
+        var coordinator: CoordinatorLayout? = null
         var offset = 0
         while (true) {
             val parent = host.parent as? ViewGroup ?: return
@@ -102,6 +104,7 @@ class RoundEdges internal constructor(view: View) {
                     (below != 0 && parent.findViewById<View>(R.id.top)?.parent === parent)) break
             }
             if (parent is SwipeRefreshLayout) swipe = parent
+            if (parent is CoordinatorLayout) coordinator = parent
             offset += host.top
             host = parent
         }
@@ -114,16 +117,28 @@ class RoundEdges internal constructor(view: View) {
         val listColumn = host is LinearLayout && swipe != null
         if (host !== view && host !== swipe && !pager && !listColumn) return
         // 固定页签、相册工具条等仍占用上方空间，只把下端延伸到可用边缘。
-        val anchored = lp.rules[RelativeLayout.BELOW] == R.id.top || RoundChoiceListOverlay.isPromoted(host)
+        val anchor = RoundChoiceListOverlay.originalAnchor(host, lp)
+        val anchored = anchor == R.id.top || (pager && anchor == R.id.headerPageSegments &&
+            root.findViewById<View>(anchor)?.visibility == View.GONE)
         val expand = anchored && lp.topMargin == 0 && (offset == 0 || pager)
         RoundChoiceListOverlay.promoteToFullBleed(host, expand)
         if (expand) {
             if (root.indexOfChild(top) < root.indexOfChild(host)) top.bringToFront()
             RoundChoiceListOverlay.styleScrollingTopbar(activity, top)
         }
-        val spec = viewport.sync(activity, root, top, view, swipe, behindTitle = expand)
+        // 用户主页的投稿和专栏页有可折叠搜索栏。避让整个搜索区域，列表本身不再叠加一份标题高度。
+        val searchPage = coordinator?.takeIf { pager && it.parent === host }
+        if (searchPage != null) {
+            val inset = if (expand) top.bottom else 0
+            if (searchPage.paddingTop != inset) {
+                searchPage.setPadding(searchPage.paddingLeft, inset, searchPage.paddingRight, searchPage.paddingBottom)
+            }
+        }
+        val behindTitle = expand && searchPage == null
+        val spec = viewport.sync(activity, root, top, view, swipe, behindTitle = behindTitle,
+            pager = if (pager) host else null, fadeAboveFooter = true)
         // 标题和底栏占位时，首末项停靠的一侧不应被遮掉。短视口保留中间可读区。
-        topFade = if (expand) minOf(spec.topFade, view.height * 2 / 5) else 0
+        topFade = if (behindTitle) minOf(spec.topFade, view.height * 2 / 5) else 0
         bottomFade = minOf(spec.bottomFade, view.height / 4, view.paddingBottom)
         RoundChoiceListOverlay.syncRoundEdgeScrollbar(activity, view, root)
     }

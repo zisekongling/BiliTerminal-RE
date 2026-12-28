@@ -23,6 +23,15 @@ class RoundListEffectMathTest {
         assertEquals(RoundListEffectMath.Edges(92, 20, 108, 0), list)
     }
 
+    @Test fun 固定操作栏上方渐隐且末项能滚到渐隐带外() {
+        for (height in listOf(60, 180, 320, 400)) {
+            val list = RoundListEffectMath.edges(400, 0, 2f, true, true, height)
+            assertTrue(list.bottomFade in 1..height / 5)
+            assertTrue(list.end >= list.bottomFade)
+        }
+        assertEquals(44, RoundListEffectMath.edges(400, 0, 2f, true, true, 320).end)
+    }
+
     @Test fun 缩小后圆心两侧不同高度的卡片仍保持原始行距() {
         val spacing = RoundListEffectMath.RowSpacing()
         for (direction in listOf(-1, 1)) {

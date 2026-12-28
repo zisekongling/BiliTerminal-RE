@@ -113,7 +113,7 @@ class MySpaceActivity : InstanceActivity() {
             }
         }
         MySpaceMenuPins.bind(this, cell, key, label.text.toString())
-        menuContainer.addView(cell)
+        menuContainer.addView(cell, menuContainer.childCount - 1) // 保持底部提示在最后
     }
 
     private fun currentMid(): Long = currentUserInfo?.mid ?: SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)

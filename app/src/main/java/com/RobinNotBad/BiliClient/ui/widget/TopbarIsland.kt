@@ -358,6 +358,8 @@ object TopbarIsland {
             clock.post {
                 if (!running) return@post
                 val params = title.layoutParams as? RelativeLayout.LayoutParams ?: return@post
+                // 分享行已经锚定在时钟下方，RelativeLayout 会自动随胶囊的高度移动。
+                if (params.rules[RelativeLayout.BELOW] == clock.id) return@post
                 val belowPill = clock.top + clock.height + ToolsUtil.dp2px(TITLE_GAP_DP)
                 if (belowPill > params.topMargin) {
                     params.topMargin = belowPill

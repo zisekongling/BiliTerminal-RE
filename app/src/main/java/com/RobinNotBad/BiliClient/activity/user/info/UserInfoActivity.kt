@@ -17,12 +17,13 @@ import com.RobinNotBad.BiliClient.adapter.dynamic.DynamicHolder
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
 import com.RobinNotBad.BiliClient.ui.appearance.PageSegmentPreferences
 import com.RobinNotBad.BiliClient.ui.appearance.PageSegmentStrip
+import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 
 class UserInfoActivity : BaseActivity() {
 
     lateinit var udFragment: UserDynamicFragment
     private lateinit var strip: PageSegmentStrip
-    private lateinit var viewPager: ViewPager
+    private lateinit var viewPager: SafeViewPager
 
     @SuppressLint("MissingInflatedId", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +38,7 @@ class UserInfoActivity : BaseActivity() {
         // 教程改由 BaseActivity 按 Tutorials 注册表集中触发
 
         viewPager = findViewById(R.id.viewPager)
+        viewPager.roundScrollingPages = true
 
         val fragmentList: MutableList<Fragment> = ArrayList()
         udFragment = UserDynamicFragment.newInstance(mid)

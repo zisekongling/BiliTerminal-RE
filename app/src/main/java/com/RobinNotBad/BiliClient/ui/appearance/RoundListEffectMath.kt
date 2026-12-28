@@ -22,14 +22,20 @@ object RoundListEffectMath {
 
     data class Edges(val start: Int, val end: Int, val topFade: Int, val bottomFade: Int)
 
-    fun edges(height: Int, title: Int, density: Float, fixedBottom: Boolean, list: Boolean): Edges {
+    fun edges(
+        height: Int, title: Int, density: Float, fixedBottom: Boolean, list: Boolean,
+        viewportHeight: Int? = null
+    ): Edges {
         fun dp(n: Int) = (n * density + .5f).toInt()
+        // 固定操作栏上方留出可滚过的渐隐带。筛选栏展开时最多占实际列表高度的五分之一。
+        val footer = if (fixedBottom && viewportHeight != null)
+            minOf(viewportHeight / 5, height / 9, dp(24)) else 0
         return Edges(
             title + dp(if (list) 4 else 6),
-            if (fixedBottom) dp(10) else (height * .24f).toInt(),
+            if (fixedBottom) maxOf(dp(10), footer) else (height * .24f).toInt(),
             // 顶部只覆盖顶栏及其下 12dp 呼吸带（大字顶栏封顶 40%），避免吃掉近三分之一表盘。
             if (title == 0) dp(12) else (title + dp(12)).coerceAtMost(height * 2 / 5),
-            if (fixedBottom) 0 else dp(30)
+            if (fixedBottom) footer else dp(30)
         )
     }
 

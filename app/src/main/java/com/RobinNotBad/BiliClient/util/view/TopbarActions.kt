@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.RelativeLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 
@@ -155,9 +156,12 @@ object TopbarActions {
             params.addRule(RelativeLayout.BELOW, target)
             params.addRule(RelativeLayout.ALIGN_PARENT_END)
             params.topMargin = ToolsUtil.dp2px(3f)
-            // 46dp 时分享的右缘仍在圆弦外（233dp 屏上可见区右缘只有约 187dp），
-            // 收到 56dp 让文字笔画整段落在圆内；标题的可用宽度仍足够放常规页名。
-            params.marginEnd = ToolsUtil.dp2px(56f)
+            params.marginEnd = roundShareInset(activity)
+            if (share is TextView) {
+                share.maxLines = 1
+                share.ellipsize = android.text.TextUtils.TruncateAt.END
+                share.maxWidth = (usableWidth(activity) - 2 * params.marginEnd).coerceAtLeast(0) * 2 / 5
+            }
         } else {
             params.addRule(RelativeLayout.START_OF, target)
             params.addRule(RelativeLayout.LEFT_OF, target)
@@ -166,6 +170,18 @@ object TopbarActions {
             params.marginEnd = ToolsUtil.dp2px(4f)
         }
         share.layoutParams = params
+    }
+
+    private fun usableWidth(activity: Activity): Int =
+        (activity as? BaseActivity)?.window_width?.takeIf { it > 0 }
+            ?: activity.resources.displayMetrics.widthPixels
+
+    /** 按最靠上时的标题行计算两边留白，时钟或字号变高只会让可用弦宽更大。 */
+    internal fun roundShareInset(activity: Activity): Int {
+        val width = usableWidth(activity)
+        val height = (activity as? BaseActivity)?.window_height?.takeIf { it > 0 } ?: width
+        val chord = RoundGeometry.ellipseChordWidthPx(width, height, ToolsUtil.dp2px(19f).toFloat())
+        return (width - chord) / 2 + ToolsUtil.dp2px(2f)
     }
 
     /**
