@@ -1105,6 +1105,9 @@ class SettingGroupActivity : RefreshListActivity() {
     /** 「布局与尺寸」页顶的恢复默认：重置尺寸与本机圆屏适配，保留圆屏列表等外观偏好和灵动岛。 */
     private fun resetLayout() {
         RoundScreenCompat.resetRoundLayout()
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_PADDING_H, 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_PADDING_TOP, 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_PADDING_BOTTOM, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_CORNER_INSET, 0)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)

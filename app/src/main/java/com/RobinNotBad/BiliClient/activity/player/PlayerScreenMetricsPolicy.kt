@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 
 /**
@@ -21,6 +22,14 @@ import com.RobinNotBad.BiliClient.util.view.RoundInsets
  * 本文件只放这两件纯计算；什么时候调、调完怎么摆位置仍由 `PlayerActivity` 决定。
  */
 object PlayerScreenMetricsPolicy {
+    /** 只扣播放器手动边距，圆屏控件自行避让。 */
+    fun contentInsets(width: Int, height: Int, getInt: (String, Int) -> Int) = RoundInsets.compute(
+        width, height,
+        getInt(SettingsKeys.PLAYER_PADDING_H, 0),
+        getInt(SettingsKeys.PLAYER_PADDING_TOP, 0),
+        getInt(SettingsKeys.PLAYER_PADDING_BOTTOM, 0),
+        round = false
+    )
 
     /** 一对像素尺寸。 */
     data class Size(val width: Int, val height: Int)
@@ -41,7 +50,7 @@ object PlayerScreenMetricsPolicy {
         else Size(displayWidth, displayHeight)
 
     /**
-     * 按「界面边距 / 圆屏适配」留给 `android.R.id.content` 的内边距，算出播放器真正可用的画面尺寸。
+     * 按播放器内容容器的内边距算出可用画面尺寸。
      *
      * 播放页不是 BaseActivity，但根布局同样要让开表盘边缘：先减去 [insets]，再按是否软件旋屏互换。
      * 软件旋屏时旋转后的根布局仍要放在这块内容区里，所以居中、位移也只能用这个缩小后的尺寸。

@@ -46,6 +46,9 @@ object SettingsKeys {
     const val PADDING_H = "paddingH_percent"
     const val PADDING_TOP = "paddingTop_percent"
     const val PADDING_BOTTOM = "paddingBottom_percent"
+    const val PLAYER_PADDING_H = "playerPaddingH_percent"
+    const val PLAYER_PADDING_TOP = "playerPaddingTop_percent"
+    const val PLAYER_PADDING_BOTTOM = "playerPaddingBottom_percent"
 
     /** 旧的「纵向边距」键：只用于把老用户的值迁移到 [PADDING_TOP] / [PADDING_BOTTOM]，不再写它。 */
     const val PADDING_V = "paddingV_percent"

@@ -299,6 +299,12 @@ object AppearanceTree {
             "padding", GROUP_LAYOUT, Kind.TRIPLE_INT, R.string.setting_ui_padding_pair,
             R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H,
             key2 = SettingsKeys.PADDING_TOP, key3 = SettingsKeys.PADDING_BOTTOM,
+            keywords = "边距 留白 横向 上边距 顶部 下边距 底部 R角 圆角"
+        ),
+        Node(
+            "player_padding", GROUP_LAYOUT, Kind.TRIPLE_INT, R.string.setting_player_padding,
+            R.string.desc_setting_player_padding, SettingsKeys.PLAYER_PADDING_H,
+            key2 = SettingsKeys.PLAYER_PADDING_TOP, key3 = SettingsKeys.PLAYER_PADDING_BOTTOM,
             effect = Effect.PADDING_TRIPLE,
             keywords = "边距 留白 横向 上边距 顶部 下边距 底部 R角 圆角"
         ),

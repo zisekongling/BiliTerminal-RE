@@ -195,7 +195,7 @@ object SettingsIndex {
             item(GROUP_ROUND_ADAPT, "round_disable_all", R.string.btn_round_adapt_disable_all, R.string.round_adapt_quick_note, "",
                 "一键关闭圆屏适配 关闭全部圆屏")
             item(GROUP_ROUND_ADAPT, "round_general", R.string.setting_round_general, R.string.desc_round_general, SettingsKeys.UI_ROUND,
-                "圆屏适配 圆形屏幕 圆屏布局 底栏 底部避让 弧形滚动条 更新页 播放器布局编辑页 播放器圆屏 弧形按钮 播放器边距 " +
+                "圆屏适配 圆形屏幕 圆屏布局 底栏 底部避让 弧形滚动条 更新页 播放器布局编辑页 播放器圆屏 弧形按钮 " +
                     "听歌圆屏 短视频圆屏 表圈弧 弹窗圆屏 对话框 圆屏阅读 正文留白 行距 下载仪表 下载总进度 弧形进度条 下载列表 " +
                     "伪装页 计算器 蓝牙 菜单圆屏 主菜单 相切圆 严格 M3 菜单边距")
             item(GROUP_ROUND_ADAPT, "round_list", R.string.setting_index_round_list, R.string.desc_ui_round_list_effect, SettingsKeys.UI_ROUND_LIST_EFFECT,

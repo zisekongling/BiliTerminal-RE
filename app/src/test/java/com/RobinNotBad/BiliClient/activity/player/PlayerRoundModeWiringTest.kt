@@ -43,7 +43,8 @@ class PlayerRoundModeWiringTest {
 
         val geometryText = File(playerRoot, "PlayerVideoGeometry.kt").readText()
         assertFalse("PlayerVideoGeometry.kt 不应绕过公共判据", bypass.containsMatchIn(geometryText))
-        assertEquals(1, general.findAll(geometryText).count())
+        assertFalse(general.containsMatchIn(geometryText))
+        assertTrue(geometryText.contains("PlayerScreenMetricsPolicy.contentInsets("))
 
         val gesturesText = File(playerRoot, "PlayerControlGestures.kt").readText()
         assertFalse("PlayerControlGestures.kt 不应绕过公共判据", bypass.containsMatchIn(gesturesText))
@@ -115,7 +116,23 @@ class PlayerRoundModeWiringTest {
     }
 
     @Test
-    fun 无显式偏好自动圆屏与方屏决定实际视口() {
+    fun 一键开关圆屏适配不改播放器边距() {
+        fun read() = PlayerScreenMetricsPolicy.contentInsets(400, 500) { key, default ->
+            SharedPreferencesUtil.getInt(key, default)
+        }
+        RoundScreenCompat.applyAllRoundAdaptations(true)
+        assertEquals(RoundInsets.Insets(0, 0, 0, 0), read())
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_PADDING_H, 4)
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_PADDING_TOP, 2)
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_PADDING_BOTTOM, 6)
+        for (enabled in listOf(false, true)) {
+            RoundScreenCompat.applyAllRoundAdaptations(enabled)
+            assertEquals(RoundInsets.Insets(16, 10, 16, 30), read())
+        }
+    }
+
+    @Test
+    fun 无显式偏好自动圆屏与方屏决定普通页面留白() {
         val autoRound = RoundScreenCompat.resolveMode(null) {
             RoundScreenCompat.isLikelyRoundWatch(466, 466, 2f, true, "acme")
         }
@@ -138,6 +155,6 @@ class PlayerRoundModeWiringTest {
 
     private fun viewportHeight(round: Boolean): Int {
         val insets = RoundInsets.compute(466, 466, 0, 0, 0, round)
-        return PlayerScreenMetricsPolicy.viewportSize(466, 466, insets, false).height
+        return 466 - insets.top - insets.bottom
     }
 }

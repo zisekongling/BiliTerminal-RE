@@ -61,6 +61,8 @@
 
     <!-- 界面边距：横向 / 上边距 / 下边距三格并排一行（反馈 #480） -->
     <string name="setting_ui_padding_pair">界面边距</string>
+    <string name="setting_player_padding">播放器边距</string>
+    <string name="desc_setting_player_padding" formatted="false">依次设置横向、上、下边距（0%～30%），仅用于播放器，默认均为 0%。</string>
     <string name="setting_ui_padding_hint_h">横向</string>
     <string name="setting_ui_padding_hint_top">上边距</string>
     <string name="setting_ui_padding_hint_bottom">下边距</string>
@@ -5178,7 +5180,7 @@
     </string-array>
     <string name="desc_setting_round_adapt_entry">调整通用布局、列表渐隐、顶栏、评论和看图按钮。</string>
     <string name="round_adapt_section_quick">一键操作</string>
-    <string name="round_adapt_quick_note" formatted="false">一键开启本页 5 项，边距设为横 5%、上 3%、下 0%。一键关闭本页 5 项，边距归零。</string>
+    <string name="round_adapt_quick_note" formatted="false">一键开启本页 5 项，界面边距设为横 5%、上 3%、下 0%。一键关闭本页 5 项，界面边距归零。</string>
     <string name="btn_round_adapt_enable_all">一键开启圆屏适配</string>
     <string name="btn_round_adapt_disable_all">一键关闭圆屏适配</string>
     <string name="msg_round_adapt_enabled_all">已开启全部圆屏适配并应用推荐边距，可按需微调</string>
