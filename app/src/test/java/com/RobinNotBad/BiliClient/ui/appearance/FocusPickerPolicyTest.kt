@@ -72,5 +72,13 @@ class FocusPickerPolicyTest {
         assertEquals(false, FocusPickerPolicy.shouldAcceptStep(1000L, 1000L + FocusPickerPolicy.ROTARY_STEP_MIN_INTERVAL_MS - 1L))
         assertEquals(true, FocusPickerPolicy.shouldAcceptStep(1000L, 1000L + FocusPickerPolicy.ROTARY_STEP_MIN_INTERVAL_MS))
         assertEquals(true, FocusPickerPolicy.shouldAcceptStep(1000L, 500L))
+        assertEquals(false, FocusPickerPolicy.shouldAcceptStep(1000L, 1020L, lastDirection = 1, direction = 1))
+        assertEquals(true, FocusPickerPolicy.shouldAcceptStep(1000L, 1020L, lastDirection = 1, direction = -1))
+    }
+
+    @Test
+    fun step_clampsLargeDirectionToSingleStep() {
+        assertEquals(1, FocusPickerPolicy.step(0, 16, 5))
+        assertEquals(3, FocusPickerPolicy.step(4, -16, 5))
     }
 }

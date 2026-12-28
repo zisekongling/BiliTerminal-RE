@@ -18,7 +18,7 @@ object FocusPickerPolicy {
     fun step(index: Int, direction: Int, count: Int): Int {
         if (count <= 0) return -1
         val base = index.coerceIn(0, count - 1)
-        return (base + direction).coerceIn(0, count - 1)
+        return (base + direction.coerceIn(-1, 1)).coerceIn(0, count - 1)
     }
 
     /**
@@ -28,12 +28,19 @@ object FocusPickerPolicy {
      */
     const val ROTARY_STEP_MIN_INTERVAL_MS = 180L
 
-    /** 首次步进、时钟回拨或距上次生效达到间隔时允许切换一格。 */
+    /** 首次步进、反转方向、时钟回拨或距上次生效达到间隔时允许切换一格。 */
     fun shouldAcceptStep(
         lastStepMs: Long,
         nowMs: Long,
-        minIntervalMs: Long = ROTARY_STEP_MIN_INTERVAL_MS
-    ): Boolean = lastStepMs < 0L || nowMs < lastStepMs || nowMs - lastStepMs >= minIntervalMs
+        minIntervalMs: Long = ROTARY_STEP_MIN_INTERVAL_MS,
+        lastDirection: Int = 0,
+        direction: Int = 0
+    ): Boolean {
+        val dir = direction.coerceIn(-1, 1)
+        val prev = lastDirection.coerceIn(-1, 1)
+        if (dir != 0 && prev != 0 && dir != prev) return true
+        return lastStepMs < 0L || nowMs < lastStepMs || nowMs - lastStepMs >= minIntervalMs
+    }
 
     /**
      * 让内容坐标为 [rowCenterY] 的那一行落在视口正中所需要的 `scrollY`。

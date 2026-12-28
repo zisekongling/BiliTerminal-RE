@@ -250,6 +250,7 @@ class MenuActivity : BaseActivity() {
     /** 聚焦样式当前是否采用「聚焦框固定在中央、表冠一格切一项」的取法（[buildMenu] 按样式切换）。 */
     private var focusPickerActive = false
     private var lastFocusStepMs = -1L
+    private var lastFocusDirection = 0
 
     /** XML 里 [R.id.menu_layout] 的内边距，第一次建菜单时记下（相切样式会临时覆盖它）。 */
     private var basePaddingTop = -1
@@ -376,6 +377,7 @@ class MenuActivity : BaseActivity() {
         hiddenFocusRows.clear()
         focusedRow = null
         lastFocusStepMs = -1L
+        lastFocusDirection = 0
         focusUpdatePosted = false
         menuScroll.removeCallbacks(focusUpdater)
 
@@ -1205,7 +1207,11 @@ class MenuActivity : BaseActivity() {
     private fun moveFocus(direction: Int) {
         if (!focusPickerActive || focusRows.isEmpty() || menuScroll.height <= 0) return
         val nowMs = android.os.SystemClock.uptimeMillis()
-        if (!FocusPickerPolicy.shouldAcceptStep(lastFocusStepMs, nowMs)) return
+        if (!FocusPickerPolicy.shouldAcceptStep(
+                lastFocusStepMs, nowMs,
+                lastDirection = lastFocusDirection, direction = direction
+            )
+        ) return
         val current = nearestFocusRow()
         if (current < 0) return
         val visible = ArrayList<Int>(focusRows.size)
@@ -1217,6 +1223,7 @@ class MenuActivity : BaseActivity() {
         val nextIndex = visible[FocusPickerPolicy.step(pos, direction, visible.size)]
         if (nextIndex == current) return
         lastFocusStepMs = nowMs
+        lastFocusDirection = direction.coerceIn(-1, 1)
         val target = FocusPickerPolicy.centeredScrollY(
             focusRowCenterY(focusRows[nextIndex]), menuScroll.height, menuScroll.paddingTop
         )

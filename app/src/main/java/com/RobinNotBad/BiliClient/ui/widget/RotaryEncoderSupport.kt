@@ -350,7 +350,6 @@ internal object RotaryEncoderSupport {
             val target = clampToOneViewport(
                 view, CrownSourcePolicy.wheelScrollDelta(ratio, factor, multiple, cap)
             )
-            mutePlatformScrollHaptic(view)
             val before = scrollOffset()
             val frameworkHandled = runFramework()
             val frameworkDelta = scrollOffset() - before
@@ -379,7 +378,6 @@ internal object RotaryEncoderSupport {
             return true
         }
 
-        mutePlatformScrollHaptic(view)
         val before = scrollOffset()
         val frameworkHandled = runFramework()
         val frameworkDelta = scrollOffset() - before
@@ -707,7 +705,6 @@ internal object RotaryEncoderSupport {
         if (multiple <= 0f) return runFramework()
         if (!RotaryEventPolicy.isRotaryEvent(event.action, event.source)) return runFramework()
 
-        mutePlatformScrollHaptic(view)
         val before = scrollOffset()
         val frameworkHandled = runFramework()
         val frameworkDelta = scrollOffset() - before
@@ -1092,13 +1089,9 @@ internal object RotaryEncoderSupport {
 
     private var lastHapticMs = -1L
 
-    /** 关闭目标滚动容器自身的系统滚动震动，避免与统一节流的表冠震动重复或出现页面差异。 */
-    private fun mutePlatformScrollHaptic(view: View) {
-        if (view.isHapticFeedbackEnabled) view.isHapticFeedbackEnabled = false
-    }
-
-    /** 统一触发一次轻触感刻度反馈（遵循系统全局震动开关与 [RotaryEventPolicy.ROTARY_HAPTIC_INTERVAL_MS] 节流）。 */
+    /** 统一触发一次轻触感刻度反馈（遵循应用开关、系统与视图触感设置及 [RotaryEventPolicy.ROTARY_HAPTIC_INTERVAL_MS] 节流）。 */
     internal fun emitScrollHaptic(view: View, eventTimeMs: Long = android.os.SystemClock.uptimeMillis()) {
+        if (!OptionalFeatures.inputScrollHapticsEnabled()) return
         if (!RotaryEventPolicy.shouldEmitHaptic(lastHapticMs, eventTimeMs)) return
         lastHapticMs = eventTimeMs
         val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -1106,7 +1099,7 @@ internal object RotaryEncoderSupport {
         } else {
             HapticFeedbackConstants.VIRTUAL_KEY
         }
-        view.performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+        view.performHapticFeedback(constant)
     }
 
     /**
