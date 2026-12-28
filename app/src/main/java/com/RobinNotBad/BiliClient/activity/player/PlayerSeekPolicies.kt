@@ -94,15 +94,24 @@ object PlayerJumpTimePolicy {
      * 解析输入为秒数；非法返回 null。
      *
      * 规则：
-     * - 允许前后空白与全角冒号（手表输入法容易打出「：」）；
+     * - 允许前后空白，数字和冒号都兼容全角输入；
      * - 除数字与冒号外不允许其他字符，避免 `1a:30` 被 `toLongOrNull` 部分吃掉；
      * - 冒号分段最多 3 段，空段非法（`1:`、`:30` 都不认）；
      * - `mm:ss` / `hh:mm:ss` 里的「分/秒」必须 < 60 —— `1:90` 是误输入，不是 150 秒。
      */
     fun parseToSeconds(input: String?): Long? {
-        val text = input?.trim().orEmpty().replace('：', ':')
-        if (text.isEmpty()) return null
-        if (!text.all { it in '0'..'9' || it == ':' }) return null
+        val raw = input?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val text = buildString(raw.length) {
+            for (ch in raw) {
+                when (ch) {
+                    in '0'..'9', ':' -> append(ch)
+                    in '０'..'９' -> append('0' + (ch - '０'))
+                    '：' -> append(':')
+                    else -> return null
+                }
+            }
+        }
         val parts = text.split(':')
         if (parts.size > 3) return null
         val numbers = parts.map { it.toLongOrNull() ?: return null }
@@ -140,7 +149,7 @@ object PlayerJumpTimePolicy {
         val hour = totalSec / SECONDS_PER_HOUR
         val minute = totalSec % SECONDS_PER_HOUR / SECONDS_PER_MINUTE
         val second = totalSec % SECONDS_PER_MINUTE
-        // 固定 Locale.US：`%02d` 在部分语言的 Locale 下会产出非 ASCII 数字，解析器只认 0-9
+        // 固定 Locale.US：`%02d` 在部分语言的 Locale 下会产出非 ASCII 数字，保持预填文本为半角数字
         return if (hour > 0L) String.format(Locale.US, "%d:%02d:%02d", hour, minute, second)
         else String.format(Locale.US, "%02d:%02d", minute, second)
     }
