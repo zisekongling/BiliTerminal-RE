@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
 import com.RobinNotBad.BiliClient.activity.video.info.BangumiInfoFragment
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
 import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
+import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.event.CloseAllVideoPagesEvent
 import com.RobinNotBad.BiliClient.event.ReplyEvent
@@ -244,7 +245,10 @@ class VideoInfoActivity : BaseActivity() {
             val target = root?.findViewById<View>(targetId)
             if (target != null && target.isShown) {
                 target.isFocusableInTouchMode = true
-                if (target.requestFocus()) return
+                val focused = if (page is ReplyFragment && target is RotaryRecyclerView) {
+                    target.requestPageReadingFocus()
+                } else target.requestFocus()
+                if (focused) return
             }
             if (focusRetriesLeft > 0) {
                 focusRetriesLeft--
