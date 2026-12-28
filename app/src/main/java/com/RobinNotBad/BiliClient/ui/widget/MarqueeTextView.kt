@@ -1,8 +1,10 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
 import android.content.Context
+import android.graphics.Rect
 import android.text.TextUtils
 import android.util.AttributeSet
+import android.view.View
 import androidx.appcompat.widget.AppCompatTextView
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.PowerSavePolicy
@@ -18,8 +20,35 @@ class MarqueeTextView @JvmOverloads constructor(
     defStyle: Int = 0
 ) : AppCompatTextView(context, attrs, defStyle) {
 
+    /** 播放页标题在「更多」滚动列表抢占焦点后仍要继续滚动。其他页面保持系统默认行为。 */
+    var keepMarqueeOnFocusLoss = false
+
     init {
         setMarquee()
+    }
+
+    override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(focused, direction, previouslyFocusedRect)
+        if (!focused) restartSelectedMarquee()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility == View.VISIBLE) restartSelectedMarquee()
+    }
+
+    private fun restartSelectedMarquee() {
+        // Android TextView 在焦点丢失时无条件 stopMarquee()，即使仍然 selected。
+        // 只恢复已启用且可见的标题，不抢回焦点，也不绕过全局/省电开关。
+        if (!keepMarqueeOnFocusLoss || !isSelected || ellipsize != TextUtils.TruncateAt.MARQUEE ||
+            !isShown || !hasWindowFocus() ||
+            !PowerSavePolicy.allowMarquee(
+                SharedPreferencesUtil.getBoolean(SettingsKeys.MARQUEE_ENABLE, true),
+                PowerSaveManager.isEnabled()
+            )
+        ) return
+        isSelected = false
+        isSelected = true
     }
 
     /**
