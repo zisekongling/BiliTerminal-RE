@@ -87,6 +87,11 @@ object OptionalFeatures {
         holderMethod("inputEnabled")?.invoke(null) == true
     }.getOrDefault(false)
 
+    /** 旋转输入滚动时是否触发触感反馈；未接入可选实现时默认开启。 */
+    fun inputScrollHapticsEnabled(): Boolean = runCatching {
+        holderMethod("inputScrollHapticsEnabled")?.invoke(null) as? Boolean
+    }.getOrNull() ?: true
+
     /** 系统漏报圆屏时，是否允许按设备特征兜底启用圆屏布局。 */
     fun inputRoundFallback(): Boolean = runCatching {
         holderMethod("inputRoundFallback")?.invoke(null) == true

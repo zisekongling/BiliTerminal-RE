@@ -32,6 +32,7 @@ import com.bumptech.glide.request.RequestOptions
 import com.google.android.material.card.MaterialCardView
 
 class AboutActivity : BaseActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
     private var eggClickAuthorWords: Int = 0
     private var eggClickToUncle: Int = 0
     private var eggClickDev: Int = 0

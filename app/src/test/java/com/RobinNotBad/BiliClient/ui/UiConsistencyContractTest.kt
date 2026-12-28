@@ -196,7 +196,8 @@ class UiConsistencyContractTest {
                 }
             }
         }
-        assertTrue("只扫描到 $switches 个 MaterialSwitch，测试可能失效", switches >= 10)
+        // 26.12.28 引导页圆屏开关改为入口卡片后全仓布局共 9 个 MaterialSwitch
+        assertTrue("只扫描到 $switches 个 MaterialSwitch，测试可能失效", switches >= 9)
         assertEquals(
             "有开关退回了默认 Material 样式，会和设置页其它开关尺寸/颜色不一致（反馈 #567）：\n" +
                 problems.joinToString("\n"),

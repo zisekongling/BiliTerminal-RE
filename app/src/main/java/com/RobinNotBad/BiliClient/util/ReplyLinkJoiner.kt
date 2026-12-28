@@ -23,7 +23,8 @@ import java.util.regex.Pattern
  *
  * <p>同一行里的空格**不算折断**：`看 https://a.com/x 然后` 是正常句子，拼上去只会把链接弄坏。
  * 另外限制连续空白不超过 [MAX_GAP] 个字符、最多一个换行、单个片段不超过 [MAX_SEGMENT] 个字符，
- * 免得把两段正文粘成一条超长 URL。
+ * 免得把两段正文粘成一条超长 URL。续写还不能侵入正则识别出的下一条完整链接区间，
+ * 否则会把独立地址拼坏，并生成互相重叠的点击区间。
  */
 object ReplyLinkJoiner {
 
@@ -56,13 +57,18 @@ object ReplyLinkJoiner {
         if (text.isEmpty()) return emptyList()
         val out = ArrayList<Link>()
         val matcher = pattern.matcher(text)
-        while (matcher.find()) {
+        var hasMatch = matcher.find()
+        while (hasMatch) {
             val start = matcher.start()
             val sb = StringBuilder(matcher.group())
             var end = matcher.end()
+            // 预读下一条原始匹配，给跨行续写划定边界（包括候选片段内部的链接）。
+            hasMatch = matcher.find()
+            val nextLinkStart = if (hasMatch) matcher.start() else text.length
             var segments = 0
             while (segments < MAX_SEGMENTS) {
                 val next = nextSegment(text, end, sb.toString()) ?: break
+                if (next[1] > nextLinkStart) break
                 sb.append(text, next[0], next[1])
                 end = next[1]
                 segments++

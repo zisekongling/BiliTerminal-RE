@@ -4,24 +4,38 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import android.widget.EditText
+import android.widget.ImageView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.activity.settings.GROUP_ROUND_ADAPT
+import com.RobinNotBad.BiliClient.activity.settings.SettingGroupActivity
 import com.RobinNotBad.BiliClient.activity.settings.UIPreviewActivity
 import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiScaleInput
-import androidx.appcompat.widget.SwitchCompat
 
 class SetupUIActivity : BaseActivity() {
 
     private lateinit var uiScaleInput: EditText
     private lateinit var uiPaddingH: EditText
     private lateinit var uiPaddingV: EditText
+    private var loadedPaddingVText: String = "0"
+
+    /** 从「圆屏适配」二级页返回后，同步刷新可能被一键开启/关闭改写过的边距框。 */
+    private val roundAdaptLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        loadPaddingInputs()
+    }
 
     @SuppressLint("MissingInflatedId", "SetTextI18n")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,30 +46,24 @@ class SetupUIActivity : BaseActivity() {
         uiScaleInput.setText(SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1f).toString())
 
         uiPaddingH = findViewById(R.id.ui_padding_horizontal)
-        uiPaddingH.setText(SharedPreferencesUtil.getInt(SettingsKeys.PADDING_H, 0).toString())
         uiPaddingV = findViewById(R.id.ui_padding_vertical)
-        // 「界面边距」拆成横向 / 上 / 下三格之后（反馈 #480），引导页仍只给「横向」与「纵向」两个框：
-        // 这里显示上边距（没设过就回落旧键），保存时把同一个值写进上、下两格。
-        uiPaddingV.setText(
-            SharedPreferencesUtil.getInt(
-                SettingsKeys.PADDING_TOP,
-                SharedPreferencesUtil.getInt(SettingsKeys.PADDING_V, 0)
-            ).toString()
-        )
+        loadPaddingInputs()
 
-        val round = findViewById<SwitchCompat>(R.id.switch_round)
-        round.isChecked = RoundScreenCompat.isRoundModeEnabled(this)
-        round.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                uiPaddingH.setText("5")
-                uiPaddingV.setText("3")
-                SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, true)
-                MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_003))
-            } else {
-                uiPaddingH.setText("0")
-                uiPaddingV.setText("0")
-                SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
-            }
+        findViewById<ImageView>(R.id.round_adapt_icon)?.let { icon ->
+            val tintColor = ThemeAttrs.color(
+                this,
+                android.R.attr.colorForeground,
+                ContextCompat.getColor(this, R.color.text_primary)
+            )
+            icon.setImageDrawable(ThemeTint.tinted(this, R.drawable.icon_setting_layout_fit, tintColor))
+        }
+        findViewById<android.view.View>(R.id.card_round_adapt).setOnClickListener {
+            roundAdaptLauncher.launch(
+                Intent(this@SetupUIActivity, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", GROUP_ROUND_ADAPT)
+                    putExtra("group_title", getString(R.string.section_ui_round))
+                }
+            )
         }
 
         findViewById<android.view.View>(R.id.preview).setOnClickListener {
@@ -74,20 +82,27 @@ class SetupUIActivity : BaseActivity() {
         }
 
         findViewById<android.view.View>(R.id.reset).setOnClickListener {
-            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
-            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
-            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
+            RoundScreenCompat.applyAllRoundAdaptations(false)
             // 同时恢复系统 DPI 基准与 1 倍界面大小（反馈 #225）。
             AppearanceManager.setDisplayScale(uiScale = 1f, densityDpi = UiScaleInput.DENSITY_UNSET)
             BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
-            SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
             uiScaleInput.setText("1.0")
-            uiPaddingH.setText("0")
-            uiPaddingV.setText("0")
-            round.isChecked = false
+            loadPaddingInputs()
             MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
             recreate()
         }
+    }
+
+    private fun loadPaddingInputs() {
+        uiPaddingH.setText(SharedPreferencesUtil.getInt(SettingsKeys.PADDING_H, 0).toString())
+        // 「界面边距」拆成横向 / 上 / 下三格之后（反馈 #480），引导页仍只给「横向」与「纵向」两个框：
+        // 这里显示上边距（没设过就回落旧键），用户未修改此框时不覆写下边距，避免冲掉一键圆屏的「上3下0」。
+        val vText = SharedPreferencesUtil.getInt(
+            SettingsKeys.PADDING_TOP,
+            SharedPreferencesUtil.getInt(SettingsKeys.PADDING_V, 0)
+        ).toString()
+        loadedPaddingVText = vText
+        uiPaddingV.setText(vText)
     }
 
     /** 保存倍率和边距。预览与确认都按已选的绝对 DPI 或系统 DPI 乘以界面倍率。 */
@@ -108,11 +123,15 @@ class SetupUIActivity : BaseActivity() {
             Logu.i("paddingH", paddingH.toString())
         }
 
-        // 引导页只有一个「纵向」框（表盘上没地方摆三格）：它的值同时写进上边距与下边距。
-        UiScaleInput.parsePadding(uiPaddingV.text)?.let { paddingV ->
-            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, paddingV)
-            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, paddingV)
-            Logu.i("paddingV", paddingV.toString())
+        // 引导页只有一个「纵向」框（表盘上没地方摆三格）：用户手动改过该框才同时写上、下两格；
+        // 未改过时保留「圆屏适配」二级页写入的「上 3 / 下 0」推荐配置。
+        val rawV = uiPaddingV.text?.toString() ?: ""
+        if (rawV != loadedPaddingVText) {
+            UiScaleInput.parsePadding(rawV)?.let { paddingV ->
+                SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, paddingV)
+                SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, paddingV)
+                Logu.i("paddingV", paddingV.toString())
+            }
         }
     }
 }

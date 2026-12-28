@@ -33,6 +33,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.util.Haptics
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
@@ -651,7 +652,7 @@ internal fun PlayerActivity.changeVideoSize() {
 
     applyAutoOrientationIfNeeded(width, height)
 
-    if (SharedPreferencesUtil.getBoolean("player_ui_round", false)) {
+    if (RoundScreenCompat.isPlayerRoundVideoFitEnabled()) {
         val videoMul = height.toFloat() / width.toFloat()
         val sqrt = Math.sqrt((screen_width * screen_width / ((height.toDouble() * height / (width * width)) + 1)).toDouble())
         video_height = (sqrt * videoMul + 0.5).toInt()

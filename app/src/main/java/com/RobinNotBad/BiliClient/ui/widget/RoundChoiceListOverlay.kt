@@ -30,6 +30,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListEffectMath
+import com.RobinNotBad.BiliClient.ui.appearance.RoundListPreferences
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -39,7 +40,7 @@ import java.util.WeakHashMap
 /**
  * Wear OS 风格圆屏列表与滚动阅读叠加层（26.12.26）。
  *
- * 只在「圆屏适配」开启时生效，方屏直接 return、零开销：
+ * 通用适配控制弧形滚动条与安全留白；圆屏列表控制渐隐和曲率。两者都开时才延伸到顶栏后：
  * 1. [install]：用于单列卡片 `RecyclerView`（兼容直挂在 `RelativeLayout` 或包在
  *    `activity_simple_refresh.xml` 的 `LinearLayout`/`SwipeRefreshLayout` 内）；
  *    去掉 `layout_below="@id/top"` 让列表铺满整圆（`clipToPadding = false`），
@@ -75,19 +76,20 @@ object RoundChoiceListOverlay {
         val top = parent.findViewById<View>(R.id.top) ?: return
         owned[recyclerView] = true
 
-        // 1. 移除外层容器的 layout_below，让列表直通圆盘顶底边缘，消除水平硬切线
-        promoteToFullBleed(host)
+        // 1. 不渐隐时，列表仍排在顶栏下方，避免内容与标题叠印。
+        val listEffect = RoundListPreferences.isEnabled(activity)
+        if (listEffect) promoteToFullBleed(host)
         recyclerView.clipToPadding = false
         recyclerView.clipChildren = false
         recyclerView.isVerticalScrollBarEnabled = false
         recyclerView.overScrollMode = View.OVER_SCROLL_ALWAYS
 
-        // 预布局相邻屏外行，防止缩小时边缘卡片突然闪出
-        (recyclerView.layoutManager as? CustomLinearManager)?.roundListSpacing = true
+        // 仅开列表曲率时预布局相邻屏外行，防止缩小时边缘卡片突然闪出。
+        (recyclerView.layoutManager as? CustomLinearManager)?.roundListSpacing = listEffect
 
         // 2. 按背景模式选择纯色遮罩或 DST_OUT 透明渐隐，并挂接物理边缘弧形滚动条
         val (style, hasBackdrop) = resolveStyle(activity)
-        val fadeController = installFadeController(activity, parent, host, top, style.scrimMode)
+        val fadeController = if (listEffect) installFadeController(activity, parent, host, top, style.scrimMode) else null
         applyTopbarStyle(top, style, hasBackdrop)
         val scrollbarHost = resolveScrollbarHost(activity, parent)
         val scrollbarOverlay = attachArcScrollbar(activity, scrollbarHost, style) {
@@ -111,7 +113,8 @@ object RoundChoiceListOverlay {
             fadeController = fadeController,
             scrollbarHost = scrollbarHost,
             scrollbarOverlay = scrollbarOverlay,
-            useNearestEdge = useNearestEdge
+            useNearestEdge = useNearestEdge,
+            listEffect = listEffect
         )
         val refreshTask = Runnable {
             state.refreshPending = false
@@ -156,7 +159,7 @@ object RoundChoiceListOverlay {
             state.scrollbarOverlay.invalidate()
         }
 
-        recyclerView.addOnChildAttachStateChangeListener(recycleListener)
+        if (listEffect) recyclerView.addOnChildAttachStateChangeListener(recycleListener)
         recyclerView.addOnScrollListener(scrollListener)
         recyclerView.addOnLayoutChangeListener(rvLayoutListener)
         recyclerView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -198,23 +201,33 @@ object RoundChoiceListOverlay {
         horizontalInsetRatio: Float = 0f,
         fisheyeContainer: ViewGroup? = null
     ) {
-        if (!RoundScreenCompat.isRoundModeEnabled(activity)) return
         if (owned.containsKey(scrollView)) return
+        val listEffect = RoundListPreferences.isEnabled(activity)
+        if (!RoundScreenCompat.isRoundModeEnabled(activity)) {
+            // 设置主页的组卡片在 ScrollView 内还有一层容器，不能交给全局扫描按整组缩放。
+            // 在原视口挂曲率与渐隐，不改变布局或安装弧形滚动条。
+            if (listEffect && fisheyeContainer != null) {
+                installListOnlyScroll(activity, scrollView, fisheyeContainer)
+            }
+            return
+        }
 
         val (parent, host, _) = findRelativeHost(scrollView) ?: return
         val top = parent.findViewById<View>(R.id.top) ?: return
         owned[scrollView] = true
 
-        promoteToFullBleed(host)
+        if (listEffect) promoteToFullBleed(host)
         scrollView.clipToPadding = false
         scrollView.clipChildren = false
         scrollView.isVerticalScrollBarEnabled = false
         scrollView.overScrollMode = View.OVER_SCROLL_ALWAYS
-        fisheyeContainer?.clipChildren = false
-        fisheyeContainer?.clipToPadding = false
+        if (listEffect) {
+            fisheyeContainer?.clipChildren = false
+            fisheyeContainer?.clipToPadding = false
+        }
 
         val (style, hasBackdrop) = resolveStyle(activity)
-        val fadeController = installFadeController(activity, parent, host, top, style.scrimMode)
+        val fadeController = if (listEffect) installFadeController(activity, parent, host, top, style.scrimMode) else null
         applyTopbarStyle(top, style, hasBackdrop)
         val scrollbarHost = resolveScrollbarHost(activity, parent)
         val scrollbarOverlay = attachArcScrollbar(activity, scrollbarHost, style) {
@@ -236,7 +249,8 @@ object RoundChoiceListOverlay {
             scrollbarHost = scrollbarHost,
             scrollbarOverlay = scrollbarOverlay,
             horizontalInsetRatio = horizontalInsetRatio.coerceIn(0f, 0.2f),
-            fisheyeContainer = fisheyeContainer
+            fisheyeContainer = fisheyeContainer,
+            listEffect = listEffect
         )
         val refreshTask = Runnable {
             state.refreshPending = false
@@ -279,7 +293,7 @@ object RoundChoiceListOverlay {
                     scrollView.viewTreeObserver.removeOnScrollChangedListener(scrollListener)
                 }
                 detachScrollbar(v, state.scrollbarHost, state.scrollbarOverlay)
-                resetContainerRows(state.fisheyeContainer)
+                if (state.listEffect) resetContainerRows(state.fisheyeContainer)
                 detachScrollChildObserver(state)
                 scrollView.removeCallbacks(refreshTask)
                 state.refreshPending = false
@@ -292,6 +306,46 @@ object RoundChoiceListOverlay {
             syncScrollChildObserver(state)
             scheduleScrollRefresh(state)
         }
+    }
+
+    /** 方屏仅开「圆屏列表」时，复用同一条曲率曲线和行距算法，不调整视口布局。 */
+    private fun installListOnlyScroll(activity: Activity, scrollView: ScrollView, container: ViewGroup) {
+        val parent = activity.window.decorView
+        owned[scrollView] = true
+        if (scrollView is RoundEdgeHost) scrollView.roundEdges = RoundEdges(scrollView, listEffect = true)
+        container.clipChildren = false
+        container.clipToPadding = false
+        val spacing = RoundChoiceListMath.RowSpacing()
+        val loc = IntArray(2)
+        val parentLoc = IntArray(2)
+        val refresh: () -> Unit = {
+            if (scrollView.isAttachedToWindow) {
+                applyChildTransforms(container, parent, spacing, loc, parentLoc, useNearestEdge = true)
+            }
+        }
+        val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { refresh() }
+        val scrollListener = ViewTreeObserver.OnScrollChangedListener { refresh() }
+        var observer: ViewTreeObserver? = null
+        fun attach() {
+            if (observer?.isAlive == true) return
+            observer = scrollView.viewTreeObserver.also {
+                it.addOnGlobalLayoutListener(layoutListener)
+                it.addOnScrollChangedListener(scrollListener)
+            }
+            refresh()
+        }
+        scrollView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = attach()
+            override fun onViewDetachedFromWindow(v: View) {
+                observer?.takeIf { it.isAlive }?.let {
+                    it.removeOnGlobalLayoutListener(layoutListener)
+                    it.removeOnScrollChangedListener(scrollListener)
+                }
+                observer = null
+                resetContainerRows(container)
+            }
+        })
+        if (scrollView.isAttachedToWindow) attach()
     }
 
     /** 按当前窗口背景（纯色 / 光晕 / 自定义壁纸 / 液态玻璃）解析遮罩模式与顶栏配色。 */
@@ -446,8 +500,8 @@ object RoundChoiceListOverlay {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        val topIndex = parent.indexOfChild(top)
-        parent.addView(scrim, topIndex.coerceAtLeast(0), lp)
+        // XML 中顶栏可能先于列表声明；先将遮罩放到列表上层，再把顶栏置前。
+        parent.addView(scrim, lp)
         top.bringToFront()
         return scrim
     }
@@ -631,10 +685,11 @@ object RoundChoiceListOverlay {
         val parent: View,
         val top: View,
         val swipe: SwipeRefreshLayout?,
-        val fadeController: FadeController,
+        val fadeController: FadeController?,
         val scrollbarHost: ViewGroup,
         val scrollbarOverlay: ArcScrollbarOverlayView,
-        val useNearestEdge: Boolean
+        val useNearestEdge: Boolean,
+        val listEffect: Boolean
     ) {
         val spacing = RoundChoiceListMath.RowSpacing()
         val loc = IntArray(2)
@@ -651,11 +706,12 @@ object RoundChoiceListOverlay {
         val scrollView: ScrollView,
         val parent: View,
         val top: View,
-        val fadeController: FadeController,
+        val fadeController: FadeController?,
         val scrollbarHost: ViewGroup,
         val scrollbarOverlay: ArcScrollbarOverlayView,
         val horizontalInsetRatio: Float,
-        val fisheyeContainer: ViewGroup?
+        val fisheyeContainer: ViewGroup?,
+        val listEffect: Boolean
     ) {
         val spacing = RoundChoiceListMath.RowSpacing()
         val loc = IntArray(2)
@@ -687,7 +743,14 @@ object RoundChoiceListOverlay {
                 bottom += ancestor.top
                 ancestor = ancestor.parent as? View
             }
-            val fixedBottom = parent.height - bottom > ToolsUtil.dp2px(12f)
+            // 缓存操作栏的紧凑文字在小字号时可能不足 12dp，却仍是固定的可点击栏。
+            // 不能把它误当成列表自身的留白，把内容底内距撤掉后整条栏会贴到圆的最窄处。
+            // 收放动画真正压到 0 高度后，才继续走无固定栏的满圆列表路径。
+            val listColumn = swipe?.parent as? ViewGroup
+            val cacheBar = listColumn?.findViewById<View>(R.id.multiSelectBar)
+            val hasCacheBar = cacheBar != null && cacheBar.parent === listColumn &&
+                cacheBar.visibility == View.VISIBLE && cacheBar.height > 0
+            val fixedBottom = hasCacheBar || parent.height - bottom > ToolsUtil.dp2px(12f)
             val inset = (activity as? BaseActivity)?.prepareRoundViewport(parent, top, fixedBottom) ?: 0
             val edges = RoundListEffectMath.edges(
                 parent.height, title, view.resources.displayMetrics.density, fixedBottom, view is RecyclerView
@@ -714,20 +777,24 @@ object RoundChoiceListOverlay {
 
     private fun syncListPaddingAndScrim(state: ListState) {
         if (state.parent.height <= 0 || state.recyclerView.height <= 0) return
-        val edges = state.viewport.sync(state.activity, state.parent, state.top, state.recyclerView, state.swipe)
-        state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
+        val edges = state.viewport.sync(
+            state.activity, state.parent, state.top, state.recyclerView, state.swipe, behindTitle = state.listEffect
+        )
+        state.fadeController?.updateHeights(edges.topFade, edges.bottomFade)
     }
 
     private fun syncScrollPaddingAndScrim(state: ScrollState) {
         if (state.parent.height <= 0 || state.scrollView.height <= 0) return
         val edges = state.viewport.sync(
-            state.activity, state.parent, state.top, state.scrollView, horizontalInsetRatio = state.horizontalInsetRatio
+            state.activity, state.parent, state.top, state.scrollView,
+            horizontalInsetRatio = state.horizontalInsetRatio, behindTitle = state.listEffect
         )
-        state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
+        state.fadeController?.updateHeights(edges.topFade, edges.bottomFade)
     }
 
     /** 按条目离屏幕圆心距离做等比缩放与淡出，并用 RowSpacing 闭合行距。 */
     private fun applyListTransforms(state: ListState) {
+        if (!state.listEffect) return
         applyChildTransforms(
             container = state.recyclerView,
             parent = state.parent,
@@ -740,6 +807,7 @@ object RoundChoiceListOverlay {
 
     /** 可选对 `ScrollView` 内卡片容器应用鱼眼缩放（如设置主页分组卡片）。 */
     private fun applyContainerTransforms(state: ScrollState) {
+        if (!state.listEffect) return
         val container = state.fisheyeContainer ?: return
         applyChildTransforms(
             container = container,

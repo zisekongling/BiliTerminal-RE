@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,10 +37,20 @@ class PlayerScreenMetricsPolicyTest {
         assertEquals(360, size.height)
     }
 
-    // ---------- viewportSize（界面边距 / 圆屏适配，#662） ----------
+    @Test
+    fun 界面推荐边距不影响播放器默认值和独立设置() {
+        val prefs = mutableMapOf(SettingsKeys.PADDING_H to 5, SettingsKeys.PADDING_TOP to 3,
+            SettingsKeys.PADDING_BOTTOM to 7, SettingsKeys.PADDING_V to 9)
+        fun read() = PlayerScreenMetricsPolicy.contentInsets(400, 500) { key, default -> prefs[key] ?: default }
+        assertEquals(RoundInsets.Insets(0, 0, 0, 0), read())
+        prefs[SettingsKeys.PLAYER_PADDING_H] = 4
+        prefs[SettingsKeys.PLAYER_PADDING_TOP] = 2
+        prefs[SettingsKeys.PLAYER_PADDING_BOTTOM] = 6
+        assertEquals(RoundInsets.Insets(16, 10, 16, 30), read())
+    }
 
     @Test
-    fun 播放器可用尺寸先扣界面边距() {
+    fun 播放器可用尺寸先扣播放器边距() {
         val insets = RoundInsets.Insets(left = 18, top = 20, right = 18, bottom = 24)
         val size = PlayerScreenMetricsPolicy.viewportSize(360, 640, insets, softwareLandscape = false)
         assertEquals("左右各扣 18px，不能仍按整屏 360 算画面", 324, size.width)

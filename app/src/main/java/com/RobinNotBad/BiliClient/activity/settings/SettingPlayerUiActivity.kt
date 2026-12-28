@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.PlayerSettingsGroups
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.util.SafeToast
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
@@ -34,6 +35,10 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  * 用同一份数据渲染真界面，所以这里改完播放时就是这个样子。
  */
 class SettingPlayerUiActivity : BaseActivity() {
+
+    // 本页没有时钟，标题和「完整设置」必须一起跟随通用适配，避免两者重叠。
+    override val roundTopbarEnabled: Boolean
+        get() = RoundScreenCompat.isRoundModeEnabled(this)
 
     private lateinit var contentList: RecyclerView
     private lateinit var cardPanel: LinearLayout
@@ -94,7 +99,7 @@ class SettingPlayerUiActivity : BaseActivity() {
      * 仅在圆屏适配开启时改布局，方屏与其他页面的顶栏保持不变。
      */
     private fun adaptRoundTopbar() {
-        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) return
+        if (!roundTopbarEnabled) return
         val density = resources.displayMetrics.density
         val title = findViewById<TextView>(R.id.pageName)
         val full = findViewById<TextView>(R.id.btnFull)

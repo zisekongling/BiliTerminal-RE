@@ -171,6 +171,15 @@ public class TerminalContext {
         }
     }
 
+    /** 收藏写请求未确认或晚于返回时，只使本稿双键缓存失效，下次进入重新查服务端。 */
+    public void invalidateCachedVideo(long aid, @Nullable String bvid) {
+        if (aid <= 0) return;
+        String prefix = ContentType.Video.getTypeCode() + "_";
+        Object previous = contentLruCache.remove(prefix + aid);
+        if (TextUtils.isEmpty(bvid) && previous instanceof VideoInfo) bvid = ((VideoInfo) previous).bvid;
+        if (!TextUtils.isEmpty(bvid)) contentLruCache.remove(prefix + bvid);
+    }
+
     //专栏详情页跳转
     public void enterArticleDetailPage(Context context, long cvid) {
         enterArticleDetailPage(context, cvid, -1);

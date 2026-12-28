@@ -55,7 +55,6 @@ import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
-import com.RobinNotBad.BiliClient.ui.appearance.RoundModePolicy
 import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
 import com.RobinNotBad.BiliClient.ui.audio.AudioEqBandEditor
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
@@ -69,6 +68,7 @@ import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -142,16 +142,7 @@ class AudioPlayerActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 必须先确定屏形：BaseActivity.onCreate 会按此选择边距应用的位置。
-        // 圆表默认走圆屏布局；设置里显式开关过就听用户的（反馈 #688）
-        val explicitRound = if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROUND)) {
-            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
-        } else {
-            null
-        }
-        isRoundMode = RoundModePolicy.resolveRoundMode(
-            explicitPreference = explicitRound,
-            deviceRound = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && resources.configuration.isScreenRound
-        )
+        isRoundMode = RoundScreenCompat.isRoundModeEnabled(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_audio_player)
         registerBackdropRoot(findViewById(R.id.audio_root))

@@ -188,6 +188,24 @@ object SettingsIndex {
                 this.group(group.id, group.title, group.desc, AppearanceTree.GROUP_UI, group.keywords)
                 for (node in AppearanceTree.visibleNodesOf(group.id)) appearanceItem(group.id, node)
             }
+            titles[GROUP_ROUND_ADAPT] = text(R.string.section_ui_round)
+            paths[GROUP_ROUND_ADAPT] = paths.getValue(AppearanceTree.GROUP_LAYOUT) + " › " + titles.getValue(GROUP_ROUND_ADAPT)
+            item(GROUP_ROUND_ADAPT, "round_enable_all", R.string.btn_round_adapt_enable_all, R.string.round_adapt_quick_note, "",
+                "一键开启圆屏适配 全部圆屏 圆屏推荐边距")
+            item(GROUP_ROUND_ADAPT, "round_disable_all", R.string.btn_round_adapt_disable_all, R.string.round_adapt_quick_note, "",
+                "一键关闭圆屏适配 关闭全部圆屏")
+            item(GROUP_ROUND_ADAPT, "round_general", R.string.setting_round_general, R.string.desc_round_general, SettingsKeys.UI_ROUND,
+                "圆屏适配 圆形屏幕 圆屏布局 底栏 底部避让 弧形滚动条 更新页 播放器布局编辑页 播放器圆屏 弧形按钮 " +
+                    "听歌圆屏 短视频圆屏 表圈弧 弹窗圆屏 对话框 圆屏阅读 正文留白 行距 下载仪表 下载总进度 弧形进度条 下载列表 " +
+                    "伪装页 计算器 蓝牙 菜单圆屏 主菜单 相切圆 严格 M3 菜单边距")
+            item(GROUP_ROUND_ADAPT, "round_list", R.string.setting_index_round_list, R.string.desc_ui_round_list_effect, SettingsKeys.UI_ROUND_LIST_EFFECT,
+                "圆屏列表 曲率 鱼眼 逐行缩放 逐行淡出 边缘渐隐 上下渐隐")
+            item(GROUP_ROUND_ADAPT, "round_topbar", R.string.setting_round_topbar, R.string.desc_round_topbar, SettingsKeys.UI_ROUND_TOPBAR,
+                "顶栏居中 时钟 标题 限宽 操作按钮")
+            item(GROUP_ROUND_ADAPT, "round_reply", R.string.setting_round_reply, R.string.desc_round_reply, SettingsKeys.UI_ROUND_REPLY,
+                "圆屏评论 评论圆屏 评论区 点赞 回复 居中")
+            item(GROUP_ROUND_ADAPT, "round_image", R.string.setting_round_image, R.string.desc_round_image, SettingsKeys.UI_ROUND_IMAGE,
+                "图片查看器 图片播放器 看图 下载键 页码 底部居中")
             if (IslandPolicy.FEATURE_ENABLED) {
                 // 入口由外观树提供，子页只补齐内部可调整的行。
                 titles[GROUP_ISLAND] = text(R.string.setting_topbar_island)

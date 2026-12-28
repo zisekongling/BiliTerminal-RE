@@ -18,7 +18,28 @@ object FocusPickerPolicy {
     fun step(index: Int, direction: Int, count: Int): Int {
         if (count <= 0) return -1
         val base = index.coerceIn(0, count - 1)
-        return (base + direction).coerceIn(0, count - 1)
+        return (base + direction.coerceIn(-1, 1)).coerceIn(0, count - 1)
+    }
+
+    /**
+     * 表冠「一格一档」的最小步进间隔（毫秒）。
+     * 部分手表一格物理刻度会连续发出多条 `ACTION_SCROLL`（含小数拆分事件），
+     * 不节流会导致焦点一次连跳两格（A→B→C）并连续播两段动画。
+     */
+    const val ROTARY_STEP_MIN_INTERVAL_MS = 180L
+
+    /** 首次步进、反转方向、时钟回拨或距上次生效达到间隔时允许切换一格。 */
+    fun shouldAcceptStep(
+        lastStepMs: Long,
+        nowMs: Long,
+        minIntervalMs: Long = ROTARY_STEP_MIN_INTERVAL_MS,
+        lastDirection: Int = 0,
+        direction: Int = 0
+    ): Boolean {
+        val dir = direction.coerceIn(-1, 1)
+        val prev = lastDirection.coerceIn(-1, 1)
+        if (dir != 0 && prev != 0 && dir != prev) return true
+        return lastStepMs < 0L || nowMs < lastStepMs || nowMs - lastStepMs >= minIntervalMs
     }
 
     /**

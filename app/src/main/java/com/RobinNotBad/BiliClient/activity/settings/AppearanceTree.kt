@@ -65,7 +65,7 @@ object AppearanceTree {
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE,
+        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, OPEN_ROUND_ADAPT,
         IMMERSIVE, TOPBAR_HEIGHT, TOPBAR_CORNER_INSET, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
@@ -299,6 +299,12 @@ object AppearanceTree {
             "padding", GROUP_LAYOUT, Kind.TRIPLE_INT, R.string.setting_ui_padding_pair,
             R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H,
             key2 = SettingsKeys.PADDING_TOP, key3 = SettingsKeys.PADDING_BOTTOM,
+            keywords = "边距 留白 横向 上边距 顶部 下边距 底部 R角 圆角"
+        ),
+        Node(
+            "player_padding", GROUP_LAYOUT, Kind.TRIPLE_INT, R.string.setting_player_padding,
+            R.string.desc_setting_player_padding, SettingsKeys.PLAYER_PADDING_H,
+            key2 = SettingsKeys.PLAYER_PADDING_TOP, key3 = SettingsKeys.PLAYER_PADDING_BOTTOM,
             effect = Effect.PADDING_TRIPLE,
             keywords = "边距 留白 横向 上边距 顶部 下边距 底部 R角 圆角"
         ),
@@ -317,9 +323,10 @@ object AppearanceTree {
             effect = Effect.UI_DENSITY, keywords = "Density 密度 绝对值"
         ),
         Node(
-            "round", GROUP_LAYOUT, Kind.SWITCH, R.string.section_ui_round,
-            R.string.desc_setting_ui_round, SettingsKeys.UI_ROUND, default = "false",
-            effect = Effect.ROUND_MODE, keywords = "圆屏 圆形屏幕 圆屏列表 曲率 鱼眼"
+            "round_adapt", GROUP_LAYOUT, Kind.NAV, R.string.section_ui_round,
+            R.string.desc_setting_round_adapt_entry, icon = R.drawable.icon_setting_layout_fit,
+            effect = Effect.OPEN_ROUND_ADAPT, navTarget = GROUP_ROUND_ADAPT,
+            keywords = "圆屏适配 圆形屏幕 圆屏布局 一键开启"
         ),
         Node(
             "landscape", GROUP_LAYOUT, Kind.SWITCH, R.string.settingtext_settinggroupactivity_021,

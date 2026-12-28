@@ -62,8 +62,8 @@ object TopbarActions {
 
     /** 标题的右边界该让给谁：最靠左的可见元素；都没显示就还给时钟。纯函数，便于单测。 */
     fun titleAnchorOf(actionSlotVisible: Boolean, shareVisible: Boolean): Int = when {
-        actionSlotVisible -> R.id.topbarAction
         shareVisible -> R.id.btn_share
+        actionSlotVisible -> R.id.topbarAction
         else -> R.id.timeText
     }
 
@@ -88,7 +88,7 @@ object TopbarActions {
      */
     fun showActionSlot(activity: Activity) {
         val slot = actionSlot(activity) ?: return
-        place(slot, placementOf(RoundScreenCompat.isRoundModeEnabled(activity)))
+        place(slot, placementOf(RoundScreenCompat.isTopbarRoundEnabled(activity)))
         slot.visibility = View.VISIBLE
         layoutTopbar(activity)
     }
@@ -141,7 +141,7 @@ object TopbarActions {
         val share = activity.findViewById<View>(R.id.btn_share) ?: return
         val params = share.layoutParams as? RelativeLayout.LayoutParams ?: return
         val slotVisible = actionSlot(activity)?.visibility == View.VISIBLE
-        val round = RoundScreenCompat.isRoundModeEnabled(activity)
+        val round = RoundScreenCompat.isTopbarRoundEnabled(activity)
         val target = shareAnchorOf(round, slotVisible)
         params.removeRule(RelativeLayout.START_OF)
         params.removeRule(RelativeLayout.LEFT_OF)
@@ -178,7 +178,7 @@ object TopbarActions {
      * CENTER_HORIZONTAL 排的，再叠一条 START_OF 会两边打架，因此这一档直接返回。
      */
     fun anchorTitle(activity: Activity) {
-        if (placementOf(RoundScreenCompat.isRoundModeEnabled(activity)) != Placement.BESIDE_CLOCK) return
+        if (placementOf(RoundScreenCompat.isTopbarRoundEnabled(activity)) != Placement.BESIDE_CLOCK) return
         val title = activity.findViewById<TextView>(R.id.pageName) ?: return
         val params = title.layoutParams as? RelativeLayout.LayoutParams ?: return
         val slotVisible = actionSlot(activity)?.visibility == View.VISIBLE

@@ -55,6 +55,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -67,7 +68,7 @@ internal val PlayerActivity.strictStyle: Boolean get() = UiStyle.isStrict()
 
 /** 槽位布局和容量计算都接收 dp，统一按当前窗口的严格档尺寸换算。 */
 internal val PlayerActivity.sideCellDp: Float
-    get() = if (strictStyle) resources.getDimension(R.dimen.strict_player_side_button_size) / resources.displayMetrics.density else 26f
+    get() = if (strictStyle) resources.getDimension(R.dimen.strict_player_side_button_size) / resources.displayMetrics.density else 28f
 
 /** 严格 M3 底栏专用按钮尺寸（比侧栏及通用按钮紧凑，降低底栏占位）。 */
 private val PlayerActivity.strictBottomCellDp: Float
@@ -272,7 +273,7 @@ private fun PlayerActivity.initButtonSlots() {
     // （尺寸、半径、弧进度全按它算，构造后不再更新），而 onCreate 里 screen_round
     // 的赋值在 initButtonSlots 之后，不在这里补读一次就会拿到默认的 false，
     // 于是圆屏手表按方屏布局摆按钮，底栏（y=252dp）直接掉到屏幕外。
-    screen_round = SharedPreferencesUtil.getBoolean("player_ui_round", false)
+    screen_round = RoundScreenCompat.isRoundModeEnabled(this)
     // 判据只有一个入口（[PlayerUiSwitch]）：总闸关着时这里恒为 false，设备上残留的
     // player_ui_new=true 一律不算数，走的还是下面那套旧按钮池。
     if (PlayerUiSwitch.isNewUiEnabled()) {
@@ -353,7 +354,7 @@ private fun PlayerActivity.initButtonSlots() {
     val sideIcon = if (strictStyle) {
         resources.getDimension(R.dimen.strict_player_side_icon_size) / resources.displayMetrics.density
     } else {
-        24f
+        sideCellDp
     }
     slots.bind(
         PlayerUiLayout.Region.LEFT, left_column_slots, left_group_scroll, left_group_slots,
@@ -366,8 +367,8 @@ private fun PlayerActivity.initButtonSlots() {
         if (strictStyle) PlayerButtonSlots.IconAlign.CENTER else PlayerButtonSlots.IconAlign.END
     )
     // 底栏保留横向滚动，窄屏可滑到两侧的全部槽位。
-    val bottomWidth = if (strictStyle) strictBottomCellDp else 30f
-    val bottomHeight = if (strictStyle) strictBottomCellDp else 35f
+    val bottomWidth = if (strictStyle) strictBottomCellDp else 32f
+    val bottomHeight = if (strictStyle) strictBottomCellDp else 37f
     val iconWidth = if (strictStyle) strictBottomIconDp else bottomWidth
     val iconHeight = if (strictStyle) strictBottomIconDp else bottomHeight
     val gap = if (strictStyle) 2f else 3f
@@ -641,7 +642,7 @@ internal fun PlayerActivity.refreshStrictControlsForScreen() {
     )
 }
 
-/** 单侧展开可用到对侧按钮列，左右同时展开才平分中间的空位。 */
+/** 左右两侧「更多」展开条限宽至屏幕中线（各自按本侧实测列宽计算，超出部分横向滑动）。 */
 internal fun PlayerActivity.updateSideGroupStripMaxWidths() {
     val root = findViewById<ViewGroup>(R.id.root_layout) ?: return
     if (root.width <= 0) return
@@ -649,19 +650,26 @@ internal fun PlayerActivity.updateSideGroupStripMaxWidths() {
     val bounds = Rect()
     left_column_slots.getDrawingRect(bounds)
     root.offsetDescendantRectToMyCoords(left_column_slots, bounds)
-    val leftEdge = bounds.right
+    val leftOccupied = bounds.right
     right_column_slots.getDrawingRect(bounds)
     root.offsetDescendantRectToMyCoords(right_column_slots, bounds)
-    val rightEdge = bounds.left
-    val maxWidth = PlayerSideStripPolicy.maxStripWidthPx(
+    val rightOccupied = root.width - bounds.left
+    val gap = ToolsUtil.dp2px(2f)
+    val bothOpen = left_group_scroll.visibility == View.VISIBLE && right_group_scroll.visibility == View.VISIBLE
+    left_group_scroll.maxWidthPx = PlayerSideStripPolicy.maxStripWidthPx(
         containerWidthPx = root.width,
-        leftOccupiedPx = leftEdge,
-        rightOccupiedPx = root.width - rightEdge,
-        gapPx = ToolsUtil.dp2px(2f),
-        bothOpen = left_group_scroll.visibility == View.VISIBLE && right_group_scroll.visibility == View.VISIBLE,
+        occupiedPx = leftOccupied,
+        oppositeOccupiedPx = rightOccupied,
+        bothOpen = bothOpen,
+        gapPx = gap,
     )
-    left_group_scroll.maxWidthPx = maxWidth
-    right_group_scroll.maxWidthPx = maxWidth
+    right_group_scroll.maxWidthPx = PlayerSideStripPolicy.maxStripWidthPx(
+        containerWidthPx = root.width,
+        occupiedPx = rightOccupied,
+        oppositeOccupiedPx = leftOccupied,
+        bothOpen = bothOpen,
+        gapPx = gap,
+    )
 }
 
 /**
@@ -1123,7 +1131,7 @@ internal fun PlayerActivity.initUI() {
     // 26.11.06 起按钮显不显示由用户布局决定（放没放进槽位），不再有「显示××按钮」开关
     btn_rotate.visibility = View.VISIBLE
 
-    screen_round = SharedPreferencesUtil.getBoolean("player_ui_round", false)
+    screen_round = RoundScreenCompat.isRoundModeEnabled(this)
     if (screen_round && !PlayerUiSwitch.isNewUiEnabled()) {
         val padding = (screen_width * 0.03).toInt()
 

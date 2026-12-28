@@ -15,15 +15,13 @@ import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.ui.widget.RoundEdgeHost
 import com.RobinNotBad.BiliClient.ui.widget.RoundEdges
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
-import com.RobinNotBad.BiliClient.util.PowerSaveManager
-import com.RobinNotBad.BiliClient.util.PowerSavePolicy
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.view.RoundChoiceListMath
 
 /**
- * 圆屏列表效果（26.10.31；26.12.26 与「圆屏适配」开关合二为一）。
+ * 圆屏列表效果与圆屏布局结构（两个独立开关）。
  *
- * 「圆屏适配」开启且未开启省电模式时，页面里所有竖向滚动列表的可见条目会按其在屏幕上的
+ * 「圆屏列表」开启时，页面里所有竖向滚动列表的可见条目会按其在屏幕上的
  * 纵向位置做等比缩放与边缘淡出：越靠近屏幕上下边缘越小、越透明，模拟圆屏弧面对内容的
  * 避让（曲率避让），列表条目不再顶着圆形屏面的边界滚动。横向容器（横向 RecyclerView，
  * 含 ViewPager2 内部的翻页 RV）不参与效果；ViewPager2 页内的竖向列表（搜索结果、教程
@@ -36,28 +34,26 @@ import com.RobinNotBad.BiliClient.util.view.RoundChoiceListMath
  *   属性 setter 内部有等值短路，连续写同一个值几乎没有开销；
  * - 滚动回调里只做数学变换，全程零对象分配（坐标数组、扫描栈都在 State 里复用）；
  * - 容器扫描（全树走一遍）只挂在 OnGlobalLayoutListener 上，布局变化本来就不频繁；
- * - 总开关关闭时 [install] 直接 return，一个监听都不挂，零开销。
+ * - 圆屏适配和圆屏列表都关闭时 [install] 直接 return，一个监听都不挂，零开销。
  *
  * <p>设置在 [com.RobinNotBad.BiliClient.activity.base.BaseActivity.onCreate] 末尾读取，
  * 开关后重新进入页面生效（与外观模块的"重建或重进生效"一致）。
  */
 object RoundListEffect {
 
-    /** 效果总开关：跟随圆屏适配（player_ui_round）且未开省电模式时生效（已与旧「圆屏列表」开关合并）。 */
-    fun isEnabled(activity: Activity): Boolean = PowerSavePolicy.allowRoundListEffect(
-        userEnabled = true,
-        roundEnabled = RoundScreenCompat.isRoundModeEnabled(activity),
-        powerSave = PowerSaveManager.isEnabled()
-    )
+    /** 逐行曲率效果只读自己的偏好，省电模式与当前圆屏布局都不参与判定。 */
+    fun isEnabled(activity: Activity): Boolean = RoundListPreferences.isEnabled(activity)
 
     /**
      * 在 Activity 的窗口上挂效果。在 BaseActivity.onCreate 末尾调用（此时 decor 已就绪，
      * 子类稍后的 setContentView / 异步填充都会触发 onGlobalLayout 重扫）。
      */
     fun install(activity: Activity) {
-        if (!isEnabled(activity)) return
+        val listEffect = isEnabled(activity)
+        val roundMode = RoundScreenCompat.isRoundModeEnabled(activity)
+        if (!listEffect && !roundMode) return
         val decor = activity.window?.decorView ?: return
-        val state = State(activity, decor)
+        val state = State(activity, decor, roundMode, listEffect)
         val observer = decor.viewTreeObserver
         observer.addOnScrollChangedListener { apply(state) }
         observer.addOnGlobalLayoutListener {
@@ -88,7 +84,12 @@ object RoundListEffect {
      * 每个窗口一份的可复用状态。坐标数组与扫描栈全程复用，
      * 保证滚动回调路径上没有任何对象分配。
      */
-    private class State(val activity: Activity, val decor: View) {
+    private class State(
+        val activity: Activity,
+        val decor: View,
+        val roundMode: Boolean,
+        val listEffect: Boolean
+    ) {
         val spacing = RoundChoiceListMath.RowSpacing()
         val loc = IntArray(2)
         val stack = ArrayList<View>(48)
@@ -104,11 +105,12 @@ object RoundListEffect {
             val view = state.stack.removeAt(state.stack.size - 1)
             if (view.visibility != View.VISIBLE) continue
             if (RoundChoiceListOverlay.owns(view)) continue
-            val kind = classify(view)
+            val kind = classify(view, state.listEffect)
             if (kind >= 0) {
                 if (view is RoundEdgeHost && view is ViewGroup) {
-                    val edges = view.roundEdges ?: RoundEdges(view).also { view.roundEdges = it }
-                    edges.sync(state.activity, view)
+                    // 仅开列表时就在原视口渐隐，不改页面内边距，也不安装弧形条。
+                    val edges = view.roundEdges ?: RoundEdges(view, state.listEffect).also { view.roundEdges = it }
+                    if (state.roundMode) edges.sync(state.activity, view)
                 }
                 state.containers.add(Container(view, kind))
                 // 命中容器就不再下钻：列表嵌列表（如卡片里的横向封面轮播）不该被外层效果带动
@@ -121,14 +123,14 @@ object RoundListEffect {
     }
 
     /** 返回容器分类；不是可处理的竖向滚动容器返回 -1。 */
-    private fun classify(view: View): Int {
+    private fun classify(view: View, listEffect: Boolean): Int {
         when (view) {
             is RecyclerView -> {
                 val lm = view.layoutManager ?: return -1 // 尚未布局，等下一轮 onGlobalLayout
                 if (!lm.canScrollVertically()) return -1 // 横向列表（含 ViewPager2 的内部翻页 RV）不参与
-                if (lm is CustomLinearManager) lm.roundListSpacing = !lm.reverseLayout
+                if (lm is CustomLinearManager) lm.roundListSpacing = listEffect && !lm.reverseLayout
                 view.removeOnChildAttachStateChangeListener(recycle)
-                if (lm is LinearLayoutManager && lm !is GridLayoutManager && !lm.reverseLayout) {
+                if (listEffect && lm is LinearLayoutManager && lm !is GridLayoutManager && !lm.reverseLayout) {
                     view.addOnChildAttachStateChangeListener(recycle)
                 }
                 return KIND_RECYCLER // ViewPager2 页内的竖向列表照常参与（搜索结果、教程翻页等）
@@ -162,13 +164,15 @@ object RoundListEffect {
             container.view.getLocationInWindow(loc)
             val containerTop = loc[1]
             val group = container.view as ViewGroup
-            if (group is RoundEdgeHost) {
+            if (state.roundMode && group is RoundEdgeHost) {
                 val currentOffset = if (group is RecyclerView) group.computeVerticalScrollOffset() else group.scrollY
                 if (currentOffset != container.lastOffset) {
                     container.lastOffset = currentOffset
                     RoundChoiceListOverlay.invalidateRoundEdgeScrollbar(state.activity, group)
                 }
             }
+            // 仅通用适配开启时仍维护弧形条，但不修改条目的缩放、透明度、行距。
+            if (!state.listEffect) continue
             when (container.kind) {
                 KIND_RECYCLER, KIND_LIST -> {
                     for (j in 0 until group.childCount) {

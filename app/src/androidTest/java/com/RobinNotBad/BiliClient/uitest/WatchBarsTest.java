@@ -15,6 +15,7 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -28,6 +29,7 @@ import com.RobinNotBad.BiliClient.model.VideoCard;
 import com.RobinNotBad.BiliClient.util.FileUtil;
 import com.RobinNotBad.BiliClient.util.SettingsKeys;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
+import com.RobinNotBad.BiliClient.util.view.TopbarActions;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -219,7 +221,31 @@ public class WatchBarsTest {
             scene.onActivity(a -> measureFavorite(a, checkedMetrics(a, shape, dp, dpi), adapted, true, scale));
             screenshot();
             verifyFavoriteMenu(scene);
+            if ("square".equals(shape) && !adapted) verifyFavoriteTopbarActions(scene);
         }
+    }
+
+    private void verifyFavoriteTopbarActions(ActivityScenario<FavoriteVideoListActivity> scene) {
+        scene.onActivity(a -> {
+            TextView title = requireView(a, R.id.pageName);
+            title.setText(LONG_TITLE);
+            requireView(a, R.id.btn_share).setVisibility(View.VISIBLE);
+            TopbarActions.INSTANCE.layoutTopbar(a);
+            FrameLayout slot = requireView(a, R.id.topbarAction);
+            TextView action = new TextView(a);
+            action.setText("示例");
+            slot.addView(action);
+            TopbarActions.INSTANCE.showActionSlot(a);
+        });
+        awaitFavorite(scene, a -> !requireView(a, R.id.top).isLayoutRequested()
+                && requireView(a, R.id.topbarAction).getWidth() > 0, "动作位没有完成布局");
+        scene.onActivity(a -> {
+            View title = requireView(a, R.id.pageName), share = requireView(a, R.id.btn_share);
+            View slot = requireView(a, R.id.topbarAction), clock = requireView(a, R.id.timeText);
+            check(title.getWidth() > 0 && share.getWidth() > 0 && title.getRight() <= share.getLeft()
+                    && share.getRight() <= slot.getLeft() && slot.getRight() <= clock.getLeft(),
+                    "方屏顶栏必须依次放下标题、分享、动作位、时钟");
+        });
     }
 
     private static void seedFavorite(FavoriteVideoListActivity a) {
@@ -477,6 +503,14 @@ public class WatchBarsTest {
                                     && !RectF.intersects(cardBox, topBox) && !RectF.intersects(cardBox, bottomBox),
                             "真实视频卡被遮挡或垂直裁切：" + cardBox + " top=" + topBox + " bottom=" + bottomBox);
                     DisplayMetrics metrics = checkedMetrics(a, shape, dp, dpi);
+                    // #854：紧凑缓存操作栏不足 12dp 时仍然是固定栏，不能撤掉物理圆屏的底部安全距。
+                    // 否则所有动作（含更多）会被左右求弦压成 0 宽。
+                    if (adapted) {
+                        int bottomInset = a.findViewById(android.R.id.content).getPaddingBottom();
+                        int expected = (int) (metrics.heightPixels
+                                * com.RobinNotBad.BiliClient.util.view.RoundInsets.ROUND_EXTRA_BOTTOM_RATIO);
+                        check(bottomInset >= expected, "可见缓存底栏丢失圆屏底部安全距：" + bottomInset + " < " + expected);
+                    }
                     int visibleActions = 0;
                     if (bar instanceof android.view.ViewGroup) {
                         android.view.ViewGroup group = (android.view.ViewGroup) bar;

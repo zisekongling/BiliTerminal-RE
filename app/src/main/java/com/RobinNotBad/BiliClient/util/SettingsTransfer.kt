@@ -65,7 +65,7 @@ object SettingsTransfer {
             SettingsKeys.SHOW_VIDEO_DURATION, SettingsKeys.UI_AMBIENT_GLOW,
             SettingsKeys.UI_GLASS_COMPONENTS, SettingsKeys.UI_LIQUID_GLASS,
             SettingsKeys.UI_MONET, SettingsKeys.UI_DISABLE_PAGE_TRANSITIONS,
-            SettingsKeys.UI_REBOUND_MOTION, SettingsKeys.DIALOG_BUTTON_ROW,
+            SettingsKeys.UI_REBOUND_MOTION, SettingsKeys.UI_ROUND_LIST_EFFECT, SettingsKeys.DIALOG_BUTTON_ROW,
             SettingsKeys.DIALOG_TITLE_MARQUEE, SharedPreferencesUtil.MENU_MORE_BUTTON,
             SharedPreferencesUtil.SNACKBAR_ENABLE, SharedPreferencesUtil.LOAD_TRANSITION)
         // 尺寸、绝对 DPI、屏幕校准、圆屏强制、文件路径及桌面图标属于本机，不跨设备迁移。
@@ -122,6 +122,7 @@ object SettingsTransfer {
             SettingsKeys.PLAYER_SWIPE_SEEK, SettingsKeys.PLAYER_SEEK_DAMPING,
             SettingsKeys.PLAYER_BACK_KEY_EXIT, SettingsKeys.PLAYER_DOUBLETAP_RESTORE_SCREEN,
             SettingsKeys.PLAYER_FROM_LAST, SettingsKeys.PLAYER_SHOW_ONLINE, SettingsKeys.PLAYER_SCALE,
+            SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT,
             SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT, SettingsKeys.PLAYER_DOUBLEMOVE, SettingsKeys.PLAYER_QUICK_SCALE,
             SettingsKeys.PLAYER_HIGH_ENERGY, SettingsKeys.PLAYER_SHOW_VIEWPOINTS,
             SettingsKeys.PLAYER_DEFAULT_MUTE, SettingsKeys.PLAYER_SPEAKER_WARN,

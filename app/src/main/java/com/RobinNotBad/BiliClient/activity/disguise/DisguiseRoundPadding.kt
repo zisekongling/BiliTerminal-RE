@@ -1,8 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.disguise
 
 import android.view.View
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
@@ -25,9 +24,8 @@ import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
  * 内边距是**叠加**在布局自己的 padding 上的：伪装页的 padding 属于外观（计算器那 4dp），
  * 不能被覆盖掉。
  */
-internal fun applyDisguiseRoundPadding(root: View) {
+internal fun applyDisguiseRoundPadding(root: View, round: Boolean = RoundScreenCompat.isRoundModeEnabled(root.context)) {
     val screen = physicalScreenSizePx(root.context)
-    val round = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
     val padding = PaddingSettings.readPercents()
     val insets = RoundInsets.compute(
         screen[0],

@@ -28,6 +28,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.api.ReplySectionMode
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -46,6 +47,7 @@ import com.RobinNotBad.BiliClient.activity.video.MultiPageCacheActivity
 import com.RobinNotBad.BiliClient.activity.video.MultiPageResumePolicy
 import com.RobinNotBad.BiliClient.activity.video.QualityChooserActivity
 import com.RobinNotBad.BiliClient.activity.video.collection.CollectionInfoActivity
+import com.RobinNotBad.BiliClient.adapter.favorite.FavoritePickerOutcome
 import com.RobinNotBad.BiliClient.adapter.user.UpListAdapter
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.BangumiApi
@@ -82,6 +84,7 @@ import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.MusicEntryText
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
@@ -104,21 +107,39 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class VideoInfoFragment : BaseFragment() {
 
-    private val RESULT_ADDED = 1
-    private val RESULT_DELETED = -1
-
-    private val favLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { o ->
-        val code = o.resultCode
-        // 反馈 #204：这里原先只换图标、没改 videoInfo.stats.favoured。而详情页的 VideoInfo 是
-        // TerminalContext 的 LRU 里那**同一个对象**（util/TerminalContext.java:308-313 缓存命中时
-        // 直接返回缓存实例），退出重进命中的还是它，于是图标按旧的 favoured=false 渲染——
-        // 表现就是"收藏后退出重进，收藏符号消失（实际已收藏）"。
-        // 所以图标和状态位必须一起改，缓存里的对象才会跟着对。
-        if (code == RESULT_ADDED || code == RESULT_DELETED) {
-            val info = videoInfo ?: return@registerForActivityResult
-            info.stats.favoured = code == RESULT_ADDED
-            ThemeTint.setToggleIcon(fav, info.stats.favoured, R.drawable.icon_fav_1, R.drawable.icon_fav_0)
+    private var pendingFavoriteResult: ActivityResult? = null
+    private val favLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.data != null && (result.resultCode == AddFavoriteActivity.RESULT_ADDED ||
+                result.resultCode == AddFavoriteActivity.RESULT_DELETED ||
+                result.data!!.getBooleanExtra(AddFavoriteActivity.EXTRA_UNCONFIRMED, false))) {
+            // 重建期间结果可能先于详情数据到达，等 initView 之前再消费同一稿件结果。
+            if (videoInfo == null) pendingFavoriteResult = result else applyFavoritePickerResult(result)
         }
+    }
+
+    private fun applyFavoritePickerResult(result: ActivityResult) {
+        val data = result.data ?: return
+        val code = result.resultCode
+        val confirmed = code == AddFavoriteActivity.RESULT_ADDED || code == AddFavoriteActivity.RESULT_DELETED
+        val unconfirmed = data.getBooleanExtra(AddFavoriteActivity.EXTRA_UNCONFIRMED, false)
+        if (!confirmed && !unconfirmed) return
+        val info = videoInfo ?: return
+        // 只接收当前稿件及账号的已确认结果，防止重建/切号的旧结果污染详情与 LRU。
+        if (data.getLongExtra(AddFavoriteActivity.EXTRA_AID, 0) != info.aid ||
+            data.getLongExtra(AddFavoriteActivity.EXTRA_ACCOUNT_MID, 0) != SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) ||
+            data.getLongExtra(AddFavoriteActivity.EXTRA_ACCOUNT_GENERATION, -1) != NetWorkUtil.getAccountGeneration()) return
+        if (confirmed && data.hasExtra(AddFavoriteActivity.EXTRA_INITIAL_FAVORITE)) {
+            val outcome = FavoritePickerOutcome(data.getBooleanExtra(AddFavoriteActivity.EXTRA_INITIAL_FAVORITE, false),
+                code == AddFavoriteActivity.RESULT_ADDED)
+            outcome.applyTo(info.stats)
+            if (!unconfirmed) TerminalContext.getInstance().refreshCachedVideo(info)
+            // view 重建时 initView 也会按已更新的 stats 渲染；这里仅操作当前仍存在的控件。
+            view?.findViewById<ImageView>(R.id.btn_fav)?.let {
+                ThemeTint.setToggleIcon(it, info.stats.favoured, R.drawable.icon_fav_1, R.drawable.icon_fav_0)
+            }
+            view?.findViewById<TextView>(R.id.fav_label)?.text = StringUtil.toWan(info.stats.favorite.toLong())
+        }
+        if (unconfirmed) TerminalContext.getInstance().invalidateCachedVideo(info.aid, info.bvid)
     }
 
     private val writeDynamicLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -619,6 +640,10 @@ class VideoInfoFragment : BaseFragment() {
                     return@onSuccess
                 }
 
+                pendingFavoriteResult?.let {
+                    pendingFavoriteResult = null
+                    applyFavoritePickerResult(it)
+                }
                 initView(rootview)
             }.onFailure { }
         }
@@ -715,8 +740,7 @@ class VideoInfoFragment : BaseFragment() {
             ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
         if (videoInfo!!.stats.liked)
             ThemeTint.setActiveIcon(like, R.drawable.icon_like_1)
-        if (videoInfo!!.stats.favoured)
-            ThemeTint.setActiveIcon(fav, R.drawable.icon_fav_1)
+        ThemeTint.setToggleIcon(fav, videoInfo!!.stats.favoured, R.drawable.icon_fav_1, R.drawable.icon_fav_0)
 
         val info = videoInfo ?: return
         playUrlError = null
@@ -873,6 +897,10 @@ class VideoInfoFragment : BaseFragment() {
         }
 
         rootview.findViewById<View>(R.id.layout_fav).setOnClickListener {
+            if (isTripleInProgress || isTripleRequesting || isCoinRequesting) {
+                MsgUtil.showMsg(UiText.of("正在处理中…"))
+                return@setOnClickListener
+            }
             val intent = Intent()
             intent.setClass(requireContext(), AddFavoriteActivity::class.java)
             intent.putExtra("aid", videoInfo!!.aid)

@@ -95,7 +95,9 @@ internal object PlayerSettingsPlan {
         group(Page.HABITS, Fold.COLLECTION,
             K.PLAYER_DEFAULT_AUTONEXT_LIST to "listNext", K.PLAYER_DEFAULT_LOOP_LIST to "listLoop")
         group(Page.PICTURE, null,
-            K.PLAYER_DEFAULT_ORIENTATION to "rotation", K.PLAYER_SCALE to "zoom",
+            K.PLAYER_DEFAULT_ORIENTATION to "rotation",
+            K.PLAYER_UI_ROUND_VIDEO_FIT to "roundVideoFit",
+            K.PLAYER_SCALE to "zoom",
             K.PLAYER_QUICK_SCALE to "quickZoom", K.PLAYER_QUICK_SCALE_HOLD_MS to "quickZoomHold",
             K.PLAYER_DOUBLEMOVE to "pan",
             K.PLAYER_ZOOM_BOUNDARY_HINT to "boundary", K.PLAYER_DOUBLETAP_RESTORE_SCREEN to "restore",

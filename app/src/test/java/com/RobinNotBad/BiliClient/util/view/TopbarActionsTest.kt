@@ -29,8 +29,13 @@ class TopbarActionsTest {
     }
 
     @Test
-    fun titleAnchorOf_动作位优先因为它排在分享左边() {
-        assertEquals(R.id.topbarAction, TopbarActions.titleAnchorOf(actionSlotVisible = true, shareVisible = true))
+    fun titleAnchorOf_两个按钮都可见时依次为标题分享动作位() {
+        assertEquals(R.id.btn_share, TopbarActions.titleAnchorOf(actionSlotVisible = true, shareVisible = true))
+        assertEquals(R.id.topbarAction, TopbarActions.shareAnchorOf(roundMode = false, actionSlotVisible = true))
+    }
+
+    @Test
+    fun titleAnchorOf_只有动作位时让给动作位() {
         assertEquals(R.id.topbarAction, TopbarActions.titleAnchorOf(actionSlotVisible = true, shareVisible = false))
     }
 

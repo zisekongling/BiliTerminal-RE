@@ -41,6 +41,20 @@ class RotaryRecyclerView @JvmOverloads constructor(
         return true
     }
 
+    // 长短评论交替时，滚动条按当前可见行的平均高度估算偏移，会把一格算成反向滚动。
+    // 只比较框架调用前后的差值，用实际消费的像素判断是否还需要补滚。
+    private var consumedPixels = 0
+
+    override fun onScrolled(dx: Int, dy: Int) {
+        super.onScrolled(dx, dy)
+        consumedPixels += dx + dy
+    }
+
+    private fun dispatchFrameworkScroll(event: MotionEvent): Boolean {
+        val before = consumedPixels
+        return super.onGenericMotionEvent(event) || before != consumedPixels
+    }
+
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
         // 自己是 ViewPager 离屏页里的控件时不接这一格（反馈 #228）。焦点会留在切走的那一页上，
@@ -52,12 +66,8 @@ class RotaryRecyclerView @JvmOverloads constructor(
             return RotaryEncoderSupport.handleSystemFirst(
                 this, event,
                 RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
-                // 横竖两个方向都算「框架动过」：横向列表（直播、播放器分组条等）在框架路径里
-                // 走的是 canScrollHorizontally 分支，只看竖直偏移会把「已经滚过」误判成「没动」。
-                // 这个带符号差值是框架实际滚了多少像素，26.11.09 起还要拿来抵扣补位距离
-                // （框架滚不够时补足差额，修反馈 #132）。
-                { computeVerticalScrollOffset() + computeHorizontalScrollOffset() },
-                { super.onGenericMotionEvent(event) }
+                { consumedPixels },
+                { dispatchFrameworkScroll(event) }
             ) { smoothScrollBy(0, it) }
         }
         if (RotaryEncoderSupport.handle(
@@ -66,6 +76,6 @@ class RotaryRecyclerView @JvmOverloads constructor(
                 requestFocus = true
             ) { smoothScrollBy(0, it) }
         ) return true
-        return super.onGenericMotionEvent(event)
+        return dispatchFrameworkScroll(event)
     }
 }

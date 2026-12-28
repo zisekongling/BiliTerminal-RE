@@ -286,4 +286,9 @@ object AppearanceManager {
         )
         bumpVersion()
     }
+
+    /** 圆屏适配或配套边距变更后递增外观版本号，让返回栈里的旧页面回到前台时重建。 */
+    fun notifyRoundSettingsChanged() {
+        bumpVersion()
+    }
 }

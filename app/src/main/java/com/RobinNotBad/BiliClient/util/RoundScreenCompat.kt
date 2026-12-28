@@ -11,8 +11,7 @@ import android.view.WindowManager
 /**
  * 圆屏判断与圆屏布局开关。
  *
- * 部分圆屏手表不会在 Configuration 里报告 isScreenRound。这里只补“系统漏报”的情况：
- * 系统已经报告圆屏时仍沿用原来的手动开关行为，不改变已有设备上的布局。
+ * 通用布局优先使用用户选择；未设置时先看系统报告，再处理部分手表的圆屏漏报。
  */
 object RoundScreenCompat {
     /** 与常见手表圆屏的宽高比下限；接近正方形才继续按品牌/尺寸判断。 */
@@ -81,9 +80,11 @@ object RoundScreenCompat {
         return Triple(width, height, density)
     }
 
-    /** 系统漏报、屏幕特征像手表圆屏，且用户没有关掉兜底开关。 */
-    fun shouldAutoEnable(context: Context): Boolean = runCatching {
-        if (reportedRound(context) || !OptionalFeatures.inputRoundFallback()) {
+    /** 系统明确报告圆屏时无需进一步探测。只有漏报兜底依赖设备特征。 */
+    fun roundModeDefault(context: Context): Boolean = runCatching {
+        if (reportedRound(context)) {
+            true
+        } else if (!OptionalFeatures.inputRoundFallback()) {
             false
         } else {
             val (widthPx, heightPx, density) = displaySpecs(context)
@@ -97,28 +98,54 @@ object RoundScreenCompat {
         }
     }.getOrDefault(false)
 
-    /** 设置页未写值时的默认状态。 */
-    fun roundModeDefault(context: Context): Boolean = shouldAutoEnable(context)
+    /** 已并入通用的页面只看这一处，不再读取旧的播放器、媒体等分项存档。 */
+    fun isRoundModeEnabled(context: Context): Boolean =
+        resolveRoundOption(SettingsKeys.UI_ROUND) { roundModeDefault(context) }
 
-    /**
-     * 当前是否使用圆屏布局。用户显式设置过（开或关）始终优先；没设置过才走自动兜底。
-     */
-    fun isRoundModeEnabled(context: Context): Boolean = runCatching {
-        val explicit = if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROUND)) {
-            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
-        } else {
-            null
-        }
-        resolveMode(explicit) { shouldAutoEnable(context) }
-    }.getOrDefault(false)
+    /** 兼容旧页面的调用名。不能再把系统报告与开关取或，否则手动关闭在圆表上无效。 */
+    fun isRoundScreen(context: Context): Boolean = isRoundModeEnabled(context)
 
     /** 手动关掉同样是显式选择，不探测设备，也不把自动结果写入偏好。 */
     internal inline fun resolveMode(explicit: Boolean?, autoEnable: () -> Boolean): Boolean =
         explicit ?: autoEnable()
 
-    /**
-     * 菜单等处的圆屏间距判断：保留系统明确报告圆屏时原有行为，并合并圆屏布局开关。
-     */
-    fun isRoundScreen(context: Context): Boolean =
-        reportedRound(context) || isRoundModeEnabled(context)
+    /** 普通视频的内接圆缩放属于播放器画面偏好，不属于圆屏布局。 */
+    fun isPlayerRoundVideoFitEnabled(): Boolean = runCatching {
+        SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, false)
+    }.getOrDefault(false)
+
+    /** 单独设置过的开、关都优先；仅读取时不把继承状态固化为用户选择。 */
+    internal inline fun resolveRoundOption(key: String, fallback: () -> Boolean): Boolean =
+        resolveMode(explicitBoolean(key), fallback)
+
+    fun isTopbarRoundEnabled(context: Context): Boolean =
+        resolveRoundOption(SettingsKeys.UI_ROUND_TOPBAR) { isRoundModeEnabled(context) }
+
+    fun isReplyRoundEnabled(context: Context): Boolean =
+        resolveRoundOption(SettingsKeys.UI_ROUND_REPLY) { isRoundModeEnabled(context) }
+
+    fun isImageRoundEnabled(context: Context): Boolean =
+        resolveRoundOption(SettingsKeys.UI_ROUND_IMAGE) { isRoundModeEnabled(context) }
+
+    /** 批量只写本页五项与推荐边距，保留独立的播放器画面偏好。 */
+    fun applyAllRoundAdaptations(enabled: Boolean) {
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, enabled)
+        applyRoundLayout(enabled)
+    }
+
+    /** 「布局与尺寸」的恢复默认只重置本机布局，保留可迁移的圆屏列表偏好。 */
+    fun resetRoundLayout() = applyRoundLayout(false)
+
+    private fun applyRoundLayout(enabled: Boolean) {
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, enabled)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND_TOPBAR, enabled)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND_REPLY, enabled)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND_IMAGE, enabled)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
+    }
+
+    private fun explicitBoolean(key: String): Boolean? =
+        if (SharedPreferencesUtil.contains(key)) SharedPreferencesUtil.getBoolean(key, false) else null
 }

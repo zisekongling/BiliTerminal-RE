@@ -46,6 +46,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
+import com.RobinNotBad.BiliClient.ui.appearance.RoundListPreferences
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.AllFilesAccessHelper
@@ -90,6 +91,9 @@ import java.io.File
  * `TOPBAR_ISLAND` 也搬进来——**同一设置项只挂一处**，所以它不再出现在「布局适配」页。
  */
 const val GROUP_ISLAND = "island"
+
+/** 「圆屏适配」二级设置页的 group_type 取值，一键操作和分项开关共用此页。 */
+const val GROUP_ROUND_ADAPT = "round_adapt"
 
 /**
  * 「反馈与统计」分组的 group_type 取值。`SettingsIndex` 里跳转该分组时也用这个常量。
@@ -315,6 +319,7 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.GROUP_LAYOUT,
             AppearanceTree.GROUP_DETAILS -> buildTreeGroup(groupType)
             GROUP_ISLAND -> buildIslandGroup()
+            GROUP_ROUND_ADAPT -> buildRoundAdaptGroup()
             GROUP_NOTIFY -> buildNotifyGroup()
             GROUP_DISGUISE -> buildDisguiseGroup()
             GROUP_FEEDBACK -> buildFeedbackGroup()
@@ -691,12 +696,7 @@ class SettingGroupActivity : RefreshListActivity() {
         when (node.kind) {
             AppearanceTree.Kind.TITLE -> title(name)
             AppearanceTree.Kind.SWITCH -> {
-                val default = if (node.key == SettingsKeys.UI_ROUND) {
-                    RoundScreenCompat.isRoundModeEnabled(this)
-                } else {
-                    node.default.toBoolean()
-                }
-                switch(name, desc, node.key, default) { checked ->
+                switch(name, desc, node.key, node.default.toBoolean()) { checked ->
                     onSwitchEffect(node, checked)
                 }
             }
@@ -855,12 +855,6 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.MONET -> {
                 AppearanceManager.setMonetEnabled(checked)
                 recreateAfterSwitchAnim()
-            }
-            // 重建整页让圆屏与方屏切换都按新模式恢复子控件规则。
-            AppearanceTree.Effect.ROUND_MODE -> {
-                applyRoundMode(checked)
-                recreateAfterSwitchAnim()
-                if (checked) MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_003))
             }
             // 开关本身已由 SettingsAdapter 落盘；按带与整页安全框取的是不同的留白，必须重建
             AppearanceTree.Effect.IMMERSIVE -> ImmersiveMode.apply(this)
@@ -1029,6 +1023,12 @@ class SettingGroupActivity : RefreshListActivity() {
                     putExtra("group_title", getString(node.title))
                 }
             )
+            AppearanceTree.Effect.OPEN_ROUND_ADAPT -> startActivity(
+                Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", GROUP_ROUND_ADAPT)
+                    putExtra("group_title", getString(node.title))
+                }
+            )
             // 开屏文字改走写评论页那套编辑器（能换行、有确定），见 launchSplashTextEditor
             AppearanceTree.Effect.SPLASH_TEXT -> launchSplashTextEditor()
             else -> Unit
@@ -1102,12 +1102,12 @@ class SettingGroupActivity : RefreshListActivity() {
         }.show()
     }
 
-    /** 「布局与尺寸」页顶的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
+    /** 「布局与尺寸」页顶的恢复默认：重置尺寸与本机圆屏适配，保留圆屏列表等外观偏好和灵动岛。 */
     private fun resetLayout() {
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
-        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
+        RoundScreenCompat.resetRoundLayout()
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_PADDING_H, 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_PADDING_TOP, 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_PADDING_BOTTOM, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_CORNER_INSET, 0)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
@@ -1121,22 +1121,63 @@ class SettingGroupActivity : RefreshListActivity() {
         MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
     }
 
-    /**
-     * 打开 / 关闭「圆屏适配」（`player_ui_round`）的**全部**副作用：开关本身 + 配套边距。
-     *
-     * 本页的「圆屏适配」开关统一走这里（26.12.26 起已与「圆屏列表」开关合并）。
-     * 边距不是可选项：`RoundInsets.compute` 只按「界面边距」的百分比算留白，圆屏开关本身
-     * 只多让出底部 3%，只写 `putBoolean` 的话页面几乎看不出变化——那正是「开了和没开一样」
-     * 的一半来源。
-     *
-     * 配套边距（反馈 #480 起三格）：横向 5、上边距 3、下边距 0。下边距刻意留 0——圆屏开关
-     * 自己已经让出底部 3%（ROUND_EXTRA_BOTTOM_RATIO），再叠一个 3 就是重复算一次。
-     */
-    private fun applyRoundMode(enabled: Boolean) {
-        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, enabled)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
+    /** 单改任一项不覆盖其他开关或手动边距，视频缩放只在播放器里设置。 */
+    private fun buildRoundAdaptGroup() {
+        title(getString(R.string.round_adapt_section_quick))
+        note(getString(R.string.round_adapt_quick_note))
+        button(getString(R.string.btn_round_adapt_enable_all)) {
+            RoundScreenCompat.applyAllRoundAdaptations(true)
+            AppearanceManager.notifyRoundSettingsChanged()
+            MsgUtil.showMsg(getString(R.string.msg_round_adapt_enabled_all))
+            recreate()
+        }
+        button(getString(R.string.btn_round_adapt_disable_all)) {
+            RoundScreenCompat.applyAllRoundAdaptations(false)
+            AppearanceManager.notifyRoundSettingsChanged()
+            MsgUtil.showMsg(getString(R.string.msg_round_adapt_disabled_all))
+            recreate()
+        }
+
+        title(getString(R.string.round_adapt_section_items))
+        switch(
+            getString(R.string.setting_round_general),
+            getString(R.string.desc_round_general),
+            SettingsKeys.UI_ROUND,
+            RoundScreenCompat.isRoundModeEnabled(this)
+        ) {
+            AppearanceManager.notifyRoundSettingsChanged()
+            recreateAfterSwitchAnim()
+        }
+        switch(
+            getString(R.string.setting_index_round_list),
+            getString(R.string.desc_ui_round_list_effect),
+            SettingsKeys.UI_ROUND_LIST_EFFECT,
+            RoundListPreferences.isEnabled(this)
+        ) {
+            AppearanceManager.notifyRoundSettingsChanged()
+            recreateAfterSwitchAnim()
+        }
+        switch(
+            getString(R.string.setting_round_topbar),
+            getString(R.string.desc_round_topbar),
+            SettingsKeys.UI_ROUND_TOPBAR,
+            RoundScreenCompat.isTopbarRoundEnabled(this)
+        ) {
+            AppearanceManager.notifyRoundSettingsChanged()
+            recreateAfterSwitchAnim()
+        }
+        switch(
+            getString(R.string.setting_round_reply),
+            getString(R.string.desc_round_reply),
+            SettingsKeys.UI_ROUND_REPLY,
+            RoundScreenCompat.isReplyRoundEnabled(this)
+        ) { AppearanceManager.notifyRoundSettingsChanged() }
+        switch(
+            getString(R.string.setting_round_image),
+            getString(R.string.desc_round_image),
+            SettingsKeys.UI_ROUND_IMAGE,
+            RoundScreenCompat.isImageRoundEnabled(this)
+        ) { AppearanceManager.notifyRoundSettingsChanged() }
     }
 
     /**
@@ -1607,6 +1648,8 @@ class SettingGroupActivity : RefreshListActivity() {
      * 读的时候又按 String 取，取不到就回退默认值——设置页显示的和实际用的会悄悄不一致。
      */
     private fun buildDisguiseGroup() {
+        // 隐私模式的搜索项已迁移至此分组；与搜索共用原存档键和默认值。
+        sections.add(NonPlayerSettings.row(SharedPreferencesUtil.PRIVACY_MODE).switch(this))
         title(getString(R.string.text_setting_disguise_group))
 
         switch(
@@ -1958,7 +2001,7 @@ class SettingGroupActivity : RefreshListActivity() {
             VirtualCollectionPrefs.CLICK_PLAY,
             VirtualCollectionPrefs.DEFAULT_CLICK_PLAY
         )
-        // 「圆屏列表」已与「界面与外观 → 布局与尺寸」里的「圆屏适配」合并。
+        // 「圆屏列表」位于「外观与字体 → 布局与尺寸 → 圆屏适配」。
         // 缓存页的文件夹从列表里搬到独立页（26.11.13；26.11.17 起默认开）：关着是原来的样子，
         // 开着缓存页顶部只多一行「文件夹 N」，点它进独立文件夹页
         switch(

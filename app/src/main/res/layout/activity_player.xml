@@ -406,8 +406,8 @@
                         <com.RobinNotBad.BiliClient.player.PlayerPlayButton
                             android:contentDescription="@string/setting_player_ui_label_play"
                             android:id="@+id/button_video"
-                            android:layout_width="30dp"
-                            android:layout_height="35dp"
+                            android:layout_width="32dp"
+                            android:layout_height="37dp"
                             android:layout_marginStart="3dp"
                             android:layout_marginEnd="3dp"
                             android:adjustViewBounds="true"

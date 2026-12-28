@@ -321,4 +321,24 @@ class RotaryEventPolicyTest {
     fun 零位移不受封顶影响() {
         assertEquals(0, RotaryEventPolicy.clampToViewport(0, 496))
     }
+
+    // ---------- shouldEmitHaptic（统一表冠震动节流） ----------
+
+    @Test
+    fun 首次和达到间隔后允许震动反馈() {
+        assertEquals(true, RotaryEventPolicy.shouldEmitHaptic(-1L, 100L))
+        assertEquals(true, RotaryEventPolicy.shouldEmitHaptic(100L, 100L + RotaryEventPolicy.ROTARY_HAPTIC_INTERVAL_MS))
+        assertEquals(true, RotaryEventPolicy.shouldEmitHaptic(100L, 1000L))
+    }
+
+    @Test
+    fun 间隔内重复表冠事件不触发震动() {
+        assertEquals(false, RotaryEventPolicy.shouldEmitHaptic(100L, 100L))
+        assertEquals(false, RotaryEventPolicy.shouldEmitHaptic(100L, 100L + RotaryEventPolicy.ROTARY_HAPTIC_INTERVAL_MS - 1L))
+    }
+
+    @Test
+    fun 时钟回拨时重置并允许震动() {
+        assertEquals(true, RotaryEventPolicy.shouldEmitHaptic(500L, 100L))
+    }
 }

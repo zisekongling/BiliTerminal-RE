@@ -46,6 +46,9 @@ object SettingsKeys {
     const val PADDING_H = "paddingH_percent"
     const val PADDING_TOP = "paddingTop_percent"
     const val PADDING_BOTTOM = "paddingBottom_percent"
+    const val PLAYER_PADDING_H = "playerPaddingH_percent"
+    const val PLAYER_PADDING_TOP = "playerPaddingTop_percent"
+    const val PLAYER_PADDING_BOTTOM = "playerPaddingBottom_percent"
 
     /** 旧的「纵向边距」键：只用于把老用户的值迁移到 [PADDING_TOP] / [PADDING_BOTTOM]，不再写它。 */
     const val PADDING_V = "paddingV_percent"
@@ -105,8 +108,16 @@ object SettingsKeys {
     const val UI_LANDSCAPE = "ui_landscape"
     const val SPLASH_TEXT = "ui_splashtext"
     const val MARQUEE_ENABLE = "marquee_enable"
-    /** 圆屏列表效果（实验性）：圆屏模式下给滚动列表加曲率缩放与边缘淡出，见 `ui/appearance/RoundListEffect`。 */
+    /** 列表曲率、逐行淡出和滚动边缘渐隐，不受通用适配或省电模式控制。 */
     const val UI_ROUND_LIST_EFFECT = "ui_round_list_effect"
+    /** 通用顶栏的时钟、标题居中与操作按钮排布。 */
+    const val UI_ROUND_TOPBAR = "ui_round_topbar"
+    /** 评论区与楼中楼的操作行整体居中。 */
+    const val UI_ROUND_REPLY = "ui_round_reply"
+    /** 看图的页码与下载键沿用原联合开关的存档，弹窗不再读此键。 */
+    const val UI_ROUND_IMAGE = "ui_round_dialog_image"
+    /** 仅在播放器「画面与手势」设置，默认关闭，不随圆屏布局批量开关或重置。 */
+    const val PLAYER_UI_ROUND_VIDEO_FIT = "player_ui_round_video_fit"
     /**
      * 视频卡片封面右下角的时长角标，**默认开**（26.11.29 用户拍板改为默认开启；原先默认关，
      * 见 26.11.25 控制台反馈 #303）。

@@ -55,10 +55,11 @@ class RoundScrollEdgesTest {
     @Test fun menuAndDetailPagesExtendBehindClock() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val prefs = SharedPreferencesUtil.getSharedPreferences()
-        val keys = listOf(SettingsKeys.UI_ROUND, SettingsKeys.POWER_SAVE_MODE)
+        val keys = listOf(SettingsKeys.UI_ROUND, SettingsKeys.POWER_SAVE_MODE, SettingsKeys.UI_ROUND_LIST_EFFECT)
         val old = keys.associateWith { prefs.all[it] as? Boolean }
         try {
-            assertTrue(prefs.edit().putBoolean(keys[0], true).putBoolean(keys[1], false).commit())
+            assertTrue(prefs.edit().putBoolean(keys[0], true).putBoolean(keys[1], false)
+                .putBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, true).commit())
             ActivityScenario.launch(MenuActivity::class.java).use { scene ->
                 inst.waitForIdleSync()
                 scene.onActivity { activity ->
@@ -151,10 +152,12 @@ class RoundScrollEdgesTest {
     @Test fun recommendationFillsWindowWithCustomInsets() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val prefs = SharedPreferencesUtil.getSharedPreferences()
-        val keys = listOf(SettingsKeys.UI_ROUND, SettingsKeys.POWER_SAVE_MODE, SettingsKeys.PADDING_TOP, SettingsKeys.PADDING_BOTTOM)
+        val keys = listOf(SettingsKeys.UI_ROUND, SettingsKeys.POWER_SAVE_MODE, SettingsKeys.PADDING_TOP,
+            SettingsKeys.PADDING_BOTTOM, SettingsKeys.UI_ROUND_LIST_EFFECT)
         val old = keys.associateWith { prefs.all[it] }
         try {
             assertTrue(prefs.edit().putBoolean(keys[0], true).putBoolean(keys[1], false)
+                .putBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, true)
                 .putInt(keys[2], 3).putInt(keys[3], 4).commit())
             ActivityScenario.launch(TodoListActivity::class.java).use { scene ->
                 val deadline = android.os.SystemClock.uptimeMillis() + 5000
