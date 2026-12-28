@@ -110,6 +110,55 @@ class PlayerScreenMetricsPolicyTest {
         assertEquals(0, size.height)
     }
 
+    @Test
+    fun 圆屏内接缩放保持方形视口原尺寸() {
+        val viewport = PlayerScreenMetricsPolicy.Size(450, 450)
+        val landscape = PlayerScreenMetricsPolicy.Size(1920, 1080)
+        val portrait = PlayerScreenMetricsPolicy.Size(1080, 1920)
+        assertEquals(PlayerScreenMetricsPolicy.Size(392, 221),
+            PlayerScreenMetricsPolicy.roundVideoFitSize(viewport, landscape))
+        assertEquals(PlayerScreenMetricsPolicy.Size(221, 392),
+            PlayerScreenMetricsPolicy.roundVideoFitSize(viewport, portrait))
+    }
+
+    @Test
+    fun 圆屏内接缩放有独立上下边距时不得裁切竖视频() {
+        val viewport = PlayerScreenMetricsPolicy.viewportSize(450, 450,
+            RoundInsets.compute(450, 450, 0, 30, 30, round = false), false)
+        assertEquals(PlayerScreenMetricsPolicy.Size(450, 180), viewport)
+        val fitted = PlayerScreenMetricsPolicy.roundVideoFitSize(viewport,
+            PlayerScreenMetricsPolicy.Size(1080, 1920))
+        assertEquals(PlayerScreenMetricsPolicy.Size(88, 157), fitted)
+    }
+
+    @Test
+    fun 圆屏内接缩放软件旋屏后仍受视口短边约束() {
+        val viewport = PlayerScreenMetricsPolicy.viewportSize(450, 450,
+            RoundInsets.compute(450, 450, 30, 0, 0, round = false), true)
+        assertEquals(PlayerScreenMetricsPolicy.Size(450, 180), viewport)
+        val fitted = PlayerScreenMetricsPolicy.roundVideoFitSize(viewport,
+            PlayerScreenMetricsPolicy.Size(1080, 1920))
+        assertEquals(PlayerScreenMetricsPolicy.Size(88, 157), fitted)
+    }
+
+    @Test
+    fun 非正方形视口的各种源比例均完整落在视口内接圆() {
+        for (viewport in listOf(PlayerScreenMetricsPolicy.Size(360, 640),
+            PlayerScreenMetricsPolicy.Size(640, 360),
+            PlayerScreenMetricsPolicy.Size(450, 180),
+            PlayerScreenMetricsPolicy.Size(180, 450))) {
+            for (source in listOf(PlayerScreenMetricsPolicy.Size(1920, 1080),
+                PlayerScreenMetricsPolicy.Size(1080, 1920), PlayerScreenMetricsPolicy.Size(1080, 1080))) {
+                val fitted = PlayerScreenMetricsPolicy.roundVideoFitSize(viewport, source)
+                assertTrue(fitted.width <= viewport.width && fitted.height <= viewport.height)
+                // 四角落在内接圆内（最近像素取整每边至多 0.5px）。
+                val diameter = minOf(viewport.width, viewport.height)
+                val diagonal = Math.hypot(fitted.width.toDouble(), fitted.height.toDouble())
+                assertTrue("viewport=$viewport source=$source fitted=$fitted", diagonal <= diameter + 1)
+            }
+        }
+    }
+
     // ---------- changed ----------
 
     @Test
