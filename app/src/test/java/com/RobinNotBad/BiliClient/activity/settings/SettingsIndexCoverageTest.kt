@@ -42,19 +42,28 @@ class SettingsIndexCoverageTest {
     private val nodes = AppearanceTree.NODES
 
     @Test
-    fun `圆屏适配和列表分别是布局分组里的独立搜索目标`() {
-        val round = AppearanceTree.node("round")!!
-        val list = AppearanceTree.node("round_list")!!
-        assertEquals(AppearanceTree.GROUP_LAYOUT, round.group)
-        assertEquals(round.group, list.group)
-        assertEquals(AppearanceTree.Kind.SWITCH, round.kind)
-        assertEquals(AppearanceTree.Kind.SWITCH, list.kind)
-        assertEquals(SettingsKeys.UI_ROUND, round.key)
-        assertEquals(SettingsKeys.UI_ROUND_LIST_EFFECT, list.key)
-        assertEquals(AppearanceTree.Effect.ROUND_MODE, round.effect)
-        assertEquals(AppearanceTree.Effect.ROUND_LIST, list.effect)
-        assertTrue("列表选择不能由圆屏适配关键词充当", "圆屏列表" !in round.keywords)
-        assertTrue("圆屏列表必须有独立搜索别名", "圆屏列表" in list.keywords)
+    fun `圆屏适配二级页入口及内部细粒度开关均是独立搜索目标`() {
+        val entry = AppearanceTree.node("round_adapt")!!
+        assertEquals(AppearanceTree.GROUP_LAYOUT, entry.group)
+        assertEquals(AppearanceTree.Kind.NAV, entry.kind)
+        assertEquals(AppearanceTree.Effect.OPEN_ROUND_ADAPT, entry.effect)
+        assertEquals(GROUP_ROUND_ADAPT, entry.navTarget)
+        assertTrue("SettingsIndex 必须索引 GROUP_ROUND_ADAPT 路径", compact.contains("titles[GROUP_ROUND_ADAPT]"))
+        for (itemId in listOf(
+            "round_enable_all",
+            "round_disable_all",
+            "round_general",
+            "round_list",
+            "round_player_controls",
+            "round_player_video_fit",
+            "round_media_layout"
+        )) {
+            assertTrue("SettingsIndex 缺少圆屏适配子页条目 $itemId", compact.contains("item(GROUP_ROUND_ADAPT,\"$itemId\""))
+        }
+        assertTrue("圆屏列表必须在二级页索引中带独立搜索别名", source.contains("圆屏列表"))
+        assertTrue("SettingGroupActivity 必须路由 GROUP_ROUND_ADAPT", groupPageSource.contains("GROUP_ROUND_ADAPT -> buildRoundAdaptGroup()"))
+        val setupSource = File("src/main/java/com/RobinNotBad/BiliClient/activity/settings/setup/SetupUIActivity.kt").readText()
+        assertTrue("SetupUIActivity 必须跳往 GROUP_ROUND_ADAPT 二级页", setupSource.contains("GROUP_ROUND_ADAPT"))
     }
 
     @Test

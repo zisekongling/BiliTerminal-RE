@@ -71,37 +71,78 @@
                 android:text="@string/btn_reset" />
 
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_round_adapt"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
-                android:layout_marginTop="6dp">
+                android:layout_marginTop="6dp"
+                android:clickable="true"
+                android:focusable="true">
 
-                <LinearLayout
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    style="@style/SettingsSwitchContent">
+                    android:layout_height="wrap_content">
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        style="@style/Widget.ReBili.SettingsSwitch"
-                        android:id="@+id/switch_round"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:background="@android:color/transparent"
-                        android:text="@string/section_ui_round" />
+                    <ImageView
+                        android:id="@+id/round_adapt_icon"
+                        android:layout_width="@dimen/icon_lg"
+                        android:layout_height="@dimen/icon_lg"
+                        android:layout_marginStart="8dp"
+                        android:adjustViewBounds="true"
+                        android:contentDescription="@null"
+                        android:importantForAccessibility="no"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:srcCompat="@drawable/icon_setting_layout_fit" />
 
                     <TextView
-                        android:id="@+id/switch_round_desc"
-                        android:layout_width="match_parent"
+                        android:id="@+id/round_adapt_title"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_marginTop="1dp"
-                        android:layout_marginBottom="4dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_marginTop="10dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/section_ui_round"
+                        android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
+                        android:textSize="?attr/reBiliTextSizeCardTitle"
+                        app:layout_constraintBottom_toTopOf="@+id/round_adapt_desc"
+                        app:layout_constraintEnd_toStartOf="@+id/round_adapt_arrow"
+                        app:layout_constraintStart_toEndOf="@+id/round_adapt_icon"
+                        app:layout_constraintTop_toTopOf="parent" />
+
+                    <TextView
+                        android:id="@+id/round_adapt_desc"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_marginBottom="10dp"
                         android:alpha="0.9"
-                        android:text="@string/desc_setting_ui_round"
-                        android:textSize="11sp" />
-                </LinearLayout>
+                        android:text="@string/desc_setting_round_adapt_entry"
+                        android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                        android:textSize="?attr/reBiliTextSizeCardCaption"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toStartOf="@+id/round_adapt_arrow"
+                        app:layout_constraintStart_toEndOf="@+id/round_adapt_icon"
+                        app:layout_constraintTop_toBottomOf="@+id/round_adapt_title" />
+
+                    <ImageView
+                        android:id="@+id/round_adapt_arrow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_marginBottom="16dp"
+                        android:contentDescription="@null"
+                        android:importantForAccessibility="no"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toTopOf="parent"
+                        app:srcCompat="@drawable/arrow_forward" />
+
+                </androidx.constraintlayout.widget.ConstraintLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <LinearLayout

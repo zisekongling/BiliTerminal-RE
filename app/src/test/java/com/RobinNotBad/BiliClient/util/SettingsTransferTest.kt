@@ -90,20 +90,41 @@ class SettingsTransferTest {
 
     @Test fun roundListIsPortableButRoundAdaptationAndMissingKeysStayLocal() {
         val list = SettingsKeys.UI_ROUND_LIST_EFFECT
+        val videoFit = SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT
         val round = SettingsKeys.UI_ROUND
-        val source = Store(mapOf(list to false, round to true))
+        val playerControls = SettingsKeys.PLAYER_UI_ROUND_CONTROLS
+        val mediaLayout = SettingsKeys.MEDIA_UI_ROUND_LAYOUT
+        val source = Store(mapOf(
+            list to false,
+            videoFit to true,
+            round to true,
+            playerControls to true,
+            mediaLayout to true
+        ))
         val decoded = SettingsTransfer.decode(SettingsTransfer.export(source).json)
-        val target = Store(mapOf(list to true, round to false))
+        val target = Store(mapOf(
+            list to true,
+            videoFit to false,
+            round to false,
+            playerControls to false,
+            mediaLayout to false
+        ))
         val plan = SettingsTransfer.plan(decoded, target)
-        assertEquals(1, plan.changedCount)
+        assertEquals(2, plan.changedCount)
         assertEquals(SettingsTransfer.WriteResult.APPLIED, SettingsTransfer.apply(plan, target))
         assertEquals(false, target.values[list])
+        assertEquals(true, target.values[videoFit])
         assertEquals(false, target.values[round])
+        assertEquals(false, target.values[playerControls])
+        assertEquals(false, target.values[mediaLayout])
         assertFalse(round in source.reads)
+        assertFalse(playerControls in source.reads)
+        assertFalse(mediaLayout in source.reads)
         val oldDump = SettingsTransfer.decode(json(SettingsKeys.MARQUEE_ENABLE to false))
         val oldPlan = SettingsTransfer.plan(oldDump, target)
         assertEquals(SettingsTransfer.WriteResult.APPLIED, SettingsTransfer.apply(oldPlan, target))
         assertEquals(false, target.values[list])
+        assertEquals(true, target.values[videoFit])
         assertEquals(false, target.values[round])
     }
 

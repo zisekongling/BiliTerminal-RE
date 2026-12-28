@@ -92,4 +92,47 @@ class RoundScreenCompatTest {
         assertFalse(RoundScreenCompat.isLikelyRoundWatch(0, 0, 2f, true, "oppo"))
         assertFalse(RoundScreenCompat.isLikelyRoundWatch(480, 480, 0f, true, "oppo"))
     }
+
+    @Test
+    fun mediaRoundModePrefersExplicitSubSwitchThenGlobalThenDevice() {
+        assertTrue(RoundScreenCompat.resolveMediaRoundMode(true, false) { false })
+        assertFalse(RoundScreenCompat.resolveMediaRoundMode(false, true) { true })
+        assertTrue(RoundScreenCompat.resolveMediaRoundMode(null, true) { false })
+        assertFalse(RoundScreenCompat.resolveMediaRoundMode(null, false) { true })
+        assertTrue(RoundScreenCompat.resolveMediaRoundMode(null, null) { true })
+        assertFalse(RoundScreenCompat.resolveMediaRoundMode(null, null) { false })
+    }
+
+    @Test
+    fun applyAllRoundAdaptationsSetsAllFiveSwitchesAndRecommendedPadding() {
+        val previous = SharedPreferencesUtil.sharedPreferences
+        try {
+            val prefs = FakeSharedPreferences()
+            SharedPreferencesUtil.sharedPreferences = prefs
+
+            RoundScreenCompat.applyAllRoundAdaptations(true)
+            assertTrue(prefs.getBoolean(SettingsKeys.UI_ROUND, false))
+            assertTrue(prefs.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, false))
+            assertTrue(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, false))
+            assertTrue(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, false))
+            assertTrue(prefs.getBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, false))
+            assertTrue(RoundScreenCompat.isPlayerRoundVideoFitEnabled())
+            org.junit.Assert.assertEquals(5, prefs.getInt(SettingsKeys.PADDING_H, -1))
+            org.junit.Assert.assertEquals(3, prefs.getInt(SettingsKeys.PADDING_TOP, -1))
+            org.junit.Assert.assertEquals(0, prefs.getInt(SettingsKeys.PADDING_BOTTOM, -1))
+
+            RoundScreenCompat.applyAllRoundAdaptations(false)
+            assertFalse(prefs.getBoolean(SettingsKeys.UI_ROUND, true))
+            assertFalse(prefs.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, true))
+            assertFalse(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, true))
+            assertFalse(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, true))
+            assertFalse(prefs.getBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, true))
+            assertFalse(RoundScreenCompat.isPlayerRoundVideoFitEnabled())
+            org.junit.Assert.assertEquals(0, prefs.getInt(SettingsKeys.PADDING_H, -1))
+            org.junit.Assert.assertEquals(0, prefs.getInt(SettingsKeys.PADDING_TOP, -1))
+            org.junit.Assert.assertEquals(0, prefs.getInt(SettingsKeys.PADDING_BOTTOM, -1))
+        } finally {
+            SharedPreferencesUtil.sharedPreferences = previous
+        }
+    }
 }

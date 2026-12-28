@@ -108,6 +108,25 @@ object SettingsKeys {
     /** 独立圆屏列表效果：给滚动列表加曲率缩放与逐行淡出，不受圆屏适配或省电模式控制。 */
     const val UI_ROUND_LIST_EFFECT = "ui_round_list_effect"
     /**
+     * 普通播放器圆屏控件与边距（26.12.28 细粒度拆分）。
+     * 控制普通播放器的圆屏弧形按钮槽位、旧 UI 3% 内边距与内容区底部 3% 避让；
+     * 未显式设置时跟随全局「圆屏适配」（[UI_ROUND] / 自动圆屏兜底）。
+     */
+    const val PLAYER_UI_ROUND_CONTROLS = "player_ui_round_controls"
+    /**
+     * 普通播放器视频画面内接圆缩放（26.12.28 细粒度拆分）。
+     * 开启时按直径=屏宽的圆内接矩形缩小视频画面防止四角被圆盘裁切；
+     * 默认关闭（按方框铺满大画面），可通过「圆屏适配」二级页或播放器「画面与手势」开关切换，
+     * 「一键开启圆屏适配」也会将其一并开启。
+     */
+    const val PLAYER_UI_ROUND_VIDEO_FIT = "player_ui_round_video_fit"
+    /**
+     * 听歌与短视频页圆屏布局（26.12.28 细粒度拆分）。
+     * 控制独立听歌页的表圈进度弧/圆屏主控台布局与短视频页圆屏安全区；
+     * 未显式设置时跟随全局「圆屏适配」或系统圆屏状态。
+     */
+    const val MEDIA_UI_ROUND_LAYOUT = "media_ui_round_layout"
+    /**
      * 视频卡片封面右下角的时长角标，**默认开**（26.11.29 用户拍板改为默认开启；原先默认关，
      * 见 26.11.25 控制台反馈 #303）。
      * 所有走 `VideoCardHolder` 的卡片、以及缓存页的 `CacheListAdapter` 都吃这个开关；

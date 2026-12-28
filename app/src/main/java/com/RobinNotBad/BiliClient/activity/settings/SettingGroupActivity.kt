@@ -92,6 +92,9 @@ import java.io.File
  */
 const val GROUP_ISLAND = "island"
 
+/** 「圆屏适配」二级设置页的 group_type 取值（26.12.28：一键操作 + 5 项细粒度圆屏开关）。 */
+const val GROUP_ROUND_ADAPT = "round_adapt"
+
 /**
  * 「反馈与统计」分组的 group_type 取值。`SettingsIndex` 里跳转该分组时也用这个常量。
  *
@@ -316,6 +319,7 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.GROUP_LAYOUT,
             AppearanceTree.GROUP_DETAILS -> buildTreeGroup(groupType)
             GROUP_ISLAND -> buildIslandGroup()
+            GROUP_ROUND_ADAPT -> buildRoundAdaptGroup()
             GROUP_NOTIFY -> buildNotifyGroup()
             GROUP_DISGUISE -> buildDisguiseGroup()
             GROUP_FEEDBACK -> buildFeedbackGroup()
@@ -692,12 +696,7 @@ class SettingGroupActivity : RefreshListActivity() {
         when (node.kind) {
             AppearanceTree.Kind.TITLE -> title(name)
             AppearanceTree.Kind.SWITCH -> {
-                val default = when (node.key) {
-                    SettingsKeys.UI_ROUND -> RoundScreenCompat.isRoundModeEnabled(this)
-                    SettingsKeys.UI_ROUND_LIST_EFFECT -> RoundListPreferences.isEnabled(this)
-                    else -> node.default.toBoolean()
-                }
-                switch(name, desc, node.key, default) { checked ->
+                switch(name, desc, node.key, node.default.toBoolean()) { checked ->
                     onSwitchEffect(node, checked)
                 }
             }
@@ -857,14 +856,6 @@ class SettingGroupActivity : RefreshListActivity() {
                 AppearanceManager.setMonetEnabled(checked)
                 recreateAfterSwitchAnim()
             }
-            // 重建整页让圆屏与方屏切换都按新模式恢复子控件规则。
-            AppearanceTree.Effect.ROUND_MODE -> {
-                applyRoundMode(checked)
-                recreateAfterSwitchAnim()
-                if (checked) MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_003))
-            }
-            // 只重建列表效果，不改圆屏适配及配套边距。
-            AppearanceTree.Effect.ROUND_LIST -> recreateAfterSwitchAnim()
             // 开关本身已由 SettingsAdapter 落盘；按带与整页安全框取的是不同的留白，必须重建
             AppearanceTree.Effect.IMMERSIVE -> ImmersiveMode.apply(this)
             AppearanceTree.Effect.PAGE_MOTION -> PageMotion.apply(this)
@@ -1032,6 +1023,12 @@ class SettingGroupActivity : RefreshListActivity() {
                     putExtra("group_title", getString(node.title))
                 }
             )
+            AppearanceTree.Effect.OPEN_ROUND_ADAPT -> startActivity(
+                Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", GROUP_ROUND_ADAPT)
+                    putExtra("group_title", getString(node.title))
+                }
+            )
             // 开屏文字改走写评论页那套编辑器（能换行、有确定），见 launchSplashTextEditor
             AppearanceTree.Effect.SPLASH_TEXT -> launchSplashTextEditor()
             else -> Unit
@@ -1105,12 +1102,15 @@ class SettingGroupActivity : RefreshListActivity() {
         }.show()
     }
 
-    /** 「布局与尺寸」页顶的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
+    /** 「布局与尺寸」页顶的恢复默认：尺寸类与圆屏适配全部回默认，灵动岛与外观类不动。 */
     private fun resetLayout() {
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, false)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, false)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, false)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_CORNER_INSET, 0)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
@@ -1125,21 +1125,63 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     /**
-     * 打开 / 关闭「圆屏适配」（`player_ui_round`）的**全部**副作用：开关本身 + 配套边距。
-     *
-     * 本页的「圆屏适配」只管理圆屏布局和边距，不改独立的圆屏列表效果。
-     * 边距不是可选项：`RoundInsets.compute` 只按「界面边距」的百分比算留白，圆屏开关本身
-     * 只多让出底部 3%，只写 `putBoolean` 的话页面几乎看不出变化——那正是「开了和没开一样」
-     * 的一半来源。
-     *
-     * 配套边距（反馈 #480 起三格）：横向 5、上边距 3、下边距 0。下边距刻意留 0——圆屏开关
-     * 自己已经让出底部 3%（ROUND_EXTRA_BOTTOM_RATIO），再叠一个 3 就是重复算一次。
+     * 「圆屏适配」二级设置页（26.12.28）：
+     * 顶部提供一键开启（含全部 5 项与推荐边距 横5/上3/下0）和一键关闭按钮；
+     * 下方按模块拆成 5 个独立开关，单改任一项不覆盖其他子开关或手动边距。
      */
-    private fun applyRoundMode(enabled: Boolean) {
-        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, enabled)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
+    private fun buildRoundAdaptGroup() {
+        title(getString(R.string.round_adapt_section_quick))
+        note(getString(R.string.round_adapt_quick_note))
+        button(getString(R.string.btn_round_adapt_enable_all)) {
+            RoundScreenCompat.applyAllRoundAdaptations(true)
+            AppearanceManager.notifyRoundSettingsChanged()
+            MsgUtil.showMsg(getString(R.string.msg_round_adapt_enabled_all))
+            recreate()
+        }
+        button(getString(R.string.btn_round_adapt_disable_all)) {
+            RoundScreenCompat.applyAllRoundAdaptations(false)
+            AppearanceManager.notifyRoundSettingsChanged()
+            MsgUtil.showMsg(getString(R.string.msg_round_adapt_disabled_all))
+            recreate()
+        }
+
+        title(getString(R.string.round_adapt_section_items))
+        switch(
+            getString(R.string.setting_round_general),
+            getString(R.string.desc_round_general),
+            SettingsKeys.UI_ROUND,
+            RoundScreenCompat.isRoundModeEnabled(this)
+        ) {
+            AppearanceManager.notifyRoundSettingsChanged()
+            recreateAfterSwitchAnim()
+        }
+        switch(
+            getString(R.string.setting_index_round_list),
+            getString(R.string.desc_ui_round_list_effect),
+            SettingsKeys.UI_ROUND_LIST_EFFECT,
+            RoundListPreferences.isEnabled(this)
+        ) {
+            AppearanceManager.notifyRoundSettingsChanged()
+            recreateAfterSwitchAnim()
+        }
+        switch(
+            getString(R.string.setting_round_player_controls),
+            getString(R.string.desc_round_player_controls),
+            SettingsKeys.PLAYER_UI_ROUND_CONTROLS,
+            RoundScreenCompat.isPlayerRoundControlsEnabled(this)
+        )
+        switch(
+            getString(R.string.setting_round_player_video_fit),
+            getString(R.string.desc_round_player_video_fit),
+            SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT,
+            RoundScreenCompat.isPlayerRoundVideoFitEnabled()
+        )
+        switch(
+            getString(R.string.setting_round_media_layout),
+            getString(R.string.desc_round_media_layout),
+            SettingsKeys.MEDIA_UI_ROUND_LAYOUT,
+            RoundScreenCompat.isMediaRoundLayoutEnabled(this)
+        )
     }
 
     /**

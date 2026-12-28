@@ -5176,4 +5176,21 @@
         <item>720P</item>
         <item>1080P</item>
     </string-array>
+    <string name="desc_setting_round_adapt_entry">一键开启圆屏适配，或按通用页面、圆屏列表、播放器控件、视频内接缩放、听歌与短视频分别开关。</string>
+    <string name="round_adapt_section_quick">一键操作</string>
+    <string name="round_adapt_quick_note" formatted="false">一键开启会同时打开下方全部 5 项圆屏适配，并应用推荐界面边距（横 5% / 上 3% / 下 0%）；一键关闭则全部关闭并归零边距。</string>
+    <string name="btn_round_adapt_enable_all">一键开启圆屏适配</string>
+    <string name="btn_round_adapt_disable_all">一键关闭圆屏适配</string>
+    <string name="msg_round_adapt_enabled_all">已开启全部圆屏适配并应用推荐边距，可按需微调</string>
+    <string name="msg_round_adapt_disabled_all">已关闭全部圆屏适配并归零界面边距</string>
+    <string name="round_adapt_section_items">分项开关</string>
+    <string name="setting_round_general">通用页面与顶底栏</string>
+    <string name="desc_round_general" formatted="false">开启后为普通页面启用圆屏顶栏居中与限宽、底部 3% 安全避让、弹窗及底栏圆屏适配。仅控制通用页面，不覆盖其他独立开关或手动边距。</string>
+    <string name="setting_round_player_controls">播放器圆屏控件与边距</string>
+    <string name="desc_round_player_controls" formatted="false">普通播放器使用圆屏弧形按钮槽位、旧 UI 3% 内边距与内容区底部 3% 避让；未单独设过时跟随「通用页面与顶底栏」。</string>
+    <string name="setting_round_player_video_fit">视频画面内接圆缩放</string>
+    <string name="desc_round_player_video_fit">普通播放器按直径等于屏宽的圆内接矩形缩小初始画面，避免四角被圆表盘裁切；关闭时按方框铺满更大画面（默认关闭）。</string>
+    <string name="setting_round_media_layout">听歌与短视频圆屏布局</string>
+    <string name="desc_round_media_layout">独立听歌页表圈进度弧、圆屏主控台与短视频页圆屏安全区；未单独设过时跟随「通用页面与顶底栏」或系统圆屏。</string>
+    <string name="round_video_fit_keywords">圆屏 视频缩放 内接圆 裁角 铺满 全屏 画面大小</string>
 </resources>

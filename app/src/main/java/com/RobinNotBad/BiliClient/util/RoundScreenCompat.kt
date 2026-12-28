@@ -121,4 +121,59 @@ object RoundScreenCompat {
      */
     fun isRoundScreen(context: Context): Boolean =
         reportedRound(context) || isRoundModeEnabled(context)
+
+    /**
+     * 普通播放器圆屏控件与边距是否开启（弧形按钮槽位、旧 UI 3% 内边距与内容区底部 3% 避让）。
+     * 显式设过子开关时以子开关为准，未设过时跟随通用圆屏适配有效状态。
+     */
+    fun isPlayerRoundControlsEnabled(context: Context): Boolean = runCatching {
+        resolveMode(explicitBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS)) {
+            isRoundModeEnabled(context)
+        }
+    }.getOrDefault(false)
+
+    /**
+     * 普通播放器视频画面是否按内接圆缩小以防四角裁切。
+     * 默认关闭（按方框铺满大画面），仅当用户显式开启或点击「一键开启圆屏适配」后启用。
+     */
+    fun isPlayerRoundVideoFitEnabled(): Boolean = runCatching {
+        SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, false)
+    }.getOrDefault(false)
+
+    /**
+     * 听歌页与短视频页圆屏布局是否开启。
+     * 显式设过子开关时以子开关为准；否则保留原有语义：显式设过通用圆屏开关听通用开关，
+     * 都没设过时跟随系统圆屏报告或自动圆屏兜底。
+     */
+    fun isMediaRoundLayoutEnabled(context: Context): Boolean = runCatching {
+        resolveMediaRoundMode(
+            explicitMedia = explicitBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT),
+            explicitGlobal = explicitBoolean(SettingsKeys.UI_ROUND),
+            deviceOrAutoRound = { reportedRound(context) || shouldAutoEnable(context) }
+        )
+    }.getOrDefault(false)
+
+    internal inline fun resolveMediaRoundMode(
+        explicitMedia: Boolean?,
+        explicitGlobal: Boolean?,
+        deviceOrAutoRound: () -> Boolean
+    ): Boolean = explicitMedia ?: explicitGlobal ?: deviceOrAutoRound()
+
+    /**
+     * 一键开启 / 一键关闭全部 5 项圆屏适配及配套推荐边距（横 5% / 上 3% / 下 0%）。
+     * 一键开启包含「视频画面内接圆缩放」在内全部 5 项；一键关闭则全部关闭并清零边距。
+     */
+    fun applyAllRoundAdaptations(enabled: Boolean) {
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, enabled)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, enabled)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, enabled)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, enabled)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, enabled)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
+    }
+
+    private fun explicitBoolean(key: String): Boolean? =
+        if (SharedPreferencesUtil.contains(key)) SharedPreferencesUtil.getBoolean(key, false) else null
 }

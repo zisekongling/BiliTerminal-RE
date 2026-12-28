@@ -65,7 +65,7 @@ object AppearanceTree {
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
+        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, OPEN_ROUND_ADAPT,
         IMMERSIVE, TOPBAR_HEIGHT, TOPBAR_CORNER_INSET, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
@@ -317,14 +317,10 @@ object AppearanceTree {
             effect = Effect.UI_DENSITY, keywords = "Density 密度 绝对值"
         ),
         Node(
-            "round", GROUP_LAYOUT, Kind.SWITCH, R.string.section_ui_round,
-            R.string.desc_setting_ui_round, SettingsKeys.UI_ROUND, default = "false",
-            effect = Effect.ROUND_MODE, keywords = "圆屏适配 圆形屏幕 圆屏布局"
-        ),
-        Node(
-            "round_list", GROUP_LAYOUT, Kind.SWITCH, R.string.setting_index_round_list,
-            R.string.desc_ui_round_list_effect, SettingsKeys.UI_ROUND_LIST_EFFECT, default = "false",
-            effect = Effect.ROUND_LIST, keywords = "圆屏列表 曲率 鱼眼"
+            "round_adapt", GROUP_LAYOUT, Kind.NAV, R.string.section_ui_round,
+            R.string.desc_setting_round_adapt_entry, icon = R.drawable.icon_setting_layout_fit,
+            effect = Effect.OPEN_ROUND_ADAPT, navTarget = GROUP_ROUND_ADAPT,
+            keywords = "圆屏适配 圆形屏幕 圆屏布局 圆屏列表 曲率 鱼眼 内接圆 播放器圆屏 一键开启"
         ),
         Node(
             "landscape", GROUP_LAYOUT, Kind.SWITCH, R.string.settingtext_settinggroupactivity_021,

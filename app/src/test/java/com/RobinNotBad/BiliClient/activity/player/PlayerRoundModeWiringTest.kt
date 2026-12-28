@@ -1,30 +1,73 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.activity.settings.PlayerSettingsPlan
+import com.RobinNotBad.BiliClient.util.FakeSharedPreferences
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.io.File
 
-/** 普通播放器的按钮、控件、内容边距和画面尺寸应服从同一份圆屏适配口径。 */
+/** 普通播放器的按钮/边距、视频内接圆缩放、以及听歌/短视频应分别走各自的细粒度圆屏判据。 */
 class PlayerRoundModeWiringTest {
+
+    private var previousPrefs: android.content.SharedPreferences? = null
+
+    @Before
+    fun setUp() {
+        previousPrefs = SharedPreferencesUtil.sharedPreferences
+        SharedPreferencesUtil.sharedPreferences = FakeSharedPreferences()
+    }
+
+    @After
+    fun tearDown() {
+        SharedPreferencesUtil.sharedPreferences = previousPrefs
+    }
+
     @Test
-    fun 圆屏适配四处读取公共判据而非存档默认值() {
-        val root = File("src/main/java/com/RobinNotBad/BiliClient/activity/player")
-        val sources = mapOf(
-            "PlayerControlLayout.kt" to 2,
-            "PlayerVideoGeometry.kt" to 1,
-            "PlayerControlGestures.kt" to 1,
-        )
-        val shared = Regex("""RoundScreenCompat\.isRoundModeEnabled\(this\)""")
+    fun 播放器与听歌短视频各处均走细粒度公共判据而非直读存档默认值() {
+        val playerRoot = File("src/main/java/com/RobinNotBad/BiliClient/activity/player")
+        val controls = Regex("""RoundScreenCompat\.isPlayerRoundControlsEnabled\(this\)""")
+        val videoFit = Regex("""RoundScreenCompat\.isPlayerRoundVideoFitEnabled\(\)""")
+        val media = Regex("""RoundScreenCompat\.isMediaRoundLayoutEnabled\(this\)""")
         val bypass = Regex("""getBoolean\s*\(\s*(?:"player_ui_round"|SettingsKeys\.UI_ROUND)""")
-        for ((name, expectedCalls) in sources) {
-            val text = File(root, name).readText()
-            assertFalse("$name 不应绕过公共圆屏适配判据", bypass.containsMatchIn(text))
-            assertEquals(name, expectedCalls, shared.findAll(text).count())
-        }
+
+        val layoutText = File(playerRoot, "PlayerControlLayout.kt").readText()
+        assertFalse("PlayerControlLayout.kt 不应绕过公共判据", bypass.containsMatchIn(layoutText))
+        assertEquals(2, controls.findAll(layoutText).count())
+
+        val geometryText = File(playerRoot, "PlayerVideoGeometry.kt").readText()
+        assertFalse("PlayerVideoGeometry.kt 不应绕过公共判据", bypass.containsMatchIn(geometryText))
+        assertEquals(1, controls.findAll(geometryText).count())
+
+        val gesturesText = File(playerRoot, "PlayerControlGestures.kt").readText()
+        assertFalse("PlayerControlGestures.kt 不应绕过公共判据", bypass.containsMatchIn(gesturesText))
+        assertEquals(1, videoFit.findAll(gesturesText).count())
+
+        val audioText = File(playerRoot, "AudioPlayerActivity.kt").readText()
+        assertFalse("AudioPlayerActivity.kt 不应绕过公共判据", bypass.containsMatchIn(audioText))
+        assertEquals(1, media.findAll(audioText).count())
+
+        val shortVideoText = File("src/main/java/com/RobinNotBad/BiliClient/activity/video/ShortVideoPlayerActivity.kt").readText()
+        assertFalse("ShortVideoPlayerActivity.kt 不应绕过公共判据", bypass.containsMatchIn(shortVideoText))
+        assertEquals(1, media.findAll(shortVideoText).count())
+    }
+
+    @Test
+    fun 视频画面内接圆缩放默认关闭并已在播放器画面设置注册() {
+        assertFalse("默认应关闭内接圆缩小以铺满大画面", RoundScreenCompat.isPlayerRoundVideoFitEnabled())
+        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, true)
+        assertTrue(RoundScreenCompat.isPlayerRoundVideoFitEnabled())
+
+        val row = PlayerSettingsPlan.byKey[SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT]
+        assertEquals(PlayerSettingsPlan.Page.PICTURE, row?.page)
+        assertEquals(null, row?.fold)
     }
 
     @Test

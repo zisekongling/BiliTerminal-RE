@@ -423,6 +423,9 @@ object PlayerSettingsGroups {
         out.add(SettingSection("switch", context.getString(R.string.setting_player_show_online),
             SettingsKeys.PLAYER_SHOW_ONLINE, context.getString(R.string.desc_showonline),
             "false"))
+        out.add(SettingSection("switch", context.getString(R.string.setting_round_player_video_fit),
+            SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, context.getString(R.string.desc_round_player_video_fit),
+            "false"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_scale),
             SettingsKeys.PLAYER_SCALE, context.getString(R.string.desc_scale), "true"))
         out.add(SettingSection("switch", context.getString(R.string.player_quick_scale_title),

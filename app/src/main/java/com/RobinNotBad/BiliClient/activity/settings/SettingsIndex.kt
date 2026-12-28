@@ -188,6 +188,22 @@ object SettingsIndex {
                 this.group(group.id, group.title, group.desc, AppearanceTree.GROUP_UI, group.keywords)
                 for (node in AppearanceTree.visibleNodesOf(group.id)) appearanceItem(group.id, node)
             }
+            titles[GROUP_ROUND_ADAPT] = text(R.string.section_ui_round)
+            paths[GROUP_ROUND_ADAPT] = paths.getValue(AppearanceTree.GROUP_LAYOUT) + " › " + titles.getValue(GROUP_ROUND_ADAPT)
+            item(GROUP_ROUND_ADAPT, "round_enable_all", R.string.btn_round_adapt_enable_all, R.string.round_adapt_quick_note, "",
+                "一键开启圆屏适配 全部圆屏 圆屏推荐边距")
+            item(GROUP_ROUND_ADAPT, "round_disable_all", R.string.btn_round_adapt_disable_all, R.string.round_adapt_quick_note, "",
+                "一键关闭圆屏适配 关闭全部圆屏")
+            item(GROUP_ROUND_ADAPT, "round_general", R.string.setting_round_general, R.string.desc_round_general, SettingsKeys.UI_ROUND,
+                "圆屏适配 圆形屏幕 圆屏布局 顶栏居中 底部避让")
+            item(GROUP_ROUND_ADAPT, "round_list", R.string.setting_index_round_list, R.string.desc_ui_round_list_effect, SettingsKeys.UI_ROUND_LIST_EFFECT,
+                "圆屏列表 曲率 鱼眼 边缘渐隐")
+            item(GROUP_ROUND_ADAPT, "round_player_controls", R.string.setting_round_player_controls, R.string.desc_round_player_controls, SettingsKeys.PLAYER_UI_ROUND_CONTROLS,
+                "播放器圆屏 弧形按钮 播放器边距")
+            item(GROUP_ROUND_ADAPT, "round_player_video_fit", R.string.setting_round_player_video_fit, R.string.desc_round_player_video_fit, SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT,
+                text(R.string.round_video_fit_keywords))
+            item(GROUP_ROUND_ADAPT, "round_media_layout", R.string.setting_round_media_layout, R.string.desc_round_media_layout, SettingsKeys.MEDIA_UI_ROUND_LAYOUT,
+                "听歌圆屏 短视频圆屏 表圈弧")
             if (IslandPolicy.FEATURE_ENABLED) {
                 // 入口由外观树提供，子页只补齐内部可调整的行。
                 titles[GROUP_ISLAND] = text(R.string.setting_topbar_island)

@@ -128,7 +128,7 @@ internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolea
     val padding = PaddingSettings.readPercents()
     val insets = RoundInsets.compute(
         displayMetrics.widthPixels, displayMetrics.heightPixels, padding.h, padding.top, padding.bottom,
-        RoundScreenCompat.isRoundModeEnabled(this)
+        RoundScreenCompat.isPlayerRoundControlsEnabled(this)
     )
     applyPlayerContentPadding(insets)
     val softwareLandscape = swapIfSoftwareLandscape &&

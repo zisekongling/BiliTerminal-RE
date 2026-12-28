@@ -652,7 +652,7 @@ internal fun PlayerActivity.changeVideoSize() {
 
     applyAutoOrientationIfNeeded(width, height)
 
-    if (RoundScreenCompat.isRoundModeEnabled(this)) {
+    if (RoundScreenCompat.isPlayerRoundVideoFitEnabled()) {
         val videoMul = height.toFloat() / width.toFloat()
         val sqrt = Math.sqrt((screen_width * screen_width / ((height.toDouble() * height / (width * width)) + 1)).toDouble())
         video_height = (sqrt * videoMul + 0.5).toInt()

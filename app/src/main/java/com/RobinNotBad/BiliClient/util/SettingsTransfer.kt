@@ -122,6 +122,7 @@ object SettingsTransfer {
             SettingsKeys.PLAYER_SWIPE_SEEK, SettingsKeys.PLAYER_SEEK_DAMPING,
             SettingsKeys.PLAYER_BACK_KEY_EXIT, SettingsKeys.PLAYER_DOUBLETAP_RESTORE_SCREEN,
             SettingsKeys.PLAYER_FROM_LAST, SettingsKeys.PLAYER_SHOW_ONLINE, SettingsKeys.PLAYER_SCALE,
+            SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT,
             SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT, SettingsKeys.PLAYER_DOUBLEMOVE, SettingsKeys.PLAYER_QUICK_SCALE,
             SettingsKeys.PLAYER_HIGH_ENERGY, SettingsKeys.PLAYER_SHOW_VIEWPOINTS,
             SettingsKeys.PLAYER_DEFAULT_MUTE, SettingsKeys.PLAYER_SPEAKER_WARN,
