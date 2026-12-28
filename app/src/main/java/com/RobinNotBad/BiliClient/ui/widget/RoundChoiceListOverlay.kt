@@ -742,7 +742,14 @@ object RoundChoiceListOverlay {
                 bottom += ancestor.top
                 ancestor = ancestor.parent as? View
             }
-            val fixedBottom = parent.height - bottom > ToolsUtil.dp2px(12f)
+            // 缓存操作栏的紧凑文字在小字号时可能不足 12dp，却仍是固定的可点击栏。
+            // 不能把它误当成列表自身的留白，把内容底内距撤掉后整条栏会贴到圆的最窄处。
+            // 收放动画真正压到 0 高度后，才继续走无固定栏的满圆列表路径。
+            val listColumn = swipe?.parent as? ViewGroup
+            val cacheBar = listColumn?.findViewById<View>(R.id.multiSelectBar)
+            val hasCacheBar = cacheBar != null && cacheBar.parent === listColumn &&
+                cacheBar.visibility == View.VISIBLE && cacheBar.height > 0
+            val fixedBottom = hasCacheBar || parent.height - bottom > ToolsUtil.dp2px(12f)
             val inset = (activity as? BaseActivity)?.prepareRoundViewport(parent, top, fixedBottom) ?: 0
             val edges = RoundListEffectMath.edges(
                 parent.height, title, view.resources.displayMetrics.density, fixedBottom, view is RecyclerView

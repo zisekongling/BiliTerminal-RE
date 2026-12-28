@@ -160,7 +160,8 @@ object RoundBottomBar {
             intArrayOf(bar.paddingLeft, bar.paddingTop, bar.paddingRight, bar.paddingBottom)
         }
         val compute = compute@{
-            if (bar.width <= 0) return@compute
+            // 收回动画压到零高时没有可用的弦宽，不要把这一帧写成永久的全宽 padding。
+            if (bar.width <= 0 || bar.height <= 0) return@compute
             val screenW = activity.screen_width
             val screenH = activity.screen_height
             if (screenW <= 0 || screenH <= 0) return@compute
@@ -174,10 +175,9 @@ object RoundBottomBar {
             val group = bar as? ViewGroup ?: return@compute
             for (i in 0 until group.childCount) {
                 val c = group.getChildAt(i)
-                if (c.visibility != View.VISIBLE || c.width <= 0 || c.height <= 0 || c !is TextView) continue
-                val layout = c.layout ?: continue
-                if (layout.lineCount <= 0) continue
+                if (c.visibility != View.VISIBLE || c !is TextView) continue
                 if (fixedLineBox[c] == true) {
+                    // 紧凑行的求弦只依赖栏身位置；即使上轮把所有按钮压成零宽，也能重新恢复。
                     // 自动缩字的行框会随可用宽度变高变矮：padding 一变，行框跟着变，
                     // 再算出的安全 padding 又反向变回去（实测在 136/138px 之间每帧振荡）。
                     // 这类按钮已被 trimCompactHeight 定成「封顶字号」的单行高度；
@@ -191,6 +191,9 @@ object RoundBottomBar {
                         halfWidthAtY(screenW, screenH, boxBottom.toFloat()))
                     textLines++
                 } else {
+                    if (c.width <= 0 || c.height <= 0) continue
+                    val layout = c.layout ?: continue
+                    if (layout.lineCount <= 0) continue
                     val top = loc[1] + c.top + c.totalPaddingTop - c.scrollY
                     for (line in 0 until layout.lineCount) {
                         val lineTop = top + layout.getLineTop(line)
