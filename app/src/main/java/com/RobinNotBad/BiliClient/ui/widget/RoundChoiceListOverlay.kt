@@ -312,6 +312,8 @@ object RoundChoiceListOverlay {
     private fun installListOnlyScroll(activity: Activity, scrollView: ScrollView, container: ViewGroup) {
         val parent = activity.window.decorView
         owned[scrollView] = true
+        container.clipChildren = false
+        container.clipToPadding = false
         val spacing = RoundChoiceListMath.RowSpacing()
         val loc = IntArray(2)
         val parentLoc = IntArray(2)

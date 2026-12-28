@@ -61,7 +61,7 @@ class RoundListSwitchDeviceTest {
         fun toggle(key: String, expectedTitle: Int) {
             val intent = Intent(context, SettingGroupActivity::class.java)
                 .putExtra("group_type", AppearanceTree.GROUP_LAYOUT)
-                .putExtra("highlight", key)
+                .putExtra("highlight_id", key)
             ActivityScenario.launch<SettingGroupActivity>(intent).use { scene ->
                 val deadline = SystemClock.uptimeMillis() + 10000
                 var clicked = false
