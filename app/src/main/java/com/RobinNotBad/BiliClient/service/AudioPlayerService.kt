@@ -56,6 +56,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioResumeCodec
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeRecord
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeStore
 import com.RobinNotBad.BiliClient.player.audio.AudioSleepTimerPolicy
+import com.RobinNotBad.BiliClient.player.audio.AudioSourceFailure
 import com.RobinNotBad.BiliClient.player.audio.AudioSourceType
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
 import com.RobinNotBad.BiliClient.player.audio.toFavoriteAudioTrack
@@ -200,7 +201,7 @@ class AudioPlayerService : Service() {
             try {
                 onTick()
             } catch (t: Throwable) {
-                Logu.w(TAG, "tick 异常：${t.message}")
+                Logu.w(TAG, "tick 异常：${AudioSourceFailure.from(t)}")
             }
             if (runningInstance === this@AudioPlayerService) {
                 mainHandler.postDelayed(this, TICK_INTERVAL_MS)
@@ -493,7 +494,7 @@ class AudioPlayerService : Service() {
                     if (pageRes.code == 1) break
                     page++
                 } catch (t: Throwable) {
-                    Logu.d(TAG, "收藏夹后台续拉停止（page=$page）：${t.message}")
+                    Logu.d(TAG, "收藏夹后台续拉停止（page=$page）：${AudioSourceFailure.from(t)}")
                     break
                 }
             }
@@ -650,10 +651,10 @@ class AudioPlayerService : Service() {
                     AudioPrefetchManager.cacheToDisk(this@AudioPlayerService, resolvedTrack, stream.urls)
                 }
             } catch (t: Throwable) {
-                Logu.e(TAG, "解析音频流失败：${t.message}")
+                val reason = describeSourceFailure("解析音频流失败", t)
                 mainHandler.post {
                     if (playToken.get() == token) {
-                        onTrackFailed(t.message ?: getString(R.string.audio_err_no_stream))
+                        onTrackFailed(reason)
                     }
                 }
             }
@@ -687,10 +688,10 @@ class AudioPlayerService : Service() {
                     AudioPrefetchManager.cacheToDisk(this@AudioPlayerService, track, stream.urls)
                 }
             } catch (t: Throwable) {
-                Logu.e(TAG, "解析音频区音频流失败：${t.message}")
+                val reason = describeSourceFailure("解析音频区音频流失败", t)
                 mainHandler.post {
                     if (playToken.get() == token) {
-                        onTrackFailed(t.message ?: getString(R.string.audio_err_no_stream))
+                        onTrackFailed(reason)
                     }
                 }
             }
@@ -874,13 +875,24 @@ class AudioPlayerService : Service() {
             if (!isLocalFile) mainHandler.postDelayed(startupWatchdog, STARTUP_WATCHDOG_MS)
             mp.prepareAsync()
         } catch (t: Throwable) {
-            Logu.e(TAG, "设置数据源失败：${t.message}")
+            val reason = describeSourceFailure("设置数据源失败", t)
             if (!isLocalFile) {
-                tryNextCandidateOrFail(t.message ?: getString(R.string.audio_err_no_stream))
+                tryNextCandidateOrFail(reason)
             } else {
                 onTrackFailed(getString(R.string.audio_err_local_file))
             }
         }
+    }
+
+    /** 异常消息可能包含签名直链、响应正文或本地路径；日志和播放状态只用结构化信息。 */
+    private fun describeSourceFailure(stage: String, error: Throwable): String {
+        val kind = AudioSourceFailure.from(error)
+        Logu.e(TAG, "$stage：$kind")
+        return getString(when (kind) {
+            AudioSourceFailure.TIMEOUT -> R.string.audio_err_timeout
+            AudioSourceFailure.DNS, AudioSourceFailure.TLS, AudioSourceFailure.IO -> R.string.audio_err_source_network
+            else -> R.string.audio_err_no_stream
+        })
     }
 
     private fun tryNextCandidateOrFail(reason: String) {
@@ -914,7 +926,7 @@ class AudioPlayerService : Service() {
 
         val tree = activeTree
         if (tree != null && consecutiveFailures < AudioPrefetchCachePolicy.MAX_CONSECUTIVE_FAILURES && tree.canNext(auto = true)) {
-            Logu.w(TAG, "曲目失败($consecutiveFailures/${AudioPrefetchCachePolicy.MAX_CONSECUTIVE_FAILURES})，1.2 秒后自动跳下一首：$reason")
+            Logu.w(TAG, "曲目失败($consecutiveFailures/${AudioPrefetchCachePolicy.MAX_CONSECUTIVE_FAILURES})，1.2 秒后自动跳下一首")
             val token = playToken.get()
             mainHandler.postDelayed({
                 if (playToken.get() == token) {
@@ -1045,7 +1057,7 @@ class AudioPlayerService : Service() {
             syncMediaSession(forceMetadata = false)
             updateNotification(force = true)
         } catch (t: Throwable) {
-            Logu.w(TAG, "恢复播放失败：${t.message}")
+            Logu.w(TAG, "恢复播放失败：${AudioSourceFailure.from(t)}")
         }
     }
 

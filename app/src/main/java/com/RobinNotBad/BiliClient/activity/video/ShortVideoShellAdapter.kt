@@ -69,4 +69,11 @@ class ShortVideoShellAdapter(
             }
         }
     }
+
+    /** 横向切换到详情/评论/相关推荐页时，唤醒该页按当前 aid 懒加载。 */
+    fun onDetailPageSelected(position: Int) {
+        if (position == 0) return
+        val fragment = shells[position] as? ShortVideoDetailPageFragment ?: return
+        fragment.onHostPageSelected()
+    }
 }

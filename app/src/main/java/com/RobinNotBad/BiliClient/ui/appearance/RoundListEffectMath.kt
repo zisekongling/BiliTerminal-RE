@@ -27,7 +27,8 @@ object RoundListEffectMath {
         return Edges(
             title + dp(if (list) 4 else 6),
             if (fixedBottom) dp(10) else (height * .24f).toInt(),
-            title + dp(12),
+            // 顶部只覆盖顶栏及其下 12dp 呼吸带（大字顶栏封顶 40%），避免吃掉近三分之一表盘。
+            if (title == 0) dp(12) else (title + dp(12)).coerceAtMost(height * 2 / 5),
             if (fixedBottom) 0 else dp(30)
         )
     }

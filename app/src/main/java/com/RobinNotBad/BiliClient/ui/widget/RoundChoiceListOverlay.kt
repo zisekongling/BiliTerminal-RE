@@ -9,9 +9,12 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Build
 import android.view.View
+import java.lang.ref.WeakReference
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
@@ -22,6 +25,7 @@ import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
@@ -363,11 +367,22 @@ object RoundChoiceListOverlay {
         }
     }
 
-    private fun promoteToFullBleed(host: View) {
+    // 翻页器的多个页面共享同一个宿主。记录原高度，筛选条出现时可还原顶栏下方的约束。
+    private val promoted = WeakHashMap<View, Int>()
+
+    internal fun isPromoted(host: View) = promoted.containsKey(host)
+
+    internal fun promoteToFullBleed(host: View, expand: Boolean = true) {
         val lp = host.layoutParams as? RelativeLayout.LayoutParams ?: return
-        lp.removeRule(RelativeLayout.BELOW)
-        lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-        lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+        if (expand) {
+            if (isPromoted(host)) return
+            promoted[host] = lp.height
+            lp.removeRule(RelativeLayout.BELOW)
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+        } else {
+            lp.height = promoted.remove(host) ?: return
+            lp.addRule(RelativeLayout.BELOW, R.id.top)
+        }
         host.layoutParams = lp
     }
 
@@ -477,6 +492,89 @@ object RoundChoiceListOverlay {
         }
     }
 
+    // ---------------- RoundEdges 共享弧形滚动条（每窗口最多一个，避免 ViewPager 叠画） ----------------
+
+    private val windowScrollbars = WeakHashMap<Activity, WindowScrollbar>()
+
+    private class WindowScrollbar(
+        val host: ViewGroup,
+        val overlay: ArcScrollbarOverlayView
+    ) {
+        val visibleRect = Rect()
+        val targets = ArrayList<WeakReference<ViewGroup>>(4)
+        var lastActive: WeakReference<ViewGroup>? = null
+
+        fun register(view: ViewGroup) {
+            targets.removeAll { it.get() == null }
+            if (targets.none { it.get() === view }) {
+                targets.add(WeakReference(view))
+            }
+        }
+
+        fun markActive(view: ViewGroup) {
+            if (lastActive?.get() !== view) {
+                lastActive = WeakReference(view)
+            }
+            overlay.invalidate()
+        }
+
+        fun activeMetrics(): Triple<Int, Int, Int> {
+            val active = lastActive?.get()?.takeIf { isMostlyVisible(it) }
+                ?: targets.asReversed().firstNotNullOfOrNull { ref -> ref.get()?.takeIf { isMostlyVisible(it) } }
+                ?: return Triple(0, 0, 0)
+            return scrollMetricsOf(active)
+        }
+
+        private fun isMostlyVisible(view: ViewGroup): Boolean {
+            if (!view.isAttachedToWindow || !view.isShown || view.visibility != View.VISIBLE) return false
+            if (view.width <= 0 || view.height <= 0) return false
+            if (!view.getGlobalVisibleRect(visibleRect)) return false
+            return visibleRect.width() >= view.width / 2 && visibleRect.height() >= view.height / 2
+        }
+    }
+
+    private fun scrollMetricsOf(view: ViewGroup): Triple<Int, Int, Int> = when (view) {
+        is RecyclerView -> Triple(
+            view.computeVerticalScrollOffset(),
+            view.computeVerticalScrollExtent(),
+            view.computeVerticalScrollRange()
+        )
+        is ScrollView -> {
+            val child = view.getChildAt(0)
+            if (child == null) Triple(0, 0, 0)
+            else Triple(view.scrollY, view.height, child.height + view.paddingTop + view.paddingBottom)
+        }
+        is androidx.core.widget.NestedScrollView -> {
+            val child = view.getChildAt(0)
+            if (child == null) Triple(0, 0, 0)
+            else Triple(view.scrollY, view.height, child.height + view.paddingTop + view.paddingBottom)
+        }
+        else -> Triple(0, 0, 0)
+    }
+
+    /** 为未接入 [install]/[installScrollView] 的整页 [RoundEdges] 滚动区共享一个物理边缘弧形滚动条。 */
+    internal fun syncRoundEdgeScrollbar(activity: Activity, view: ViewGroup, fallbackParent: ViewGroup) {
+        if (!RoundScreenCompat.isRoundModeEnabled(activity) || owns(view)) return
+        val (style, _) = resolveStyle(activity)
+        val entry = windowScrollbars[activity] ?: run {
+            val host = (activity.window?.decorView as? ViewGroup) ?: fallbackParent
+            lateinit var holder: WindowScrollbar
+            val overlay = attachArcScrollbar(activity, host, style) { holder.activeMetrics() }
+            holder = WindowScrollbar(host, overlay)
+            windowScrollbars[activity] = holder
+            holder
+        }
+        ensureScrollbarAttached(entry.host, entry.overlay)
+        entry.overlay.applyStyle(style)
+        entry.register(view)
+        entry.overlay.invalidate()
+    }
+
+    internal fun invalidateRoundEdgeScrollbar(activity: Activity, view: ViewGroup) {
+        val entry = windowScrollbars[activity] ?: return
+        entry.markActive(view)
+    }
+
     private fun syncAdapterObserver(state: ListState) {
         val current = state.recyclerView.adapter
         if (current === state.observedAdapter) return
@@ -541,9 +639,7 @@ object RoundChoiceListOverlay {
         val spacing = RoundChoiceListMath.RowSpacing()
         val loc = IntArray(2)
         val parentLoc = IntArray(2)
-        var lastTopPad = -1
-        var lastBottomPad = -1
-        var lastProgressTop = -1
+        val viewport = Viewport()
         var observedAdapter: RecyclerView.Adapter<*>? = null
         var dataObserver: RecyclerView.AdapterDataObserver? = null
         var refreshTask: Runnable? = null
@@ -564,71 +660,70 @@ object RoundChoiceListOverlay {
         val spacing = RoundChoiceListMath.RowSpacing()
         val loc = IntArray(2)
         val parentLoc = IntArray(2)
-        var lastPadL = -1
-        var lastPadT = -1
-        var lastPadR = -1
-        var lastPadB = -1
+        val viewport = Viewport()
         var observedChild: View? = null
         var childLayoutListener: View.OnLayoutChangeListener? = null
         var refreshTask: Runnable? = null
         var refreshPending = false
     }
 
-    /** 仅在高度真正变化时更新 padding 与下拉刷新圈位置，避免触发无限 layout 循环。 */
-    private fun syncListPaddingAndScrim(state: ListState) {
-        val rv = state.recyclerView
-        val parentH = state.parent.height
-        if (parentH <= 0 || rv.height <= 0) return
+    /** 设置、菜单、推荐、翻页详情共用同一套窗口避让、首末留白和刷新圈定位。 */
+    internal class Viewport(private val originalTop: Int = 0, private val originalBottom: Int = 0) {
+        private var progressTop = -1
 
-        val topBottom = if (state.top.bottom > 0) state.top.bottom else ToolsUtil.dp2px(46f)
-        val clipped = parentH - (rv.bottom + (state.swipe?.top ?: 0))
-        val edges = RoundListEffectMath.edges(
-            parentH, topBottom, rv.resources.displayMetrics.density, clipped > ToolsUtil.dp2px(12f), true
-        )
-        val topPad = edges.start
-        val bottomPad = edges.end
-
-        if (topPad != state.lastTopPad || bottomPad != state.lastBottomPad) {
-            state.lastTopPad = topPad
-            state.lastBottomPad = bottomPad
-            rv.setPadding(rv.paddingLeft, topPad, rv.paddingRight, bottomPad)
-            state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
-        }
-
-        val swipe = state.swipe
-        if (swipe != null && topBottom != state.lastProgressTop) {
-            state.lastProgressTop = topBottom
-            swipe.setProgressViewOffset(
-                false,
-                topBottom + ToolsUtil.dp2px(2f),
-                topBottom + ToolsUtil.dp2px(44f)
+        fun sync(
+            activity: Activity, parent: View, top: View, view: ViewGroup,
+            swipe: SwipeRefreshLayout? = null, horizontalInsetRatio: Float? = null,
+            behindTitle: Boolean = true
+        ): RoundListEffectMath.Edges {
+            val title = if (behindTitle) {
+                if (top.bottom > 0) top.bottom else ToolsUtil.dp2px(46f)
+            } else {
+                0
+            }
+            var bottom = view.bottom
+            var ancestor = view.parent as? View
+            while (ancestor != null && ancestor !== parent) {
+                bottom += ancestor.top
+                ancestor = ancestor.parent as? View
+            }
+            val fixedBottom = parent.height - bottom > ToolsUtil.dp2px(12f)
+            val inset = (activity as? BaseActivity)?.prepareRoundViewport(parent, top, fixedBottom) ?: 0
+            val edges = RoundListEffectMath.edges(
+                parent.height, title, view.resources.displayMetrics.density, fixedBottom, view is RecyclerView
             )
+            // 焦点菜单自己留出半屏，让首末行能停在正中。
+            if (view !is RotaryScrollView || !view.centeredRows) {
+                val side = horizontalInsetRatio?.let { (parent.width * it).toInt() }
+                val left = side ?: view.paddingLeft
+                val right = side ?: view.paddingRight
+                val start = maxOf(originalTop, edges.start)
+                val end = maxOf(originalBottom, edges.end, inset)
+                if (left != view.paddingLeft || start != view.paddingTop ||
+                    right != view.paddingRight || end != view.paddingBottom) {
+                    view.setPadding(left, start, right, end)
+                }
+            }
+            if (swipe != null && progressTop != title) {
+                progressTop = title
+                swipe.setProgressViewOffset(false, title + ToolsUtil.dp2px(2f), title + ToolsUtil.dp2px(44f))
+            }
+            return edges
         }
     }
 
+    private fun syncListPaddingAndScrim(state: ListState) {
+        if (state.parent.height <= 0 || state.recyclerView.height <= 0) return
+        val edges = state.viewport.sync(state.activity, state.parent, state.top, state.recyclerView, state.swipe)
+        state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
+    }
+
     private fun syncScrollPaddingAndScrim(state: ScrollState) {
-        val sv = state.scrollView
-        val parentW = state.parent.width
-        val parentH = state.parent.height
-        if (parentW <= 0 || parentH <= 0) return
-
-        val topBottom = if (state.top.bottom > 0) state.top.bottom else ToolsUtil.dp2px(46f)
-        val padL = (parentW * state.horizontalInsetRatio).toInt()
-        val padR = padL
-        val edges = RoundListEffectMath.edges(parentH, topBottom, sv.resources.displayMetrics.density, false, false)
-        val padT = edges.start
-        val padB = edges.end
-
-        if (padL != state.lastPadL || padT != state.lastPadT ||
-            padR != state.lastPadR || padB != state.lastPadB
-        ) {
-            state.lastPadL = padL
-            state.lastPadT = padT
-            state.lastPadR = padR
-            state.lastPadB = padB
-            sv.setPadding(padL, padT, padR, padB)
-            state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
-        }
+        if (state.parent.height <= 0 || state.scrollView.height <= 0) return
+        val edges = state.viewport.sync(
+            state.activity, state.parent, state.top, state.scrollView, horizontalInsetRatio = state.horizontalInsetRatio
+        )
+        state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
     }
 
     /** 按条目离屏幕圆心距离做等比缩放与淡出，并用 RowSpacing 闭合行距。 */
@@ -805,8 +900,13 @@ object RoundChoiceListOverlay {
             }
             val y = scrollY.toFloat()
             val right = width.toFloat()
-            @Suppress("DEPRECATION")
-            val save = canvas.saveLayer(0f, y, right, y + height, null, Canvas.ALL_SAVE_FLAG)
+            val save = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                canvas.saveLayer(0f, y, right, y + height, null)
+            } else {
+                // Android 4.4 只有带 flags 的重载，图层边界和渐隐曲线保持一致。
+                @Suppress("DEPRECATION")
+                canvas.saveLayer(0f, y, right, y + height, null, Canvas.ALL_SAVE_FLAG)
+            }
             content()
             canvas.translate(0f, y)
             if (topHeightPx > 0) canvas.drawRect(0f, 0f, right, topHeightPx.toFloat(), topPaint)

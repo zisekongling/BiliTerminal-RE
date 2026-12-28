@@ -115,14 +115,22 @@ internal class DownloadNotifier(private val service: DownloadService) {
         return service.statusBuilder.build()
     }
 
+    /** 上次已发出的进度通知指纹，避免百分比与任务名未变化时每秒重复跨进程 notify()。 */
+    @Volatile
+    private var lastNotifyPercent = -1
+    @Volatile
+    private var lastNotifyTitle: String? = null
+
     /** 停止进度通知刷新定时器。 */
     fun stopNotifyProgress() {
         service.notifyTimer?.cancel()
         service.notifyTimer = null
+        lastNotifyPercent = -1
+        lastNotifyTitle = null
     }
 
     /**
-     * 启动每 1 秒刷新一次的通知栏进度。
+     * 启动每 1.5 秒刷新一次的通知栏进度。
      * 定时器本身挂在 Service 的 notifyTimer 上，由 Service.onDestroy 负责 cancel。
      */
     fun startNotifyProgress() {
@@ -130,6 +138,8 @@ internal class DownloadNotifier(private val service: DownloadService) {
         // 幂等（审计 M11-d）：重复进入时不能无条件新建 Timer，否则旧 Timer 既没 cancel
         // 又丢掉了引用，泄漏一个线程并让它每秒继续往通知栏写。
         if (service.notifyTimer != null) return
+        lastNotifyPercent = -1
+        lastNotifyTitle = null
         service.notifyTimer = Timer()
         service.notifyTimer!!.schedule(object : TimerTask() {
             override fun run() {
@@ -142,11 +152,18 @@ internal class DownloadNotifier(private val service: DownloadService) {
                     val overall = DownloadService.computeOverallProgress(
                         DownloadRepository.getAll() ?: emptyList()
                     )
+                    val percent = (overall * 100).toInt()
+                    val title = DownloadService.section?.name_short
+                        ?: service.getString(R.string.text_download_in_progress)
+                    if (percent == lastNotifyPercent && title == lastNotifyTitle) return
+                    lastNotifyPercent = percent
+                    lastNotifyTitle = title
+
                     service.statusBuilder.setChannelId(DownloadNotificationPolicy.CHANNEL_ID)
                     service.statusBuilder.setContentText(
-                        service.getString(R.string.text_download_total_progress, (overall * 100).toInt(), DownloadService.section?.name_short ?: service.getString(R.string.text_download_in_progress))
+                        service.getString(R.string.text_download_total_progress, percent, title)
                     )
-                    service.statusBuilder.setProgress(100, (overall * 100).toInt(), false)
+                    service.statusBuilder.setProgress(100, percent, false)
                     service.notifyManager.notify(service.FOREGROUND_ID, service.statusBuilder.build())
                 } catch (e: Throwable) {
                     // TimerTask 抛出的未捕获异常会永久终止整个 Timer，进度通知从此静默失效且无任何提示。
@@ -154,7 +171,7 @@ internal class DownloadNotifier(private val service: DownloadService) {
                     Logu.e("DownloadService", "刷新下载通知失败：${e.message}")
                 }
             }
-        }, 500, 1000)
+        }, 500, 1500)
     }
 
     /**

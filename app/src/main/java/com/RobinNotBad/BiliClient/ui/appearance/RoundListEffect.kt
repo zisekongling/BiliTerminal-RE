@@ -10,12 +10,15 @@ import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.ui.widget.RoundEdgeHost
 import com.RobinNotBad.BiliClient.ui.widget.RoundEdges
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.PowerSavePolicy
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
+import com.RobinNotBad.BiliClient.util.view.RoundChoiceListMath
 
 /**
  * 圆屏列表效果（26.10.31；26.12.26 与「圆屏适配」开关合二为一）。
@@ -79,14 +82,14 @@ object RoundListEffect {
     }
 
     /** 一个竖向滚动容器：view + 分类。Recycler/List 的条目直接是孩子；ScrollView 还要剥一层内容容器。 */
-    private class Container(val view: View, val kind: Int)
+    private class Container(val view: View, val kind: Int, var lastOffset: Int = Int.MIN_VALUE)
 
     /**
      * 每个窗口一份的可复用状态。坐标数组与扫描栈全程复用，
      * 保证滚动回调路径上没有任何对象分配。
      */
     private class State(val activity: Activity, val decor: View) {
-        val spacing = RoundListEffectMath.RowSpacing()
+        val spacing = RoundChoiceListMath.RowSpacing()
         val loc = IntArray(2)
         val stack = ArrayList<View>(48)
         val containers = ArrayList<Container>(4)
@@ -100,7 +103,7 @@ object RoundListEffect {
         while (state.stack.isNotEmpty()) {
             val view = state.stack.removeAt(state.stack.size - 1)
             if (view.visibility != View.VISIBLE) continue
-            if (com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay.owns(view)) continue
+            if (RoundChoiceListOverlay.owns(view)) continue
             val kind = classify(view)
             if (kind >= 0) {
                 if (view is RoundEdgeHost && view is ViewGroup) {
@@ -159,6 +162,13 @@ object RoundListEffect {
             container.view.getLocationInWindow(loc)
             val containerTop = loc[1]
             val group = container.view as ViewGroup
+            if (group is RoundEdgeHost) {
+                val currentOffset = if (group is RecyclerView) group.computeVerticalScrollOffset() else group.scrollY
+                if (currentOffset != container.lastOffset) {
+                    container.lastOffset = currentOffset
+                    RoundChoiceListOverlay.invalidateRoundEdgeScrollbar(state.activity, group)
+                }
+            }
             when (container.kind) {
                 KIND_RECYCLER, KIND_LIST -> {
                     for (j in 0 until group.childCount) {
@@ -171,6 +181,8 @@ object RoundListEffect {
                     }
                 }
                 else -> { // KIND_SCROLL：内容是唯一子 View，条目是它的孩子
+                    // 聚焦菜单自己维护选中行缩放/透明度动画，避免每帧覆盖导致抖动
+                    if (group is RotaryScrollView && group.centeredRows) continue
                     if (group.childCount == 0) continue
                     val content = group.getChildAt(0)
                     if (content !is ViewGroup) continue
@@ -188,45 +200,44 @@ object RoundListEffect {
     }
 
     /** 以原始布局坐标确定圆心两侧。跨圆心行按最近边算法始终为原大，不产生偏移。 */
-    private fun closeGaps(group: ViewGroup, center: Float, spacing: RoundListEffectMath.RowSpacing) {
+    private fun closeGaps(group: ViewGroup, center: Float, spacing: RoundChoiceListMath.RowSpacing) {
         var split = 0
-        while (split < group.childCount && group.getChildAt(split).top < center) split++
+        while (split < group.childCount) {
+            val row = group.getChildAt(split)
+            if (row.top + row.height * 0.5f >= center) break
+            split++
+        }
         spacing.reset()
         for (i in split - 1 downTo 0) {
             val row = group.getChildAt(i)
-            if (row.visibility == View.VISIBLE) row.translationY = spacing.offset(row.height, row.scaleY)
+            if (row.visibility == View.VISIBLE && row.height > 0) {
+                row.translationY = spacing.offset(row.height, row.scaleY)
+            }
         }
         spacing.reset()
         for (i in split until group.childCount) {
             val row = group.getChildAt(i)
-            if (row.visibility == View.VISIBLE) row.translationY = -spacing.offset(row.height, row.scaleY)
+            if (row.visibility == View.VISIBLE && row.height > 0) {
+                row.translationY = -spacing.offset(row.height, row.scaleY)
+            }
         }
     }
 
     /**
-     * 单条目的变换。
-     *
-     * 判定与曲线都在 [RoundListEffectMath]（纯函数，有单测）：按「条目离屏幕中心最近的一点」
-     * 算 t，缩放取弦长比、下限 0.50，淡出取 t 的三次方。**不要改回按条目中心计算**——
-     * 评论区带长图的条目、长正文这类高条目，中心点已经贴到屏缘，按中心算会把整条内容缩到
-     * 0.5、淡到 0.15，而它明明有一部分就在屏幕中间（反馈 #79）。
+     * 单条目的变换：统一采用 [RoundChoiceListMath.transformForNearest]（中心 ±22% 平台区，
+     * 边缘平滑收敛到 72% 缩放 / 45% 透明度），与设置页观感一致且避免边缘卡片发虚看不清。
+     * 接近整屏高的内容仍复位不参与（避免正文/长图发糊）。
      */
     private fun transform(row: View, topInWindow: Int, centerY: Float, radius: Float, winH: Int) {
-        // 不参与效果的行必须复位成原样（见 reset 的注释）：这里原来是两个裸 return，
-        // 会让「曾经被缩过」的行永久停在缩小 + 半透明状态。
-        if (row.visibility != View.VISIBLE) {
+        // 不参与效果的行必须复位成原样（见 reset 的注释）
+        if (row.visibility != View.VISIBLE || row.height <= 0 || radius <= 0f || winH <= 0 || row.height >= winH) {
             reset(row)
             return
         }
-        val t = RoundListEffectMath.tFor(topInWindow.toFloat(), row.height, centerY, radius, winH)
-        if (t == null) {
-            reset(row)
-            return
-        }
-        val scale = RoundListEffectMath.scaleFor(t)
-        row.scaleX = scale
-        row.scaleY = scale
-        row.alpha = RoundListEffectMath.alphaFor(t)
+        val t = RoundChoiceListMath.transformForNearest(topInWindow.toFloat(), row.height, centerY, radius)
+        row.scaleX = t.scale
+        row.scaleY = t.scale
+        row.alpha = t.alpha
     }
 
     /**

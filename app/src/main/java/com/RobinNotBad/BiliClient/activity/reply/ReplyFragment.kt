@@ -357,6 +357,12 @@ class ReplyFragment : RefreshListFragment() {
                                 " sort=" + sort + " replyType=" + replyType +
                                 " loaded=" + (replyList?.size ?: 0)
                         )
+                        try {
+                            Thread.sleep(500L)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return@run
+                        }
                         continue
                     }
 

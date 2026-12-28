@@ -81,7 +81,7 @@ final class BangumiCacheRequest {
     private static boolean blocked(JSONObject node) {
         if (node == null) return false;
         if ((node.has("code") && !"0".equals(String.valueOf(node.opt("code"))))
-                || !node.isNull("not_playable_reason")
+                || (!node.isNull("not_playable_reason") && !"".equals(node.opt("not_playable_reason")))
                 || flagDenied(node, "allow_download", "1", "true")
                 || flagDenied(node, "is_preview", "0", "false")
                 || flagDenied(node, "is_drm", "0", "false")) return true;

@@ -18,6 +18,7 @@ class RoundListEffectMathTest {
     @Test fun 顶栏背后渐隐且首末内容可完整露出() {
         val scroll = RoundListEffectMath.edges(400, 84, 2f, false, false)
         assertEquals(RoundListEffectMath.Edges(96, 96, 108, 60), scroll)
+        assertEquals(160, RoundListEffectMath.edges(400, 390, 2f, false, true).topFade)
         val list = RoundListEffectMath.edges(400, 84, 2f, true, true)
         assertEquals(RoundListEffectMath.Edges(92, 20, 108, 0), list)
     }

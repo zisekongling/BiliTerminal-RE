@@ -15,6 +15,18 @@ import java.net.URL
 import java.util.Collections
 
 class AudioPlaybackSourceTest {
+    @Test fun relayOpenFailureProducesNoAddressOrCookieInDiagnostic() {
+        val src = AudioPlaybackSource { url, cookie ->
+            throw IOException("open $url; Cookie: $cookie")
+        }
+        src.use {
+            val error = assertThrows(IOException::class.java) {
+                it.open("https://unit.invalid/signed-path?fixture=opaque", false) { "fake-session" }
+            }
+            assertEquals("IO", AudioSourceFailure.from(error).name)
+        }
+    }
+
     // 用内存响应代替上游，不连 B 站；IJK 将看到的本地 HTTP 地址仍通过真实套接字读取。
     private val media = ByteArray(2048) { (it % 251).toByte() }
     private val requests = Collections.synchronizedList(mutableListOf<okhttp3.Request>())

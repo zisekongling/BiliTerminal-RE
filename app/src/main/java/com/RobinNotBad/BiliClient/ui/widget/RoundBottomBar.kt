@@ -259,17 +259,25 @@ object RoundBottomBar {
     private class FadeDrawable(private val color: Int, private val fraction: Float) : Drawable() {
         private val paint = Paint()
 
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            if (b.width() <= 0 || b.height() <= 0) return
-            val w = b.width().toFloat()
+        override fun onBoundsChange(bounds: android.graphics.Rect) {
+            super.onBoundsChange(bounds)
+            if (bounds.width() <= 0 || bounds.height() <= 0) {
+                paint.shader = null
+                return
+            }
+            val w = bounds.width().toFloat()
             val edge = (fraction.coerceIn(0f, 0.45f) * w).coerceAtLeast(0.001f)
             paint.shader = LinearGradient(
-                b.left.toFloat(), 0f, b.right.toFloat(), 0f,
+                bounds.left.toFloat(), 0f, bounds.right.toFloat(), 0f,
                 intArrayOf(Color.TRANSPARENT, color, color, Color.TRANSPARENT),
                 floatArrayOf(0f, edge / w, 1f - edge / w, 1f),
                 Shader.TileMode.CLAMP
             )
+        }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.width() <= 0 || b.height() <= 0 || paint.shader == null) return
             canvas.drawRect(b, paint)
         }
 

@@ -71,14 +71,16 @@ class AboutActivity : BaseActivity() {
             Developer("huanli233", "", R.mipmap.avatar_huanli, 673815151L, R.string.settingtext_aboutactivity_009),
             Developer("Jank000.h", "", R.mipmap.avatar_jank, 661403494L, R.string.settingtext_aboutactivity_010),
         )
-
-        /** 测试员。界元宝没有小字，descRes 给 0、简介位留空。 */
-        private val TESTERS = listOf(
-            Developer("一只可爱的小傅", "", R.mipmap.avatar_xiaofu, 3546844961442428L, R.string.about_tester_xiaofu_desc),
-            Developer("界元宝", "", R.mipmap.avatar_jieyuanbao, 3632318879107813L),
-            Developer("纯洁のkekewhere", "", R.mipmap.avatar_kekewhere, 1320389496L, R.string.about_tester_kekewhere_desc),
-        )
     }
+
+    /** 测试员。界元宝没有小字，descRes 给 0、简介位留空。 */
+    private fun testers() = listOf(
+        Developer("一只可爱的小傅", "", R.mipmap.avatar_xiaofu, 3546844961442428L, R.string.about_tester_xiaofu_desc),
+        Developer("界元宝", "", R.mipmap.avatar_jieyuanbao, 3632318879107813L),
+        Developer("纯洁のkekewhere", "", R.mipmap.avatar_kekewhere, 1320389496L, R.string.about_tester_kekewhere_desc),
+        Developer(getString(R.string.about_tester_314_name), "", R.mipmap.avatar_314, 1824213492L, R.string.about_tester_314_desc),
+        Developer(getString(R.string.about_tester_bing_name), "", R.mipmap.avatar_bing, 3632299587405912L, R.string.about_tester_bing_desc),
+    )
 
     @SuppressLint("MissingInflatedId", "SetTextI18n", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -141,7 +143,7 @@ class AboutActivity : BaseActivity() {
             bindDevelopers(findViewById(R.id.developer_re_container), DEVELOPERS_RE)
             bindDevelopers(findViewById(R.id.developer_main_container), DEVELOPERS_MAIN)
             bindDevelopers(findViewById(R.id.developer_joint_container), DEVELOPERS_JOINT)
-            bindDevelopers(findViewById(R.id.tester_container), TESTERS)
+            bindDevelopers(findViewById(R.id.tester_container), testers())
 
             findViewById<View>(R.id.author_words).setOnClickListener {
                 eggClickAuthorWords++

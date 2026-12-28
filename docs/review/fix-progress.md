@@ -18,7 +18,13 @@
 
 ## 1. 当前版本状态
 
-- **圆屏列表上下渐隐**。菜单、视频详情、评论及同结构页面让内容滚入固定顶栏背后，与设置页共用透明渐隐曲线和首末留白，固定底栏保持原位。带固定页签或独立弹层的局部列表保留边界内渐隐。L1 已验证，Wear OS 5（466×466）运行 `RoundScrollEdgesTest` 和 `RoundSettingsDetachTest` 返回 `OK (2 tests)`，覆盖菜单及详情、评论的顶边坐标，长评论滚入标题背后，正文滚动后各位置透明度和设置页退出。未验证：真机壁纸下标题可读性、首末项观感及滚动流畅度，需人眼判断。
+- **26.12.28 签名构建内存不足**。运行 `52124169389` 中两个版本的 Kotlin 编译重叠，普通版耗尽堆内存。改为普通版、共存版依次调用 Gradle，每次仅用一个 worker，任一失败即停止。
+
+- **圆屏渐隐兼容 Android 4.4**。API 19、20 使用带 flags 的 `Canvas.saveLayer`，API 21 起保留原调用。普通版、共存版各 126 项相关单测通过，发行包 DEX 均保留版本判断和旧重载。未验证：Android 4.4 实际绘制。首次模拟器安装空间不足，独立 API 19 分区已装入 26122412，但 AndroidJUnitRunner 启动时报 `NoClassDefFoundError: androidx.tracing.Trace`，未执行 `maskDrawsOnLegacyCanvas`。请在 4.4 设备开启圆屏适配并关闭省电模式，滚动菜单和评论，检查无闪退且两端渐隐。
+
+- **26.12.27 统一全局圆屏列表与设置页效果，并补齐贴边弧形滚动条与顶栏文字同步（L0 已验，L2 待真机人工）**：排查远端 `0e0d408` / `39b7a6a` / `d35119b` / `a635efe` 后，保留其延后移除滚动条防关闭崩溃（#1213）、`@id/top` 内查找标题/时钟、`prepareRoundViewport` 顶部避让与 `promoted` 还原，同时修复 5 处差异与缺陷：① `RoundListEffect` 改为复用 `RoundChoiceListMath.transformForNearest`（中心 `±22%` 平台区、`72%` 缩放、`45%` 透明度、smoothstep）并与 `RoundChoiceListOverlay` 统一 `closeGaps` 分界判定（不再用旧的 `50% / 15%` 强缩淡出）；② `MenuActivity` 的 `MenuStyle.FOCUS`（`centeredRows = true`）跳过 `RoundListEffect` 缩放/闭合，避免覆盖聚焦动画；③ 恢复柔和渐隐范围与曲线：`RoundListEffectMath.edges()` 由 `29% / 18%` 收回 `title + 12dp`（封顶 40%）/ `30dp`（`end` 留白 `24%`），`EdgeMask`（`DST_OUT`）改回 `[0xFF, 0xB3, 0x00]` / `[0x00, 0x7A]` 并去掉废弃的 `Canvas.ALL_SAVE_FLAG`，`ScrimOverlayView`（纯色主题）改回 `[0xEB, 0x8F, 0x00]` / `[0x00, 0x5C]`，`Viewport.sync` 补 `top.bottom <= 0` 首帧 `46dp` 回退；④ `RoundEdges.sync` 改为每次 `expand` 都刷新 `styleScrollingTopbar`（不再只在 `indexOfChild(top) < indexOfChild(host)` 时执行一次）；⑤ `RoundChoiceListOverlay` 新增每窗口共享的 `WindowScrollbar`（按 `getGlobalVisibleRect` 过滤 `ViewPager` 离屏页、只对发生滚动且可见的 `RoundEdgeHost` 标活），给菜单/推荐/视频详情/动态详情/专栏详情等页面补齐约 `3dp` 贴边弧形滚动条。同步更新 `RoundListEffectMathTest` 与 `RoundScrollEdgesTest` 断言。**L0**：`assembleStandardDebug`、`assembleCoexistDebug`、`compileStandardDebugAndroidTestKotlin` 通过；7 个定向测试类共 **58/58** 通过（`RoundChoiceListMathTest` 9、`RoundListEffectMathTest` 12、`PowerSavePolicyTest` 3、`ReadingBandTest` 6、`RoundInsetsTest` 12、`TopbarCornerInsetTest` 5、`ConventionGuardTest` 11）。**未验证（L2，交人工）**：真机圆屏验证菜单（常规与聚焦模式）、推荐、视频详情（简介↔评论翻页）、动态/专栏详情与设置页的缩放/淡出曲线是否一致、上下渐隐是否轻柔不吃屏、右侧弧形滚动条是否紧贴表盘且翻页不叠画、深浅壁纸与纯色主题下顶栏文字对比度正常，以及跨页返回后顶栏点击区与退出稳定性。
+
+- **圆屏列表上下渐隐与返回后的顶栏点击区**。普通整页列表复用设置页的铺满和留白逻辑，上下边缘完全淡出。时钟只在顶栏内查找，避免置前后误读视频、专栏正文的同名时间控件。L1 已验证，Wear OS 5（466×466）运行 `RoundScrollEdgesTest#recommendationFillsWindowWithCustomInsets` 返回 `OK (1 test)`，推荐页布局在上、下边距分别为 3%、4% 时仍贴合内容区两端。未验证：两轮设备测试中模拟器进程均中断，跨页返回后的点击范围、正文两端透明度及设置页退出未取得完整结果。真机请从视频详情切到评论、再进入设置并返回两次，检查正文可点、顶栏高度不变，慢滑核对上下无硬切线。
 
 - **圆屏设置页退出崩溃（#1213）**。设置首页和分组页的滚动容器分离时，改在窗口分离事件分发结束后移除弧形滚动条。列表已重新挂载时复用原滚动条，避免重复安装。双版本 Debug 构建和 28 项圆屏单测通过。Wear OS 5 模拟器通过 `RoundSettingsDetachTest`，覆盖两种容器的临时分离、重新挂载和页面关闭。未验证：Android 11 原机复测。
 
@@ -1289,6 +1295,8 @@
   - **行为变化与已知局限**：投币弹窗的「点空白处取消」从正文挪到底部提示行（两处弹窗各多一行）；提示行本身可点，点它等于取消（与其它弹窗一致）。`MsgUtil.showDialog` 少了不传 `wait_time` 的重载，以后新增调用必须显式传 `-1` 或秒数。
   - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了 `strings.xml`）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped（提交 `2709dde8`）。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DK（DK1–DK2）。
+
+- **听歌错误隐私**：视频和 AU 取流、设置数据源、预取及自动跳曲不再输出原始异常或线路地址；听歌页保留本地文案，日志保留失败阶段、类别及播放器数字码。换线和重试不变。未验证：真机在线线路故障。
 
 - **听歌模式 · 同屏预设和增益曲线（听歌反馈 639）**：
   - 打开均衡器直接显示设备频段；切预设或拖动滑杆即时更新曲线，确认前不改变实际声音。曲线连接的是频段目标值，不是麦克风频谱或测得的滤波器响应。

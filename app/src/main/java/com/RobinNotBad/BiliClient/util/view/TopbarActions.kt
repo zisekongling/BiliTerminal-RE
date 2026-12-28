@@ -62,8 +62,8 @@ object TopbarActions {
 
     /** 标题的右边界该让给谁：最靠左的可见元素；都没显示就还给时钟。纯函数，便于单测。 */
     fun titleAnchorOf(actionSlotVisible: Boolean, shareVisible: Boolean): Int = when {
-        actionSlotVisible -> R.id.topbarAction
         shareVisible -> R.id.btn_share
+        actionSlotVisible -> R.id.topbarAction
         else -> R.id.timeText
     }
 

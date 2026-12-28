@@ -13,7 +13,6 @@ import android.widget.ScrollView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.ui.appearance.RoundListEffectMath
 
 /** 只处理滚动子项，固定栏、下拉刷新指示器和窗口壁纸不参与合成。 */
 internal interface RoundEdgeHost {
@@ -49,17 +48,17 @@ open class RoundRecyclerView @JvmOverloads constructor(
 /** 按设置页的尺寸扩展滚动区域，不拆卸已挂载的翻页容器，也不移动固定底栏。 */
 class RoundEdges internal constructor(view: View) {
     private val mask = RoundChoiceListOverlay.EdgeMask()
-    private val originalTop = view.paddingTop
-    private val originalBottom = view.paddingBottom
-    private var progressTop = -1
+    private val viewport = RoundChoiceListOverlay.Viewport(view.paddingTop, view.paddingBottom)
     private var fullPage = false
 
     internal inline fun draw(view: ViewGroup, canvas: Canvas, content: () -> Unit) {
-        // 固定页签或弹层不能越过自己的边界，保留原有局部上沿渐隐。
+        // 固定页签和弹层只在还能滚动的一侧渐隐，首末项仍能完整露出。
         if (!fullPage) {
-            if (!view.canScrollVertically(-1)) return content()
             val length = minOf(view.height / 8, (16f * view.resources.displayMetrics.density + .5f).toInt())
-            mask.update(view.height, length, 0)
+            val start = if (view.canScrollVertically(-1)) length else 0
+            val end = if (view.canScrollVertically(1)) length else 0
+            if (start == 0 && end == 0) return content()
+            mask.update(view.height, start, end)
         }
         mask.draw(canvas, view.width, view.scrollY, content)
     }
@@ -70,8 +69,11 @@ class RoundEdges internal constructor(view: View) {
         var offset = 0
         while (true) {
             val parent = host.parent as? ViewGroup ?: return
-            if (parent is RelativeLayout && (host.layoutParams as? RelativeLayout.LayoutParams)
-                    ?.rules?.get(RelativeLayout.BELOW) == R.id.top) break
+            if (parent is RelativeLayout) {
+                val below = (host.layoutParams as? RelativeLayout.LayoutParams)?.rules?.get(RelativeLayout.BELOW) ?: 0
+                if (RoundChoiceListOverlay.isPromoted(host) || below == R.id.top ||
+                    (below != 0 && parent.findViewById<View>(R.id.top)?.parent === parent)) break
+            }
             if (parent is SwipeRefreshLayout) swipe = parent
             offset += host.top
             host = parent
@@ -82,22 +84,17 @@ class RoundEdges internal constructor(view: View) {
         // 只扩展整页滚动宿主。固定筛选栏、浮层和混合内容的翻页器不能跟着上移。
         val lp = host.layoutParams as RelativeLayout.LayoutParams
         val pager = host is SafeViewPager && host.roundScrollingPages
-        if (host !== view && host !== swipe && !pager && !(host is LinearLayout && swipe?.parent === host)) return
-        if (lp.topMargin > 0) return
-        val lift = if (offset == 0 || pager) top.height else 0
-        if (lp.topMargin != -lift) {
-            lp.topMargin = -lift
-            host.layoutParams = lp
-        }
-        if (lift > 0 && root.indexOfChild(top) < root.indexOfChild(host)) {
-            top.bringToFront()
+        val listColumn = host is LinearLayout && swipe != null
+        if (host !== view && host !== swipe && !pager && !listColumn) return
+        // 固定页签、相册工具条等仍占用上方空间，只把下端延伸到可用边缘。
+        val anchored = lp.rules[RelativeLayout.BELOW] == R.id.top || RoundChoiceListOverlay.isPromoted(host)
+        val expand = anchored && lp.topMargin == 0 && (offset == 0 || pager)
+        RoundChoiceListOverlay.promoteToFullBleed(host, expand)
+        if (expand) {
+            if (root.indexOfChild(top) < root.indexOfChild(host)) top.bringToFront()
             RoundChoiceListOverlay.styleScrollingTopbar(activity, top)
         }
-        val density = view.resources.displayMetrics.density
-        fun dp(n: Int) = (n * density + .5f).toInt()
-        val fixedBottom = root.height - host.bottom > dp(12) ||
-            (host is LinearLayout && swipe != null && host.height - swipe.bottom > dp(12))
-        val spec = RoundListEffectMath.edges(root.height, lift, density, fixedBottom, view is RecyclerView)
+        val spec = viewport.sync(activity, root, top, view, swipe, behindTitle = expand)
         // API 19 没有 ViewGroup.getClipToPadding，RecyclerView 自带兼容实现。
         val clips = when {
             view is RecyclerView -> view.clipToPadding
@@ -105,19 +102,8 @@ class RoundEdges internal constructor(view: View) {
             else -> !fullPage
         }
         if (clips) view.clipToPadding = false
-        // 焦点菜单自己留出半屏，确保首末行能停在正中。
-        if (view !is RotaryScrollView || !view.centeredRows) {
-            val start = maxOf(originalTop, spec.start)
-            val end = maxOf(originalBottom, spec.end)
-            if (start != view.paddingTop || end != view.paddingBottom) {
-                view.setPadding(view.paddingLeft, start, view.paddingRight, end)
-            }
-        }
-        if (swipe != null && progressTop != lift) {
-            progressTop = lift
-            swipe.setProgressViewOffset(false, lift + dp(2), lift + dp(44))
-        }
         fullPage = true
         mask.update(view.height, spec.topFade, spec.bottomFade)
+        RoundChoiceListOverlay.syncRoundEdgeScrollbar(activity, view, root)
     }
 }
