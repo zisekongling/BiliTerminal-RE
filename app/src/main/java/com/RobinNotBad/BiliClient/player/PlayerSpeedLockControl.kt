@@ -13,6 +13,8 @@ import com.RobinNotBad.BiliClient.activity.player.isRawPointWithinSpeedLockReach
 import com.RobinNotBad.BiliClient.activity.player.isTouchOnCapsule
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import kotlin.math.abs
 
@@ -28,6 +30,17 @@ internal var PlayerActivity.speedLockState: PlayerSpeedLockPolicy.State
 
 private val PlayerActivity.speedLockHint: TextView?
     get() = findViewById(R.id.speed_lock_hint)
+
+/** 返回播放页时解除已关闭的锁定，避免隐藏按钮后无法恢复原速。 */
+internal fun PlayerActivity.refreshSpeedLockSetting() {
+    speedLockEnabled = SharedPreferencesUtil.getBoolean(
+        SettingsKeys.PLAYER_SPEED_LOCK, PlayerSpeedLockPolicy.DEFAULT_ENABLED
+    )
+    if (!speedLockEnabled) {
+        speedLockHovering = false
+        if (speedLockState.active) cancelSpeedLock() else updateSpeedLockHint()
+    }
+}
 
 /**
  * 长按倍速已经生效后，记下这一轮的倍速，并让底部胶囊给出「拖上去松手锁定」的提示。
@@ -50,7 +63,7 @@ internal fun PlayerActivity.clearLongPressSpeedLockOffer() {
 private fun PlayerActivity.isLongPressSpeedLockCandidate(): Boolean =
     onLongClick &&
         !speedLockState.active &&
-        PlayerSpeedLockPolicy.isLockableBoost(longPressBoostSpeed)
+        PlayerSpeedLockPolicy.isLockableBoost(longPressBoostSpeed, speedLockEnabled)
 
 /**
  * 向下拖动原本可能先触发「长按后纵向划切上一条」。若手指在胶囊横向范围内且还没越过胶囊下沿，
@@ -202,7 +215,7 @@ internal fun PlayerActivity.updateSpeedLockHint() {
         locked = speedLockState.active,
         boosting = isLongPressSpeedLockCandidate(),
         hovering = speedLockHovering,
-        suppressed = swipeSeekActive || PlayerLockPolicy.isLocked(lockPhase),
+        suppressed = !speedLockEnabled || swipeSeekActive || PlayerLockPolicy.isLocked(lockPhase),
     )
     if (mode == PlayerSpeedLockPolicy.CapsuleMode.HIDDEN) {
         if (hint.visibility != View.GONE) hint.visibility = View.GONE

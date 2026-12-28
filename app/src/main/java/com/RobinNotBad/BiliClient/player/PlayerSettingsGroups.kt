@@ -232,6 +232,9 @@ object PlayerSettingsGroups {
             PlayerLongPressPolicy.displayNames,
             PlayerLongPressPolicy.storedValues
         ),
+        SettingSection("switch", context.getString(R.string.setting_player_speed_lock),
+            SettingsKeys.PLAYER_SPEED_LOCK, context.getString(R.string.desc_player_speed_lock),
+            PlayerSpeedLockPolicy.DEFAULT_ENABLED.toString()),
         SettingSection("switch", context.getString(R.string.setting_player_doubletap_seek),
             SettingsKeys.PLAYER_DOUBLETAP_SEEK, "", "false"),
         // task-14 ③：长按倍速期间上下划切视频（上划=下一条）。默认开，无连播队列时静默。

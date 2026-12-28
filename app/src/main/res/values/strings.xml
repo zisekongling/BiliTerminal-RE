@@ -535,12 +535,12 @@
     <!-- 本次版本更新日志（展示在关于页，与历史日志区分） -->
     <string-array name="update_log_current">
         <item>【26.12.28 本次更新】</item>
-        <item>1、重构圆屏适配设置，支持一键开关及五项独立调节，圆屏列表不再受省电模式限制。</item>
-        <item>2、新增独立的播放器边距设置及视频画面内接圆缩放功能。</item>
-        <item>3、优化播放器按钮尺寸、菜单布局及弹幕显示，修复标题跑马灯异常。</item>
+        <item>1、重构圆屏适配设置，圆屏列表可单独开关</item>
+        <item>2、新增独立的播放器边距bug修复</item>
+        <item>3、播放器按钮尺寸回退</item>
         <item>4、优化圆屏弹窗、顶栏、底栏及图片查看器布局，减少边缘遮挡。</item>
         <item>5、优化液态玻璃视觉效果、列表渐隐及非线性回弹动画。</item>
-        <item>6、优化表冠滚动、震动反馈、菜单聚焦及图片缩放体验。</item>
+        <item>6、关闭3X锁定的底部按钮设置</item>
         <item>7、修复部分视频缓存失败、重复下载及番剧缓存异常的问题。</item>
         <item>8、修复收藏状态显示错误、点赞消息加载失败及评论链接识别异常等问题。</item>
         <item>9、优化短视频、推荐、评论、私信及图片加载性能，降低内存占用。</item>
@@ -3766,6 +3766,8 @@
     <!-- ==================== 播放器：#61 长按倍速档位 / #83 分P 续播 ==================== -->
     <!-- 设置项名：与既有的「长按倍速」开关区分开，那一项管开关、这一项管倍率 -->
     <string name="setting_player_longpress_speed_name">长按倍速档位</string>
+    <string name="setting_player_speed_lock">3X 锁定</string>
+    <string name="desc_player_speed_lock">长按加速到 3 倍时，拖到底部按钮松手即可锁定。关闭后隐藏按钮，长按仍可临时加速。</string>
     <string name="setting_player_longpress_speed_desc">长按画面加速时使用的倍率（弹幕一起加速），默认 3.0x</string>
     <!-- %1$d 是分P 序号（从 1 开始） -->
     <string name="msg_player_resume_page">继续播放第 %1$d P</string>

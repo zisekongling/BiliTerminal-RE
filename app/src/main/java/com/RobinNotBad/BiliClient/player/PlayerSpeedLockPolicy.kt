@@ -9,6 +9,7 @@ import kotlin.math.abs
  * 而不是固定回 1 倍速。状态由 [PlayerActivity] 持有，这里只负责口径。
  */
 object PlayerSpeedLockPolicy {
+    const val DEFAULT_ENABLED = true
     const val LOCKED_SPEED = 3.0f
     /** 以「点我解除3X锁定」为准的胶囊透明度。长按拖入提示与横滑取消提示共用。 */
     const val LOCKED_ALPHA = 0.6f
@@ -51,8 +52,8 @@ object PlayerSpeedLockPolicy {
 
     /** 只有长按倍速（默认 3X，可调）确实落在三倍档位时，才提供「拖到胶囊上松手锁定」的后续入口。 */
     @JvmStatic
-    fun isLockableBoost(speed: Float): Boolean =
-        speed.isFinite() && abs(speed - LOCKED_SPEED) <= 0.001f
+    fun isLockableBoost(speed: Float, enabled: Boolean = DEFAULT_ENABLED): Boolean =
+        enabled && speed.isFinite() && abs(speed - LOCKED_SPEED) <= 0.001f
 
     /**
      * 底部胶囊的显示状态：

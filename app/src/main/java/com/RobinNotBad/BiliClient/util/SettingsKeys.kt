@@ -649,6 +649,7 @@ object SettingsKeys {
      * 长按后上下划切换上一条/下一条视频，默认开。判据见 `player/LongPressSwitchPolicy.kt`。
      */
     const val PLAYER_LONGPRESS_SWITCH = "player_longpress_switch"
+    const val PLAYER_SPEED_LOCK = "player_speed_lock"
     /**
      * 长按倍速提示的尺寸百分比（80/100/120/150），默认 100。
      */

@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.player
 
+import com.RobinNotBad.BiliClient.activity.settings.PlayerSettingsPlan
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +60,16 @@ class PlayerSpeedLockPolicyTest {
         assertNull(PlayerSpeedLockPolicy.restoreSpeed(unlocked))
         assertEquals(2.0f, PlayerSpeedLockPolicy.speedFor(unlocked, 2.0f), 0.0001f)
         assertEquals(4.0f, PlayerSpeedLockPolicy.speedFor(unlocked, 9f), 0.0001f)
+    }
+
+    @Test
+    fun disabledLockDoesNotOfferThreeTimesBoostLock() {
+        assertTrue(PlayerSpeedLockPolicy.DEFAULT_ENABLED)
+        assertFalse(PlayerSpeedLockPolicy.isLockableBoost(3f, enabled = false))
+        val key = SettingsKeys.PLAYER_SPEED_LOCK
+        assertEquals(PlayerSettingsPlan.Fold.LONGPRESS, PlayerSettingsPlan.byKey.getValue(key).fold)
+        assertEquals(SettingsKeys.PLAYER_LONGCLICK,
+            PlayerSettingsPlan.prerequisite(key, { _, _ -> false }, { _, d -> d }))
     }
 
     @Test
