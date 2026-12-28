@@ -5142,7 +5142,9 @@
     <string name="smart_audio">自动缓存仅下载音频</string>
     <string name="smart_audio_desc">仅对新加入的自动任务生效</string>
     <string name="text_reply_mode_curated">已开启评论精选，新评论经 UP 主选中后公开</string>
-    <string name="text_reply_mode_closed">评论区已关闭</string>
+    <string name="text_reply_mode_closed">当前视频的评论功能已关闭</string>
+    <string name="text_reply_mode_up_closed">UP主已关闭评论区</string>
+    <string name="hint_reply_mode_curated">评论被up主精选后，对所有人可见</string>
     <string name="recent_interaction_likes">最近点赞</string>
     <string name="recent_interaction_coins">最近投币</string>
     <string name="recent_interaction_empty_likes">暂无最近点赞的视频</string>

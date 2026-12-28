@@ -620,6 +620,7 @@ class VideoInfoFragment : BaseFragment() {
             val message = when {
                 oid != aid -> null
                 mode == ReplySectionMode.CURATED -> R.string.text_reply_mode_curated
+                mode == ReplySectionMode.CLOSED_BY_UP -> R.string.text_reply_mode_up_closed
                 mode == ReplySectionMode.CLOSED -> R.string.text_reply_mode_closed
                 else -> null
             }

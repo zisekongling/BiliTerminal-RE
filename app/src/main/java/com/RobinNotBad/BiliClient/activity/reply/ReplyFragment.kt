@@ -65,6 +65,11 @@ class ReplyFragment : RefreshListFragment() {
 
     private var isManager: Boolean = false
 
+    // 评论主题状态：UP 主关闭/当前视频评论功能关闭时在评论页显示对应提示，精选/筛选时把输入提示带到输入框。
+    // 只在主楼首页响应里更新；翻页、楼中楼请求不改这两个值。
+    private var sectionMode: ReplySectionMode = ReplySectionMode.UNKNOWN
+    private var sectionInputHint: String? = null
+
     // 加载世代号：每次 refresh（下拉刷新、换排序、换视频）都自增。
     // 所有异步回调都要跟出发时记下的世代号比对，不是当前世代就直接丢弃；
     // 否则旧请求的响应会覆盖新请求刚拉到的列表，评论区表现为"跳来跳去"
@@ -249,6 +254,8 @@ class ReplyFragment : RefreshListFragment() {
             adapter.isManager = isManager
             // 空态可能先于 adapter 到来（如首屏还没回来就判定为空），重建时一起补上
             adapter.emptyMessage = emptyHint
+            adapter.sectionMode = sectionMode
+            adapter.inputHint = currentInputHint()
             // 时间戳跳播的两个注入值要跟着新 adapter 走，否则重建后点了没反应
             adapter.onSeekToTime = onSeekToTime
             adapter.videoDurationSec = videoDurationSec
@@ -260,8 +267,25 @@ class ReplyFragment : RefreshListFragment() {
             // 计数可能是 getReplyCount 补回来的，adapter 上的旧值要跟着更新（"共 N 条评论"）
             existing.count = count.toLong()
             existing.emptyMessage = emptyHint
+            existing.sectionMode = sectionMode
+            existing.inputHint = currentInputHint()
             existing.notifyDataSetChanged()
         }
+    }
+
+    /** 精选/筛选评论时输入框要显示的提示；服务端没给具体文案时退回默认的精选提示。 */
+    private fun currentInputHint(): CharSequence? {
+        if (sectionMode != ReplySectionMode.CURATED) return null
+        val fromServer = sectionInputHint?.trim()
+        if (!fromServer.isNullOrEmpty()) return fromServer
+        return context?.getString(R.string.hint_reply_mode_curated)
+    }
+
+    /** 关闭评论区时评论页要显示的那句话；未关闭返回 null。 */
+    private fun closedHintRes(): Int? = when (sectionMode) {
+        ReplySectionMode.CLOSED -> R.string.text_reply_mode_closed
+        ReplySectionMode.CLOSED_BY_UP -> R.string.text_reply_mode_up_closed
+        else -> null
     }
 
     /** 当前要显示的空态提示；null 表示不显示。见 [ReplyAdapter.emptyMessage]。 */
@@ -552,6 +576,8 @@ class ReplyFragment : RefreshListFragment() {
             localReplies.clear()
             count = 0
             emptyHint = null
+            sectionMode = ReplySectionMode.UNKNOWN
+            sectionInputHint = null
             // seek 是导航显式传入的楼层，首次解析出真正的分集 oid 时也要保留。
         }
         // 在途的旧翻页只可改动自己的去重表，不能抢占新集尚未显示的 rpid。
@@ -590,6 +616,8 @@ class ReplyFragment : RefreshListFragment() {
                         }
                         if (replyList == null) replyList = ArrayList()
                         replyList!!.clear()
+                        sectionMode = ReplySectionMode.UNKNOWN
+                        sectionInputHint = null
                         mergeLocalReplies()
                         ensureReplyAdapter()
                         setRefreshing(false)
@@ -609,20 +637,25 @@ class ReplyFragment : RefreshListFragment() {
                 var workingSort = requestedSort
                 var fetchedCount = initialCount
                 var list = ArrayList<Reply>()
-                var sectionMode = ReplySectionMode.UNKNOWN
-                val reader = if (host == null) null else ReplyApi.SectionModeListener { sectionMode = it }
+                var detectedMode = ReplySectionMode.UNKNOWN
+                var detectedHint: String? = null
+                // 评论区状态不限于视频详情：动态、专栏等主楼首页也读同一份响应，只是不往视频页汇报
+                val reader = ReplyApi.SectionModeListener { mode, hint ->
+                    detectedMode = mode
+                    detectedHint = hint
+                }
                 var pageState = ReplyApi.getRepliesLazy(aid, requestedSeek, "", workingType, workingSort, list, reader)
-                if (host != null && sectionMode != ReplySectionMode.UNKNOWN) {
+                if (host != null && detectedMode != ReplySectionMode.UNKNOWN) {
                     runOnUiThread {
                         if (generation == loadGeneration && this.aid == aid && activity === host) {
-                            host.updateCommentMode(aid, sectionMode)
+                            host.updateCommentMode(aid, detectedMode)
                         }
                     }
                 }
                 var result = pageState.first
 
                 // 计数兜底：列表接口不一定给出总数，补一次用来判断"空列表到底是真没有还是没刷出来"
-                if (sectionMode != ReplySectionMode.CLOSED && fetchedCount <= 0 && requestedSeek <= 0) {
+                if (!detectedMode.isClosed() && fetchedCount <= 0 && requestedSeek <= 0) {
                     try {
                         val declared = ReplyApi.getReplyCount(aid, workingType)
                         if (declared > 0) fetchedCount = declared.toInt()
@@ -664,6 +697,8 @@ class ReplyFragment : RefreshListFragment() {
                             setRefreshing(false)
                             return@runOnUiThread
                         }
+                        sectionMode = detectedMode
+                        sectionInputHint = detectedHint
                         count = fetchedCount
                         if (replyList == null) replyList = ArrayList()
                         replyList!!.clear()
@@ -671,8 +706,7 @@ class ReplyFragment : RefreshListFragment() {
                         ensureReplyAdapter()
                         setRefreshing(false)
                         if (replyList!!.isEmpty()) {
-                            setEmptyHint(getString(if (sectionMode == ReplySectionMode.CLOSED)
-                                R.string.text_reply_mode_closed else R.string.reply_port_empty_retry))
+                            setEmptyHint(getString(closedHintRes() ?: R.string.reply_port_empty_retry))
                         } else {
                             setEmptyHint(null)
                             MsgUtil.showMsgLong(getString(R.string.reply_port_local_only))
@@ -699,6 +733,8 @@ class ReplyFragment : RefreshListFragment() {
                         sort = workingSort
                     }
 
+                    sectionMode = detectedMode
+                    sectionInputHint = detectedHint
                     count = fetchedCount
                     pagination = nextPagination
                     if (finalEnd) {
@@ -721,7 +757,10 @@ class ReplyFragment : RefreshListFragment() {
                     // 列表一条都没有时亮空态，别让用户对着空白页猜是「没有评论」还是「没刷出来」：
                     // count > 0 说明服务端声明有评论、只是没刷出来，用带重试的说法；真 0 条走默认空态。
                     if (replyList!!.isEmpty()) {
-                        if (count > 0) {
+                        if (sectionMode.isClosed()) {
+                            // 服务端偶尔用 code=0 回空列表但主题已关闭：仍按关闭原因提示
+                            setEmptyHint(getString(closedHintRes() ?: R.string.reply_port_empty_retry))
+                        } else if (count > 0) {
                             // 文案与空态行一致（空态常驻），不再叠一条同文案的 Toast
                             setEmptyHint(getString(R.string.reply_port_empty_retry))
                         } else {

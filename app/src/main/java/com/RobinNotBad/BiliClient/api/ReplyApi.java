@@ -145,7 +145,8 @@ public class ReplyApi {
     }
 
     public interface SectionModeListener {
-        void onMode(ReplySectionMode mode);
+        /** 评论主题状态；精选/筛选评论时 inputHint 为服务端输入框提示，其余情况为 null。 */
+        void onMode(ReplySectionMode mode, String inputHint);
     }
 
     /** 可选地从同一次主楼首页响应读出主题状态，不额外发请求。 */
@@ -167,8 +168,13 @@ public class ReplyApi {
         JSONObject all = NetWorkUtil.getJson(ConfInfoApi.signWBI(url));
 
         //Log.e("debug-评论区",all.toString());
-        if (listener != null && oid > 0 && rpid <= 0 && TextUtils.isEmpty(pagination)) {
-            listener.onMode(ReplySectionMode.fromListResponse(all));
+        // 首页响应（含 seek_rpid 定位楼层）都带 control；评论页本身需要它显示关闭原因与精选提示。
+        // 视频详情页的提示由调用方另行限制为普通主楼首页，不会把定位楼层的结果汇报过去。
+        if (listener != null && oid > 0 && TextUtils.isEmpty(pagination)) {
+            listener.onMode(
+                    ReplySectionMode.fromListResponse(all),
+                    ReplySectionMode.inputHintFromListResponse(all)
+            );
         }
 
         if (all.getInt("code") == 0 && !all.isNull("data")) {
@@ -658,7 +664,7 @@ public class ReplyApi {
             case -509:
                 return "操作过于频繁，请稍后再试";
             case 12002:
-                return "评论区已关闭";
+                return "当前视频的评论功能已关闭";
             case 12004:
                 return "禁止对该评论点赞或点踩";
             case 12006:
@@ -667,6 +673,8 @@ public class ReplyApi {
                 return "评论主体类型不合法";
             case 12011:
                 return "不合法的赞或踩";
+            case 12061:
+                return "UP主已关闭评论区";
             case 12029:
                 return "已经有置顶评论了，请先取消原置顶";
             case 12030:

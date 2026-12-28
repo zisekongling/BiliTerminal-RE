@@ -69,13 +69,19 @@ class ReplyApiTest {
     }
 
     @Test
+    fun actionErrorMsg_distinguishesClosedReasons() {
+        assertEquals("当前视频的评论功能已关闭", ReplyApi.actionErrorMsg(12002))
+        assertEquals("UP主已关闭评论区", ReplyApi.actionErrorMsg(12061))
+    }
+
+    @Test
     fun actionErrorMsg_rateLimitedIsExplicit() {
         assertTrue("被限流要提示稍后再试，而不是让用户反复点", ReplyApi.actionErrorMsg(-509).contains("频繁"))
     }
 
     @Test
     fun actionErrorMsg_knownCommentErrorsAreNotGeneric() {
-        val known = listOf(-102, -400, -404, 12002, 12004, 12006, 12009, 12011, 12029, 12030, 65004, 65005, 65006, 65007)
+        val known = listOf(-102, -400, -404, 12002, 12004, 12006, 12009, 12011, 12029, 12030, 12061, 65004, 65005, 65006, 65007)
         for (code in known) {
             val msg = ReplyApi.actionErrorMsg(code)
             assertTrue("code=$code 应有专属中文提示", msg.isNotEmpty())
