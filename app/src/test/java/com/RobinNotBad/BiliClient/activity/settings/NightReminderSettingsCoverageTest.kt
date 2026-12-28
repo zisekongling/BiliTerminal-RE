@@ -2,22 +2,24 @@ package com.RobinNotBad.BiliClient.activity.settings
 
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 分组页与搜索必须消费同一份夜间提醒设置声明。真实跳转与开关另由设备用例验证。 */
+/** 夜间提醒继续由通用偏好页持有，搜索目录必须走实际入口，不重复加开关。 */
 class NightReminderSettingsCoverageTest {
-    @Test fun nightReminderDeclarationIsRenderedInSearchTargetGroup() {
-        val key = SharedPreferencesUtil.NIGHT_REMINDER_ENABLE
-        val descriptor = NonPlayerSettings.row(key)
-        assertEquals(GROUP_NOTIFY, descriptor.group)
+    @Test fun nightReminderDeclarationPointsToExistingPreferencePage() {
+        val descriptor = NonPlayerSettings.row(SharedPreferencesUtil.NIGHT_REMINDER_ENABLE)
+        assertEquals("pref", descriptor.group)
         assertEquals(true, descriptor.default)
-        val groupPage = File("src/main/java/com/RobinNotBad/BiliClient/activity/settings/SettingGroupActivity.kt").readText()
-        val body = groupPage.substringAfter("private fun buildNotifyGroup() {")
+        val dir = File("src/main/java/com/RobinNotBad/BiliClient/activity/settings")
+        val index = dir.resolve("SettingsIndex.kt").readText()
+        assertTrue(index.contains("""row.group == "pref" -> openPage(a, SettingPrefActivity::class.java, name, row.key)"""))
+        val pref = dir.resolve("SettingPrefActivity.kt").readText()
+        assertTrue(pref.contains("SharedPreferencesUtil.NIGHT_REMINDER_ENABLE"))
+        val notify = dir.resolve("SettingGroupActivity.kt").readText().substringAfter("private fun buildNotifyGroup() {")
             .substringBefore("private fun buildDisguiseGroup()")
-            .replace(Regex("\\s+"), "")
-        assertTrue(groupPage.contains("GROUP_NOTIFY -> buildNotifyGroup()"))
-        assertTrue("搜索落点漏掉已有夜间提醒", body.contains("sections.add(NonPlayerSettings.row(SharedPreferencesUtil.NIGHT_REMINDER_ENABLE).switch(this))"))
+        assertFalse("不要在通知设置重复添加夜间提醒", notify.contains("NIGHT_REMINDER_ENABLE"))
     }
 }

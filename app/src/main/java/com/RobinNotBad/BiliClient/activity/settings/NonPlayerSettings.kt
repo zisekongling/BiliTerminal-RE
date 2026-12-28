@@ -118,7 +118,7 @@ object NonPlayerSettings {
             R.string.desc_private_msg_auto_read_enable, true),
         Row("notify", SettingsKeys.PRIVATE_MSG_INTERCEPT_TIP_ENABLE, R.string.settingtext_settingprefactivity_033,
             R.string.desc_private_msg_intercept_tip, true),
-        Row("notify", SharedPreferencesUtil.NIGHT_REMINDER_ENABLE, R.string.settingtext_settingprefactivity_013,
+        Row("pref", SharedPreferencesUtil.NIGHT_REMINDER_ENABLE, R.string.settingtext_settingprefactivity_013,
             R.string.desc_night_reminder, true, "夜间提醒"),
         Row("disguise", SharedPreferencesUtil.PRIVACY_MODE, R.string.settingtext_settingprefactivity_007,
             R.string.desc_privacy_mode, false, "观看历史 历史记录"),
