@@ -232,6 +232,8 @@ object SettingsIndex {
         }
 
         private fun browseEntries() {
+            // 仍在通用偏好页的开关只登记真实路径，沿用现有页入口，不重复创建设置项。
+            paths["pref"] = paths.getValue("content") + " › " + text(R.string.settingtext_settinggroupactivity_046)
             page("menu", R.string.reorganize_groups_menu, R.string.settingtext_settinggroupactivity_041,
                 "content", SettingMenuActivity::class.java, "启动页与菜单 启动页 首页 菜单设置 菜单排序")
             page("myspace", R.string.pagename_settingmyspaceactivity_001, R.string.settingtext_settingsindex_007,
@@ -306,6 +308,7 @@ object SettingsIndex {
                     when {
                         row.key == GROUP_RECOMMEND_KEYWORDS -> openGroup(a, GROUP_RECOMMEND_KEYWORDS, name)
                         row.key == "key_binding" -> a.startActivity(Intent(a, KeyBindingActivity::class.java))
+                        row.group == "pref" -> openPage(a, SettingPrefActivity::class.java, name, row.key)
                         row.group == "info" -> openPage(a, SettingInfoActivity::class.java, name, row.key)
                         row.group == "myspace" -> openPage(a, SettingMySpaceActivity::class.java, name, row.key)
                         else -> openGroup(a, row.group, titles.getValue(row.group), name, row.key)
