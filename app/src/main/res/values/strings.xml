@@ -5195,6 +5195,6 @@
     <string name="setting_round_image">图片查看器按钮优化</string>
     <string name="desc_round_image">看图时页码移到顶栏，下载键移到底部正中。未单独设置时跟随通用。</string>
     <string name="setting_round_player_video_fit">视频画面内接圆缩放</string>
-    <string name="desc_round_player_video_fit">普通播放器按直径等于屏宽的圆内接矩形缩小初始画面，避免四角被圆表盘裁切；关闭时按方框铺满更大画面（默认关闭）。</string>
+    <string name="desc_round_player_video_fit">普通播放器按直径等于可用画面区域短边的圆内接矩形缩小初始画面，避免四角被圆表盘裁切；关闭时按方框铺满更大画面（默认关闭）。</string>
     <string name="round_video_fit_keywords">圆屏 视频缩放 内接圆 裁角 铺满 全屏 画面大小</string>
 </resources>
