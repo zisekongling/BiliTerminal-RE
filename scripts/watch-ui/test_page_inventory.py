@@ -47,6 +47,18 @@ class PageInventoryTest(unittest.TestCase):
         self.xml("test_fixture", HEADER + BAR, variant="androidTest")
         self.assertEqual({}, discover(self.root))
 
+    def test_shared_layout_without_footer_does_not_hide_other_shared_candidates(self):
+        self.xml("activity_simple_refresh", HEADER)
+        self.xml("activity_simple_main_refresh", HEADER + '<ViewStub android:layout="@layout/shared_footer"/>')
+        self.xml("shared_footer", BAR)
+        self.source("SampleActivity", """
+            class SampleActivity : Base() {
+                val layouts = listOf(R.layout.activity_simple_refresh, R.layout.activity_simple_main_refresh)
+                val button = R.id.confirm
+            }
+        """)
+        self.assertEqual({"SampleActivity": ["activity_simple_main_refresh"]}, discover(self.root))
+
     def test_shared_layout_requires_runtime_activation_on_concrete_host(self):
         self.xml("activity_simple_refresh", HEADER + '<View android:id="@+id/manageBar"/>')
         self.source("RefreshListActivity", "open class RefreshListActivity : Base() { val x = R.layout.activity_simple_refresh }")

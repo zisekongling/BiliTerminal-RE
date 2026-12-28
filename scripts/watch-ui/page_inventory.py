@@ -43,8 +43,9 @@ def id_of(node):
 def screen_nodes(root, layouts, seen=()):
     # 列表行可由 adapter 动态创建，也可能内嵌到滚动容器；都不是页级栏。
     def visit(node):
-        if node.tag == "include":
-            resource = node.get("layout", "").removeprefix("@layout/")
+        if node.tag in ("include", "ViewStub"):
+            key = ANDROID + "layout" if node.tag == "ViewStub" else "layout"
+            resource = node.get(key, "").removeprefix("@layout/")
             if resource and resource not in seen:
                 for child in layouts.get(resource, ()):
                     yield from screen_nodes(child, layouts, (*seen, resource))
@@ -110,7 +111,7 @@ def discover(repo):
             if owner.endswith(("Activity", "Fragment")):
                 evidence[owner].add(name)
         for name in resources & SHARED:
-            if ids[owner] & potential[name] and owner not in {"RefreshListActivity", "RefreshMainActivity"}:
+            if ids[owner] & potential.get(name, set()) and owner not in {"RefreshListActivity", "RefreshMainActivity"}:
                 evidence[owner].add(name)
         if owner.endswith(("Activity", "Fragment")) and ids[owner] & BAR_NAMES:
             parent = parents.get(owner, "")
