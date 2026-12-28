@@ -279,11 +279,20 @@ jobs:
           # 那一步会直接 fail 而不是只打 notice（见 findings/standards.md）。
           echo "injected=false" >> "$GITHUB_OUTPUT"
           if [ -z "$PRIVATE_FEATURE_REPO" ] || [ -z "$PRIVATE_FEATURE_TOKEN" ]; then
+            if [[ "$TARGET_TAG" == "26.12.29" ]]; then
+              echo "::error::本版需要配套的可选模块，配置缺失"
+              exit 1
+            fi
             echo "::notice::未配置 Secrets.PRIVATE_FEATURE_REPO / PRIVATE_FEATURE_TOKEN，按公开版构建（不含私有功能）"
             exit 0
           fi
           rm -rf private
-          git clone --depth 1 \
+          # 本版固定两仓配套版本，避免引入依赖后续公开接口的改动。缺少对应标签时停止构建。
+          ref_args=()
+          if [[ "$TARGET_TAG" == "26.12.29" ]]; then
+            ref_args=(--branch "release-$TARGET_TAG")
+          fi
+          git clone --depth 1 "${ref_args[@]}" \
             "https://x-access-token:${PRIVATE_FEATURE_TOKEN}@github.com/${PRIVATE_FEATURE_REPO}.git" private
           # token 不能留在 .git/config 里（下一步会打包 workspace，artifact 里不该有凭据）
           rm -rf private/.git
