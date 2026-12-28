@@ -642,7 +642,7 @@ internal fun PlayerActivity.refreshStrictControlsForScreen() {
     )
 }
 
-/** 单侧展开可用到对侧按钮列，左右同时展开才平分中间的空位。 */
+/** 左右两侧「更多」展开条限宽至屏幕中线（各自按本侧实测列宽计算，超出部分横向滑动）。 */
 internal fun PlayerActivity.updateSideGroupStripMaxWidths() {
     val root = findViewById<ViewGroup>(R.id.root_layout) ?: return
     if (root.width <= 0) return
@@ -650,19 +650,26 @@ internal fun PlayerActivity.updateSideGroupStripMaxWidths() {
     val bounds = Rect()
     left_column_slots.getDrawingRect(bounds)
     root.offsetDescendantRectToMyCoords(left_column_slots, bounds)
-    val leftEdge = bounds.right
+    val leftOccupied = bounds.right
     right_column_slots.getDrawingRect(bounds)
     root.offsetDescendantRectToMyCoords(right_column_slots, bounds)
-    val rightEdge = bounds.left
-    val maxWidth = PlayerSideStripPolicy.maxStripWidthPx(
+    val rightOccupied = root.width - bounds.left
+    val gap = ToolsUtil.dp2px(2f)
+    val bothOpen = left_group_scroll.visibility == View.VISIBLE && right_group_scroll.visibility == View.VISIBLE
+    left_group_scroll.maxWidthPx = PlayerSideStripPolicy.maxStripWidthPx(
         containerWidthPx = root.width,
-        leftOccupiedPx = leftEdge,
-        rightOccupiedPx = root.width - rightEdge,
-        gapPx = ToolsUtil.dp2px(2f),
-        bothOpen = left_group_scroll.visibility == View.VISIBLE && right_group_scroll.visibility == View.VISIBLE,
+        occupiedPx = leftOccupied,
+        oppositeOccupiedPx = rightOccupied,
+        bothOpen = bothOpen,
+        gapPx = gap,
     )
-    left_group_scroll.maxWidthPx = maxWidth
-    right_group_scroll.maxWidthPx = maxWidth
+    right_group_scroll.maxWidthPx = PlayerSideStripPolicy.maxStripWidthPx(
+        containerWidthPx = root.width,
+        occupiedPx = rightOccupied,
+        oppositeOccupiedPx = leftOccupied,
+        bothOpen = bothOpen,
+        gapPx = gap,
+    )
 }
 
 /**
