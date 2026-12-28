@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.R;
 import com.RobinNotBad.BiliClient.activity.DialogActivity;
 import com.RobinNotBad.BiliClient.activity.ShowTextActivity;
 import com.RobinNotBad.BiliClient.event.SnackEvent;
+import com.RobinNotBad.BiliClient.util.view.RoundSnackbar;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.snackbar.SnackbarContentLayout;
 
@@ -191,6 +192,7 @@ public class MsgUtil {
             Log.e("MsgUtil", "Error setting snackbar message view padding", e);
         }
 
+        RoundSnackbar.install(view, snackBarView, contentLayout);
         return snackbar;
     }
 
