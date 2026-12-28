@@ -1102,7 +1102,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }.show()
     }
 
-    /** 「布局与尺寸」页顶的恢复默认：尺寸类与圆屏适配全部回默认，灵动岛与外观类不动。 */
+    /** 「布局与尺寸」页顶的恢复默认：重置尺寸与本机圆屏适配，保留圆屏列表等外观偏好和灵动岛。 */
     private fun resetLayout() {
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
@@ -1111,6 +1111,7 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, false)
         SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, false)
         SharedPreferencesUtil.putBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, false)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND_DIALOG_IMAGE, false)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_CORNER_INSET, 0)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
@@ -1126,8 +1127,8 @@ class SettingGroupActivity : RefreshListActivity() {
 
     /**
      * 「圆屏适配」二级设置页（26.12.28）：
-     * 顶部提供一键开启（含全部 5 项与推荐边距 横5/上3/下0）和一键关闭按钮；
-     * 下方按模块拆成 5 个独立开关，单改任一项不覆盖其他子开关或手动边距。
+     * 顶部提供一键开启（含全部 6 项与推荐边距 横5/上3/下0）和一键关闭按钮；
+     * 单改任一项不覆盖其他子开关或手动边距。
      */
     private fun buildRoundAdaptGroup() {
         title(getString(R.string.round_adapt_section_quick))
@@ -1181,6 +1182,12 @@ class SettingGroupActivity : RefreshListActivity() {
             getString(R.string.desc_round_media_layout),
             SettingsKeys.MEDIA_UI_ROUND_LAYOUT,
             RoundScreenCompat.isMediaRoundLayoutEnabled(this)
+        )
+        switch(
+            getString(R.string.setting_round_dialog_image),
+            getString(R.string.desc_round_dialog_image),
+            SettingsKeys.UI_ROUND_DIALOG_IMAGE,
+            RoundScreenCompat.isDialogImageRoundEnabled(this)
         )
     }
 

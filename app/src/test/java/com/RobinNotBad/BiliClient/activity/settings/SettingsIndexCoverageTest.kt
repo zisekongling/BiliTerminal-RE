@@ -56,7 +56,8 @@ class SettingsIndexCoverageTest {
             "round_list",
             "round_player_controls",
             "round_player_video_fit",
-            "round_media_layout"
+            "round_media_layout",
+            "round_dialog_image"
         )) {
             assertTrue("SettingsIndex 缺少圆屏适配子页条目 $itemId", compact.contains("item(GROUP_ROUND_ADAPT,\"$itemId\""))
         }
@@ -64,6 +65,21 @@ class SettingsIndexCoverageTest {
         assertTrue("SettingGroupActivity 必须路由 GROUP_ROUND_ADAPT", groupPageSource.contains("GROUP_ROUND_ADAPT -> buildRoundAdaptGroup()"))
         val setupSource = File("src/main/java/com/RobinNotBad/BiliClient/activity/settings/setup/SetupUIActivity.kt").readText()
         assertTrue("SetupUIActivity 必须跳往 GROUP_ROUND_ADAPT 二级页", setupSource.contains("GROUP_ROUND_ADAPT"))
+        assertTrue("引导页重置须关闭全部圆屏适配", setupSource.contains("RoundScreenCompat.applyAllRoundAdaptations(false)"))
+    }
+
+    @Test
+    fun `弹窗与图片查看器的索引和设置行使用同一独立键且参与布局重置`() {
+        val key = "SettingsKeys.UI_ROUND_DIALOG_IMAGE"
+        assertTrue(compact.contains("item(GROUP_ROUND_ADAPT,\"round_dialog_image\"," +
+            "R.string.setting_round_dialog_image,R.string.desc_round_dialog_image,$key,"))
+        val group = groupPageSource.substringAfter("private fun buildRoundAdaptGroup() {")
+            .substringBefore("\n    }").replace(Regex("\\s+"), "")
+        assertEquals(6, Regex("switch\\(").findAll(group).count())
+        assertTrue(group.contains("switch(getString(R.string.setting_round_dialog_image)," +
+            "getString(R.string.desc_round_dialog_image),$key,RoundScreenCompat.isDialogImageRoundEnabled(this)"))
+        val reset = groupPageSource.substringAfter("private fun resetLayout() {").substringBefore("\n    }")
+        assertTrue(reset.contains("SharedPreferencesUtil.putBoolean($key, false)"))
     }
 
     @Test

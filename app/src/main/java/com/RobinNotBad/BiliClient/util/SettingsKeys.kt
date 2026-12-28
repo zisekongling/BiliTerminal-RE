@@ -126,6 +126,8 @@ object SettingsKeys {
      * 未显式设置时跟随全局「圆屏适配」或系统圆屏状态。
      */
     const val MEDIA_UI_ROUND_LAYOUT = "media_ui_round_layout"
+    /** 弹窗与图片查看器的圆屏避让；未单独设置时跟随通用页面的圆屏状态。 */
+    const val UI_ROUND_DIALOG_IMAGE = "ui_round_dialog_image"
     /**
      * 视频卡片封面右下角的时长角标，**默认开**（26.11.29 用户拍板改为默认开启；原先默认关，
      * 见 26.11.25 控制台反馈 #303）。

@@ -94,12 +94,14 @@ class SettingsTransferTest {
         val round = SettingsKeys.UI_ROUND
         val playerControls = SettingsKeys.PLAYER_UI_ROUND_CONTROLS
         val mediaLayout = SettingsKeys.MEDIA_UI_ROUND_LAYOUT
+        val dialogImage = SettingsKeys.UI_ROUND_DIALOG_IMAGE
         val source = Store(mapOf(
             list to false,
             videoFit to true,
             round to true,
             playerControls to true,
-            mediaLayout to true
+            mediaLayout to true,
+            dialogImage to true
         ))
         val decoded = SettingsTransfer.decode(SettingsTransfer.export(source).json)
         val target = Store(mapOf(
@@ -107,7 +109,8 @@ class SettingsTransferTest {
             videoFit to false,
             round to false,
             playerControls to false,
-            mediaLayout to false
+            mediaLayout to false,
+            dialogImage to false
         ))
         val plan = SettingsTransfer.plan(decoded, target)
         assertEquals(2, plan.changedCount)
@@ -117,9 +120,11 @@ class SettingsTransferTest {
         assertEquals(false, target.values[round])
         assertEquals(false, target.values[playerControls])
         assertEquals(false, target.values[mediaLayout])
+        assertEquals(false, target.values[dialogImage])
         assertFalse(round in source.reads)
         assertFalse(playerControls in source.reads)
         assertFalse(mediaLayout in source.reads)
+        assertFalse(dialogImage in source.reads)
         val oldDump = SettingsTransfer.decode(json(SettingsKeys.MARQUEE_ENABLE to false))
         val oldPlan = SettingsTransfer.plan(oldDump, target)
         assertEquals(SettingsTransfer.WriteResult.APPLIED, SettingsTransfer.apply(oldPlan, target))

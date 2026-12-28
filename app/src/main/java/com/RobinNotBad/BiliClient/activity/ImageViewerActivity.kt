@@ -30,6 +30,7 @@ import com.RobinNotBad.BiliClient.util.ImageTilePolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.bumptech.glide.Glide
@@ -399,8 +400,7 @@ class ImageViewerActivity : BaseActivity() {
 
     override fun onStart() {
         super.onStart()
-        // 圆屏适配由 BaseActivity.setRound() 在每次回前台时重算，本页排版跟着同一时机走：
-        // 用户在设置里改了开关再回到这一页，也不会留下上一次的布局。
+        // 和通用顶栏一样在回前台时重算，但页码与下载键使用图片查看器自己的开关。
         applyRoundLayout()
     }
 
@@ -408,7 +408,7 @@ class ImageViewerActivity : BaseActivity() {
      * 圆屏适配下的排版（未开启时保持布局原样）。
      *
      * - 下载键：从「右下角」挪到「底部正中」。圆屏的可见区中间最宽，居中最不容易被圆弧切到。
-     * - 页数：从「左下角」挪到顶栏标题的位置，顶替「图片查看」那行文字，时钟仍在它上方居中；
+     * - 页数：从「左下角」挪到顶栏标题的位置，顶替「图片查看」那行文字，时钟仍由通用顶栏排版；
      *   左下角那个标签同时隐藏，免得同一份页数出现两次。
      *
      * 顶栏整条仍然是点击退出（[BaseActivity.setTopbarExit] 挂的是 `R.id.top`，与标题文字无关），
@@ -420,7 +420,7 @@ class ImageViewerActivity : BaseActivity() {
     private fun applyRoundLayout() {
         // onCreate 里缺参数提前 return 时，这个方法仍可能被 onStart 调到
         if (!::titleView.isInitialized || !::imageList.isInitialized) return
-        roundLayout = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        roundLayout = RoundScreenCompat.isDialogImageRoundEnabled(this)
         pageCountView.visibility = if (roundLayout) View.GONE else View.VISIBLE
         titleView.text = if (roundLayout) pageLabel(viewPager.currentItem)
         else getString(R.string.pagename_image_viewer)

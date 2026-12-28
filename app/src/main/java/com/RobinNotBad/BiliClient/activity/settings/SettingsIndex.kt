@@ -204,6 +204,8 @@ object SettingsIndex {
                 text(R.string.round_video_fit_keywords))
             item(GROUP_ROUND_ADAPT, "round_media_layout", R.string.setting_round_media_layout, R.string.desc_round_media_layout, SettingsKeys.MEDIA_UI_ROUND_LAYOUT,
                 "听歌圆屏 短视频圆屏 表圈弧")
+            item(GROUP_ROUND_ADAPT, "round_dialog_image", R.string.setting_round_dialog_image, R.string.desc_round_dialog_image, SettingsKeys.UI_ROUND_DIALOG_IMAGE,
+                "弹窗圆屏 对话框 图片查看 看图 下载键 页码 避让")
             if (IslandPolicy.FEATURE_ENABLED) {
                 // 入口由外观树提供，子页只补齐内部可调整的行。
                 titles[GROUP_ISLAND] = text(R.string.setting_topbar_island)

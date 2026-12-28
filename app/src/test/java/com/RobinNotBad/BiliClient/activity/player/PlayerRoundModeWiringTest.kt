@@ -14,9 +14,10 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 
-/** 普通播放器的按钮/边距、视频内接圆缩放、以及听歌/短视频应分别走各自的细粒度圆屏判据。 */
+/** 各页面应使用对应的圆屏判据，不自行读取偏好并假定默认关闭。 */
 class PlayerRoundModeWiringTest {
 
+    private val bypass = Regex("""getBoolean\s*\(\s*(?:"player_ui_round"|"ui_round_dialog_image"|SettingsKeys\.UI_ROUND(?:_DIALOG_IMAGE)?)\s*,""")
     private var previousPrefs: android.content.SharedPreferences? = null
 
     @Before
@@ -36,7 +37,6 @@ class PlayerRoundModeWiringTest {
         val controls = Regex("""RoundScreenCompat\.isPlayerRoundControlsEnabled\(this\)""")
         val videoFit = Regex("""RoundScreenCompat\.isPlayerRoundVideoFitEnabled\(\)""")
         val media = Regex("""RoundScreenCompat\.isMediaRoundLayoutEnabled\(this\)""")
-        val bypass = Regex("""getBoolean\s*\(\s*(?:"player_ui_round"|SettingsKeys\.UI_ROUND)""")
 
         val layoutText = File(playerRoot, "PlayerControlLayout.kt").readText()
         assertFalse("PlayerControlLayout.kt 不应绕过公共判据", bypass.containsMatchIn(layoutText))
@@ -57,6 +57,27 @@ class PlayerRoundModeWiringTest {
         val shortVideoText = File("src/main/java/com/RobinNotBad/BiliClient/activity/video/ShortVideoPlayerActivity.kt").readText()
         assertFalse("ShortVideoPlayerActivity.kt 不应绕过公共判据", bypass.containsMatchIn(shortVideoText))
         assertEquals(1, media.findAll(shortVideoText).count())
+    }
+
+    @Test
+    fun 弹窗与图片查看器用独立开关而通用页面保留自动兜底() {
+        val root = File("src/main/java/com/RobinNotBad/BiliClient")
+        val calls = mapOf(
+            "util/TerminalDialog.kt" to "isDialogImageRoundEnabled",
+            "activity/ImageViewerActivity.kt" to "isDialogImageRoundEnabled",
+            "adapter/ReplyAdapter.kt" to "isRoundModeEnabled",
+            "activity/video/local/DownloadListActivity.kt" to "isRoundModeEnabled",
+            "activity/settings/UpdateActivity.kt" to "isRoundModeEnabled",
+            "activity/settings/SettingPlayerUiActivity.kt" to "isRoundModeEnabled",
+            "activity/disguise/DisguiseRoundPadding.kt" to "isRoundModeEnabled",
+            "activity/disguise/BluetoothDisguiseActivity.kt" to "isRoundModeEnabled",
+            "activity/MenuActivity.kt" to "isRoundScreen"
+        )
+        for ((path, method) in calls) {
+            val source = File(root, path).readText()
+            assertFalse("$path 不应绕过圆屏判据", bypass.containsMatchIn(source))
+            assertTrue("$path 应调用 $method", source.contains("RoundScreenCompat.$method("))
+        }
     }
 
     @Test

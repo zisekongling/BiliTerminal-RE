@@ -32,8 +32,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DownloadListDiff
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.view.DragSelectTouch
 import com.RobinNotBad.BiliClient.util.view.RoundDownloadGauge
@@ -231,7 +230,7 @@ class DownloadListActivity : RefreshListActivity() {
      * 开关没开就直接 return：横向进度条、三列文字、边距、字号全是原样，本轮的弧一个像素都不画。
      */
     private fun applyRoundBottomBar() {
-        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) return
+        if (!RoundScreenCompat.isRoundModeEnabled(this)) return
         val screen = physicalScreenSizePx(this)
         val diameter = minOf(screen[0], screen[1])
         val bar = bottomBar

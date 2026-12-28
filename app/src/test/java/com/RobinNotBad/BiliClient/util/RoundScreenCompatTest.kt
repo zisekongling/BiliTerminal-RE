@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.util
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,7 +105,32 @@ class RoundScreenCompatTest {
     }
 
     @Test
-    fun applyAllRoundAdaptationsSetsAllFiveSwitchesAndRecommendedPadding() {
+    fun dialogImageFollowsGeneralUntilExplicitlySetWithoutSavingTheFallback() {
+        val previous = SharedPreferencesUtil.sharedPreferences
+        try {
+            val prefs = FakeSharedPreferences()
+            SharedPreferencesUtil.sharedPreferences = prefs
+            val key = SettingsKeys.UI_ROUND_DIALOG_IMAGE
+            assertEquals("ui_round_dialog_image", key)
+            assertTrue(RoundScreenCompat.resolveDialogImageRoundMode { true })
+            assertFalse(RoundScreenCompat.resolveDialogImageRoundMode { false })
+            assertFalse(prefs.contains(key))
+
+            for (enabled in listOf(false, true)) {
+                SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, !enabled)
+                SharedPreferencesUtil.putBoolean(key, enabled)
+                assertEquals(enabled, RoundScreenCompat.resolveDialogImageRoundMode {
+                    error("设过避让开关后不应再查询通用圆屏状态")
+                })
+                assertEquals(!enabled, prefs.getBoolean(SettingsKeys.UI_ROUND, enabled))
+            }
+        } finally {
+            SharedPreferencesUtil.sharedPreferences = previous
+        }
+    }
+
+    @Test
+    fun applyAllRoundAdaptationsSetsAllSixSwitchesAndRecommendedPadding() {
         val previous = SharedPreferencesUtil.sharedPreferences
         try {
             val prefs = FakeSharedPreferences()
@@ -116,10 +142,11 @@ class RoundScreenCompatTest {
             assertTrue(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, false))
             assertTrue(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, false))
             assertTrue(prefs.getBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, false))
+            assertTrue(prefs.getBoolean(SettingsKeys.UI_ROUND_DIALOG_IMAGE, false))
             assertTrue(RoundScreenCompat.isPlayerRoundVideoFitEnabled())
-            org.junit.Assert.assertEquals(5, prefs.getInt(SettingsKeys.PADDING_H, -1))
-            org.junit.Assert.assertEquals(3, prefs.getInt(SettingsKeys.PADDING_TOP, -1))
-            org.junit.Assert.assertEquals(0, prefs.getInt(SettingsKeys.PADDING_BOTTOM, -1))
+            assertEquals(5, prefs.getInt(SettingsKeys.PADDING_H, -1))
+            assertEquals(3, prefs.getInt(SettingsKeys.PADDING_TOP, -1))
+            assertEquals(0, prefs.getInt(SettingsKeys.PADDING_BOTTOM, -1))
 
             RoundScreenCompat.applyAllRoundAdaptations(false)
             assertFalse(prefs.getBoolean(SettingsKeys.UI_ROUND, true))
@@ -127,10 +154,11 @@ class RoundScreenCompatTest {
             assertFalse(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, true))
             assertFalse(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, true))
             assertFalse(prefs.getBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, true))
+            assertFalse(prefs.getBoolean(SettingsKeys.UI_ROUND_DIALOG_IMAGE, true))
             assertFalse(RoundScreenCompat.isPlayerRoundVideoFitEnabled())
-            org.junit.Assert.assertEquals(0, prefs.getInt(SettingsKeys.PADDING_H, -1))
-            org.junit.Assert.assertEquals(0, prefs.getInt(SettingsKeys.PADDING_TOP, -1))
-            org.junit.Assert.assertEquals(0, prefs.getInt(SettingsKeys.PADDING_BOTTOM, -1))
+            assertEquals(0, prefs.getInt(SettingsKeys.PADDING_H, -1))
+            assertEquals(0, prefs.getInt(SettingsKeys.PADDING_TOP, -1))
+            assertEquals(0, prefs.getInt(SettingsKeys.PADDING_BOTTOM, -1))
         } finally {
             SharedPreferencesUtil.sharedPreferences = previous
         }

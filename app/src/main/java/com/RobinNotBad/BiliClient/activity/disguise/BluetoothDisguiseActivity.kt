@@ -9,8 +9,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.Logu
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 /**
  * 伪装成「蓝牙已断开」的系统提示（issue #22 的第二种样式，双击顶栏触发）。
@@ -49,11 +48,11 @@ class BluetoothDisguiseActivity : AppCompatActivity() {
 
         body = findViewById(R.id.disguise_bt_body)
         val root = findViewById<android.view.View>(R.id.disguise_bt_root)
-        applyDisguiseRoundPadding(root)
+        val round = RoundScreenCompat.isRoundModeEnabled(this)
+        applyDisguiseRoundPadding(root, round)
         // 低密度手表上固定 sp 显得过小，按实际可用宽度放大。
         // 圆屏适配时内接正方形已经把可用宽度收窄，此时也按同一目标封顶：
         // 只放大不封顶会让 2 倍字号把卡片撑出视口，底部「重试 / 取消」被 ScrollView 裁掉。
-        val round = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
         val tight = round || com.RobinNotBad.BiliClient.util.view.WatchChrome.isTight(this)
         val card = (findViewById<android.view.View>(R.id.disguise_bt_title).parent as? android.view.View)
         val screenHeightDp = resources.configuration.screenHeightDp

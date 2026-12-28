@@ -159,9 +159,17 @@ object RoundScreenCompat {
         deviceOrAutoRound: () -> Boolean
     ): Boolean = explicitMedia ?: explicitGlobal ?: deviceOrAutoRound()
 
+    /** 弹窗与图片查看器未单独设置时，跟随通用页面的有效状态，不把继承值写回偏好。 */
+    fun isDialogImageRoundEnabled(context: Context): Boolean = runCatching {
+        resolveDialogImageRoundMode { isRoundModeEnabled(context) }
+    }.getOrDefault(false)
+
+    internal inline fun resolveDialogImageRoundMode(general: () -> Boolean): Boolean =
+        resolveMode(explicitBoolean(SettingsKeys.UI_ROUND_DIALOG_IMAGE), general)
+
     /**
-     * 一键开启 / 一键关闭全部 5 项圆屏适配及配套推荐边距（横 5% / 上 3% / 下 0%）。
-     * 一键开启包含「视频画面内接圆缩放」在内全部 5 项；一键关闭则全部关闭并清零边距。
+     * 一键开启全部 6 项（含视频画面内接圆缩放）并应用推荐边距（横 5% / 上 3% / 下 0%）；
+     * 一键关闭则全部关闭并清零边距。
      */
     fun applyAllRoundAdaptations(enabled: Boolean) {
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, enabled)
@@ -169,6 +177,7 @@ object RoundScreenCompat {
         SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, enabled)
         SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, enabled)
         SharedPreferencesUtil.putBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, enabled)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND_DIALOG_IMAGE, enabled)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)

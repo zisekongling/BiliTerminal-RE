@@ -69,7 +69,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresh
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresher
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
-import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.FocusPickerPolicy
@@ -865,10 +865,8 @@ class MenuActivity : BaseActivity() {
         return minOf(width / 3f, radius / 2.1213f).toInt()
     }
 
-    /** 圆屏判定：真正圆屏（API 23+ 的 `Configuration.isScreenRound`），或者用户手动开了圆屏适配。 */
-    private fun isRoundScreen(): Boolean =
-        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && resources.configuration.isScreenRound) ||
-                SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    /** 菜单间距保留系统圆屏优先，同时考虑手动设置与系统漏报兜底。 */
+    private fun isRoundScreen(): Boolean = RoundScreenCompat.isRoundScreen(this)
 
     /**
      * 给 [R.id.menu_layout] 配内边距。
