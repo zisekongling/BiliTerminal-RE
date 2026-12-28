@@ -35,6 +35,7 @@ import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.SearchHistoryAdapter
 import com.RobinNotBad.BiliClient.adapter.SearchSuggestionsAdapter
 import com.RobinNotBad.BiliClient.api.SearchApi
+import com.RobinNotBad.BiliClient.ui.widget.RoundSearchBar
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.SearchHistoryStore
 import com.RobinNotBad.BiliClient.util.SearchKeywordCleaner
@@ -141,6 +142,7 @@ class SearchActivity : InstanceActivity() {
             val searchBtn = findViewById<View>(R.id.search)
             keywordInput = findViewById(R.id.keywordInput)
             searchBar = findViewById(R.id.searchbar)
+            RoundSearchBar.install(this, searchBar)
             categoryStrip = PageSegmentStrip(findViewById(R.id.headerPageSegments))
             historyRecyclerview = findViewById(R.id.history_recyclerview)
             suggestionsRecyclerview = findViewById(R.id.suggestions_recyclerview)
