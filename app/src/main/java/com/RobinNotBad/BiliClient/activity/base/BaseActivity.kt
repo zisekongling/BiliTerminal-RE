@@ -83,7 +83,7 @@ import org.greenrobot.eventbus.ThreadMode
 
 
 /**
- * 圆屏顶栏（`player_ui_round`）的标题几何：距顶边距离、标题块目标宽度、右侧按钮预留宽度（dp）。
+ * 「顶栏居中」的标题几何：距顶边距离、标题块目标宽度、右侧按钮预留宽度（dp）。
  *
  * 19dp 是设计稿 `design/watch-bars/spec.html` 定的两行布局：时钟行占 0~16dp、标题行 19~33dp。
  * 块宽目标 116dp，实际取「该行弦宽」（180dp 圆盘上第 19dp 处弦宽约 110dp）；顶栏右侧另有关闭 /
@@ -543,8 +543,12 @@ open class BaseActivity : AppCompatActivity() {
         Logu.d("debug", "set_exit")
     }
 
+    /** 自绘顶栏可覆盖此值，让标题和该页的专用按钮使用同一套布局。 */
+    protected open val roundTopbarEnabled: Boolean
+        get() = RoundScreenCompat.isTopbarRoundEnabled(this)
+
     // 只处理共用顶栏。播放器和短视频也有 top，但使用独立布局。
-    protected fun applyTopbarCornerInset(roundMode: Boolean = RoundScreenCompat.isRoundModeEnabled(this)) {
+    protected fun applyTopbarCornerInset(roundMode: Boolean = roundTopbarEnabled) {
         val bar = findViewById<ViewGroup>(R.id.top) ?: return
         if (bar.findViewById<View>(R.id.pageName)?.parent !== bar) return
         val raw = SharedPreferencesUtil.getInt(SettingsKeys.TOPBAR_CORNER_INSET, 0)
@@ -565,7 +569,7 @@ open class BaseActivity : AppCompatActivity() {
 
     fun setRound() {
         WatchChrome.apply(this)
-        val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
+        val roundMode = roundTopbarEnabled
         applyTopbarCornerInset(roundMode)
         // 正文的发布时间也叫 timeText。顶栏置前后，整窗查找会先命中正文。
         val bar = findViewById<ViewGroup>(R.id.top)

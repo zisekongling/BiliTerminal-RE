@@ -107,9 +107,10 @@ object RoundListEffect {
             if (RoundChoiceListOverlay.owns(view)) continue
             val kind = classify(view, state.listEffect)
             if (kind >= 0) {
-                if (state.roundMode && view is RoundEdgeHost && view is ViewGroup) {
-                    val edges = view.roundEdges ?: RoundEdges(view).also { view.roundEdges = it }
-                    edges.sync(state.activity, view)
+                if (view is RoundEdgeHost && view is ViewGroup) {
+                    // 仅开列表时就在原视口渐隐，不改页面内边距，也不安装弧形条。
+                    val edges = view.roundEdges ?: RoundEdges(view, state.listEffect).also { view.roundEdges = it }
+                    if (state.roundMode) edges.sync(state.activity, view)
                 }
                 state.containers.add(Container(view, kind))
                 // 命中容器就不再下钻：列表嵌列表（如卡片里的横向封面轮播）不该被外层效果带动
@@ -170,7 +171,7 @@ object RoundListEffect {
                     RoundChoiceListOverlay.invalidateRoundEdgeScrollbar(state.activity, group)
                 }
             }
-            // 仅圆屏适配开启时仍维护满圆视口与弧形条，但不修改条目的缩放、透明度、行距。
+            // 仅通用适配开启时仍维护弧形条，但不修改条目的缩放、透明度、行距。
             if (!state.listEffect) continue
             when (container.kind) {
                 KIND_RECYCLER, KIND_LIST -> {

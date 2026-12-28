@@ -49,18 +49,18 @@ class SettingsIndexCoverageTest {
         assertEquals(AppearanceTree.Effect.OPEN_ROUND_ADAPT, entry.effect)
         assertEquals(GROUP_ROUND_ADAPT, entry.navTarget)
         assertTrue("SettingsIndex 必须索引 GROUP_ROUND_ADAPT 路径", compact.contains("titles[GROUP_ROUND_ADAPT]"))
-        for (itemId in listOf(
+        val itemIds = listOf(
             "round_enable_all",
             "round_disable_all",
             "round_general",
             "round_list",
-            "round_player_controls",
-            "round_player_video_fit",
-            "round_media_layout",
-            "round_dialog_image"
-        )) {
-            assertTrue("SettingsIndex 缺少圆屏适配子页条目 $itemId", compact.contains("item(GROUP_ROUND_ADAPT,\"$itemId\""))
-        }
+            "round_topbar",
+            "round_reply",
+            "round_image"
+        )
+        val indexed = Regex("item\\(GROUP_ROUND_ADAPT,\"([^\"]+)\"").findAll(compact).map { it.groupValues[1] }
+        assertEquals("仅保留两个快捷操作和五个开关", itemIds, indexed.toList())
+        assertTrue("缩放关键词须保留在播放器设置", playerCatalog.contains("K.PLAYER_UI_ROUND_VIDEO_FIT->text(R.string.round_video_fit_keywords)"))
         assertTrue("圆屏列表必须在二级页索引中带独立搜索别名", source.contains("圆屏列表"))
         assertTrue("SettingGroupActivity 必须路由 GROUP_ROUND_ADAPT", groupPageSource.contains("GROUP_ROUND_ADAPT -> buildRoundAdaptGroup()"))
         val setupSource = File("src/main/java/com/RobinNotBad/BiliClient/activity/settings/setup/SetupUIActivity.kt").readText()
@@ -69,17 +69,48 @@ class SettingsIndexCoverageTest {
     }
 
     @Test
-    fun `弹窗与图片查看器的索引和设置行使用同一独立键且参与布局重置`() {
-        val key = "SettingsKeys.UI_ROUND_DIALOG_IMAGE"
-        assertTrue(compact.contains("item(GROUP_ROUND_ADAPT,\"round_dialog_image\"," +
-            "R.string.setting_round_dialog_image,R.string.desc_round_dialog_image,$key,"))
+    fun `圆屏适配独立开关的索引与设置行同源且参与布局重置`() {
+        val options = mapOf(
+            "topbar" to "isTopbarRoundEnabled",
+            "reply" to "isReplyRoundEnabled",
+            "image" to "isImageRoundEnabled"
+        )
         val group = groupPageSource.substringAfter("private fun buildRoundAdaptGroup() {")
             .substringBefore("\n    }").replace(Regex("\\s+"), "")
-        assertEquals(6, Regex("switch\\(").findAll(group).count())
-        assertTrue(group.contains("switch(getString(R.string.setting_round_dialog_image)," +
-            "getString(R.string.desc_round_dialog_image),$key,RoundScreenCompat.isDialogImageRoundEnabled(this)"))
+        assertEquals(5, Regex("switch\\(").findAll(group).count())
+        assertTrue(group.contains("SettingsKeys.UI_ROUND_LIST_EFFECT,RoundListPreferences.isEnabled(this)"))
+        assertFalse(group.contains("PLAYER_UI_ROUND_VIDEO_FIT"))
         val reset = groupPageSource.substringAfter("private fun resetLayout() {").substringBefore("\n    }")
-        assertTrue(reset.contains("SharedPreferencesUtil.putBoolean($key, false)"))
+            .replace(Regex("\\s+"), "")
+        assertFalse("布局重置应保留列表偏好", reset.contains("SettingsKeys.UI_ROUND_LIST_EFFECT"))
+        assertTrue(reset.contains("RoundScreenCompat.resetRoundLayout()"))
+        assertFalse(reset.contains("PLAYER_UI_ROUND_VIDEO_FIT"))
+        for ((suffix, method) in options) {
+            val key = "SettingsKeys.UI_ROUND_${suffix.uppercase()}"
+            val title = "R.string.setting_round_$suffix"
+            val desc = "R.string.desc_round_$suffix"
+            assertTrue("索引须使用 $key 及对应的标题和说明",
+                compact.contains("item(GROUP_ROUND_ADAPT,\"round_$suffix\",$title,$desc,$key,"))
+            assertTrue("设置行须使用 $key 及对应的有效状态",
+                group.contains("switch(getString($title),getString($desc),$key,RoundScreenCompat.$method(this)"))
+        }
+        for (enabled in listOf(true, false)) {
+            assertTrue("二级页应提供一键切换全部适配项",
+                group.contains("RoundScreenCompat.applyAllRoundAdaptations($enabled)"))
+        }
+    }
+
+    @Test
+    fun `通用圆屏适配保留旧键并在搜索和设置行使用同一标题`() {
+        val strings = File("src/main/res/values/strings.xml").readText()
+        assertTrue(Regex("""<string\b[^>]*\bname="setting_round_general"[^>]*>\s*通用圆屏适配\s*</string>""")
+            .containsMatchIn(strings))
+        assertTrue(compact.contains("item(GROUP_ROUND_ADAPT,\"round_general\"," +
+            "R.string.setting_round_general,R.string.desc_round_general,SettingsKeys.UI_ROUND,"))
+        val group = groupPageSource.substringAfter("private fun buildRoundAdaptGroup() {")
+            .substringBefore("\n    }").replace(Regex("\\s+"), "")
+        assertTrue(group.contains("switch(getString(R.string.setting_round_general)," +
+            "getString(R.string.desc_round_general),SettingsKeys.UI_ROUND,RoundScreenCompat.isRoundModeEnabled(this)"))
     }
 
     @Test

@@ -865,8 +865,8 @@ class MenuActivity : BaseActivity() {
         return minOf(width / 3f, radius / 2.1213f).toInt()
     }
 
-    /** 菜单间距保留系统圆屏优先，同时考虑手动设置与系统漏报兜底。 */
-    private fun isRoundScreen(): Boolean = RoundScreenCompat.isRoundScreen(this)
+    /** 菜单与普通页面共用通用开关，包括圆表上的显式关闭。 */
+    private fun isRoundScreen(): Boolean = RoundScreenCompat.isRoundModeEnabled(this)
 
     /**
      * 给 [R.id.menu_layout] 配内边距。

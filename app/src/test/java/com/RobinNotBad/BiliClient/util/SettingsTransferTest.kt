@@ -92,25 +92,16 @@ class SettingsTransferTest {
         val list = SettingsKeys.UI_ROUND_LIST_EFFECT
         val videoFit = SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT
         val round = SettingsKeys.UI_ROUND
-        val playerControls = SettingsKeys.PLAYER_UI_ROUND_CONTROLS
-        val mediaLayout = SettingsKeys.MEDIA_UI_ROUND_LAYOUT
-        val dialogImage = SettingsKeys.UI_ROUND_DIALOG_IMAGE
         val source = Store(mapOf(
             list to false,
             videoFit to true,
-            round to true,
-            playerControls to true,
-            mediaLayout to true,
-            dialogImage to true
+            round to true
         ))
         val decoded = SettingsTransfer.decode(SettingsTransfer.export(source).json)
         val target = Store(mapOf(
             list to true,
             videoFit to false,
-            round to false,
-            playerControls to false,
-            mediaLayout to false,
-            dialogImage to false
+            round to false
         ))
         val plan = SettingsTransfer.plan(decoded, target)
         assertEquals(2, plan.changedCount)
@@ -118,19 +109,37 @@ class SettingsTransferTest {
         assertEquals(false, target.values[list])
         assertEquals(true, target.values[videoFit])
         assertEquals(false, target.values[round])
-        assertEquals(false, target.values[playerControls])
-        assertEquals(false, target.values[mediaLayout])
-        assertEquals(false, target.values[dialogImage])
         assertFalse(round in source.reads)
-        assertFalse(playerControls in source.reads)
-        assertFalse(mediaLayout in source.reads)
-        assertFalse(dialogImage in source.reads)
         val oldDump = SettingsTransfer.decode(json(SettingsKeys.MARQUEE_ENABLE to false))
         val oldPlan = SettingsTransfer.plan(oldDump, target)
         assertEquals(SettingsTransfer.WriteResult.APPLIED, SettingsTransfer.apply(oldPlan, target))
         assertEquals(false, target.values[list])
         assertEquals(true, target.values[videoFit])
         assertEquals(false, target.values[round])
+    }
+
+    @Test fun pageRoundOptionsAreNeitherExportedNorImported() {
+        val keys = listOf(
+            SettingsKeys.UI_ROUND_TOPBAR,
+            SettingsKeys.UI_ROUND_REPLY,
+            SettingsKeys.UI_ROUND_IMAGE,
+            "player_ui_round_controls", "media_ui_round_layout"
+        )
+        val source = Store(keys.associateWith { true })
+        val exported = SettingsTransfer.export(source)
+        assertEquals(0, exported.count)
+        assertTrue(source.reads.none { it in keys })
+        assertTrue(SettingsTransfer.supportedKeys.none { it in keys })
+
+        // 即使其他版本的设置文件显式包含这些键，也不能覆盖本机状态。
+        val incoming = SettingsTransfer.decode(json(*keys.map { it to true }.toTypedArray()))
+        val target = Store(keys.associateWith { false })
+        val plan = SettingsTransfer.plan(incoming, target)
+        assertEquals(keys.size, plan.skipped)
+        assertEquals(SettingsTransfer.WriteResult.UNCHANGED, SettingsTransfer.apply(plan, target))
+        assertTrue(target.reads.none { it in keys })
+        assertTrue(target.updates.isEmpty())
+        for (key in keys) assertEquals(key, false, target.values[key])
     }
 
     @Test fun quickScaleSwitchAndHoldRoundTripButUnknownHoldIsRejected() {

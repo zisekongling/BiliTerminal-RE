@@ -92,7 +92,7 @@ import java.io.File
  */
 const val GROUP_ISLAND = "island"
 
-/** 「圆屏适配」二级设置页的 group_type 取值（26.12.28：一键操作 + 5 项细粒度圆屏开关）。 */
+/** 「圆屏适配」二级设置页的 group_type 取值，一键操作和分项开关共用此页。 */
 const val GROUP_ROUND_ADAPT = "round_adapt"
 
 /**
@@ -1104,14 +1104,7 @@ class SettingGroupActivity : RefreshListActivity() {
 
     /** 「布局与尺寸」页顶的恢复默认：重置尺寸与本机圆屏适配，保留圆屏列表等外观偏好和灵动岛。 */
     private fun resetLayout() {
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
-        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
-        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, false)
-        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, false)
-        SharedPreferencesUtil.putBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, false)
-        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND_DIALOG_IMAGE, false)
+        RoundScreenCompat.resetRoundLayout()
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_CORNER_INSET, 0)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
@@ -1125,11 +1118,7 @@ class SettingGroupActivity : RefreshListActivity() {
         MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
     }
 
-    /**
-     * 「圆屏适配」二级设置页（26.12.28）：
-     * 顶部提供一键开启（含全部 6 项与推荐边距 横5/上3/下0）和一键关闭按钮；
-     * 单改任一项不覆盖其他子开关或手动边距。
-     */
+    /** 单改任一项不覆盖其他开关或手动边距，视频缩放只在播放器里设置。 */
     private fun buildRoundAdaptGroup() {
         title(getString(R.string.round_adapt_section_quick))
         note(getString(R.string.round_adapt_quick_note))
@@ -1166,29 +1155,26 @@ class SettingGroupActivity : RefreshListActivity() {
             recreateAfterSwitchAnim()
         }
         switch(
-            getString(R.string.setting_round_player_controls),
-            getString(R.string.desc_round_player_controls),
-            SettingsKeys.PLAYER_UI_ROUND_CONTROLS,
-            RoundScreenCompat.isPlayerRoundControlsEnabled(this)
-        )
+            getString(R.string.setting_round_topbar),
+            getString(R.string.desc_round_topbar),
+            SettingsKeys.UI_ROUND_TOPBAR,
+            RoundScreenCompat.isTopbarRoundEnabled(this)
+        ) {
+            AppearanceManager.notifyRoundSettingsChanged()
+            recreateAfterSwitchAnim()
+        }
         switch(
-            getString(R.string.setting_round_player_video_fit),
-            getString(R.string.desc_round_player_video_fit),
-            SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT,
-            RoundScreenCompat.isPlayerRoundVideoFitEnabled()
-        )
+            getString(R.string.setting_round_reply),
+            getString(R.string.desc_round_reply),
+            SettingsKeys.UI_ROUND_REPLY,
+            RoundScreenCompat.isReplyRoundEnabled(this)
+        ) { AppearanceManager.notifyRoundSettingsChanged() }
         switch(
-            getString(R.string.setting_round_media_layout),
-            getString(R.string.desc_round_media_layout),
-            SettingsKeys.MEDIA_UI_ROUND_LAYOUT,
-            RoundScreenCompat.isMediaRoundLayoutEnabled(this)
-        )
-        switch(
-            getString(R.string.setting_round_dialog_image),
-            getString(R.string.desc_round_dialog_image),
-            SettingsKeys.UI_ROUND_DIALOG_IMAGE,
-            RoundScreenCompat.isDialogImageRoundEnabled(this)
-        )
+            getString(R.string.setting_round_image),
+            getString(R.string.desc_round_image),
+            SettingsKeys.UI_ROUND_IMAGE,
+            RoundScreenCompat.isImageRoundEnabled(this)
+        ) { AppearanceManager.notifyRoundSettingsChanged() }
     }
 
     /**
@@ -2012,7 +1998,7 @@ class SettingGroupActivity : RefreshListActivity() {
             VirtualCollectionPrefs.CLICK_PLAY,
             VirtualCollectionPrefs.DEFAULT_CLICK_PLAY
         )
-        // 「圆屏列表」独立入口位于「界面与外观 → 布局与尺寸」。
+        // 「圆屏列表」位于「外观与字体 → 布局与尺寸 → 圆屏适配」。
         // 缓存页的文件夹从列表里搬到独立页（26.11.13；26.11.17 起默认开）：关着是原来的样子，
         // 开着缓存页顶部只多一行「文件夹 N」，点它进独立文件夹页
         switch(

@@ -142,8 +142,7 @@ class AudioPlayerActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 必须先确定屏形：BaseActivity.onCreate 会按此选择边距应用的位置。
-        // 优先尊重细粒度「听歌与短视频圆屏布局」开关；未单独设过时跟随通用圆屏或系统圆屏状态。
-        isRoundMode = RoundScreenCompat.isMediaRoundLayoutEnabled(this)
+        isRoundMode = RoundScreenCompat.isRoundModeEnabled(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_audio_player)
         registerBackdropRoot(findViewById(R.id.audio_root))

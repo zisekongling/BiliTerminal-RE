@@ -320,7 +320,7 @@ object AppearanceTree {
             "round_adapt", GROUP_LAYOUT, Kind.NAV, R.string.section_ui_round,
             R.string.desc_setting_round_adapt_entry, icon = R.drawable.icon_setting_layout_fit,
             effect = Effect.OPEN_ROUND_ADAPT, navTarget = GROUP_ROUND_ADAPT,
-            keywords = "圆屏适配 圆形屏幕 圆屏布局 圆屏列表 曲率 鱼眼 内接圆 播放器圆屏 一键开启"
+            keywords = "圆屏适配 圆形屏幕 圆屏布局 一键开启"
         ),
         Node(
             "landscape", GROUP_LAYOUT, Kind.SWITCH, R.string.settingtext_settinggroupactivity_021,

@@ -173,14 +173,14 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     internal var danmakuGuardHintShown = false
 
     /**
-     * 圆屏适配开关（与 `BaseActivity.setRound()`、`PlayerActivity.initUI()` 读同一个 key）。
+     * 短视频安全区与普通播放器控件都随通用圆屏适配。
      *
      * 本页顶栏在 ViewPager item 里，`BaseActivity.setRound()` 找不到 `R.id.pageName` 会整体跳过，
      * 所以圆屏留白要由 [PageHolder.applyRoundInsets] 自己加。
      * 圆表上没手动开过圆屏适配时也默认启用（反馈 #688）；显式设过则以设置为准。
      */
     internal val roundAdapted: Boolean
-        get() = RoundScreenCompat.isMediaRoundLayoutEnabled(this)
+        get() = RoundScreenCompat.isRoundModeEnabled(this)
 
     /** 圆屏适配的基准边距，与 `PlayerActivity.initUI()` 同口径（屏宽 3%）。 */
     internal val roundPadding: Int

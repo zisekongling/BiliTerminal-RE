@@ -1106,9 +1106,9 @@ object TerminalDialog {
             // 「界面边距」三格（横向 / 上 / 下，反馈 #480 起）：弹窗与它后面那层页面共用同一套安全区
             val padding = PaddingSettings.readPercents()
             val frame = DialogSizing.available(screen[0], screen[1], padding.h, padding.top, padding.bottom)
-            // 弹窗圆屏避让打开时再收一次：0.9 × 0.94 的框在圆形表盘上四角落在圆外，
+            // 通用圆屏适配打开时再收一次：0.9 × 0.94 的框在圆形表盘上四角落在圆外，
             // 条目越多、弹窗越高，被表盘切掉的越多（见 DialogSizing.roundBox）。
-            val box = if (RoundScreenCompat.isDialogImageRoundEnabled(dialog.context))
+            val box = if (RoundScreenCompat.isRoundModeEnabled(dialog.context))
                 DialogSizing.roundBox(frame, minOf(screen[0], screen[1]))
             else
                 DialogSizing.Box(DialogSizing.width(frame), DialogSizing.heightBudget(frame))

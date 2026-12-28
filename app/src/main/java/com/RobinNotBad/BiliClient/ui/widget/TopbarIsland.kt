@@ -337,9 +337,9 @@ object TopbarIsland {
          */
         private fun nudgeTitle() {
             if (titleNudged) return
-            // 只有圆屏适配把时钟居中、胶囊与标题上下叠在一起时才需要避让；
+            // 只有「顶栏居中」把时钟与标题上下叠在一起时才需要避让；
             // 方屏时钟靠右，标题与胶囊在同一行不重叠，别平白把顶栏抬高。
-            if (!RoundScreenCompat.isRoundModeEnabled(activity)) return
+            if (!RoundScreenCompat.isTopbarRoundEnabled(activity)) return
             titleNudged = true
             val title = top.findViewById<TextView>(R.id.pageName)
             if (title?.layoutParams is RelativeLayout.LayoutParams && origTitleTopMargin == null) {

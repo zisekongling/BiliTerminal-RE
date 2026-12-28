@@ -17,7 +17,7 @@ import java.io.File
 /** 各页面应使用对应的圆屏判据，不自行读取偏好并假定默认关闭。 */
 class PlayerRoundModeWiringTest {
 
-    private val bypass = Regex("""getBoolean\s*\(\s*(?:"player_ui_round"|"ui_round_dialog_image"|SettingsKeys\.UI_ROUND(?:_DIALOG_IMAGE)?)\s*,""")
+    private val bypass = Regex("""getBoolean\s*\(\s*(?:"player_ui_round"|"ui_round_[a-z_]+"|SettingsKeys\.UI_ROUND(?:_[A-Z_]+)?)\s*[,)]""")
     private var previousPrefs: android.content.SharedPreferences? = null
 
     @Before
@@ -32,19 +32,18 @@ class PlayerRoundModeWiringTest {
     }
 
     @Test
-    fun 播放器与听歌短视频各处均走细粒度公共判据而非直读存档默认值() {
+    fun 播放器控件与听歌短视频统一跟随通用而普通视频缩放独立() {
         val playerRoot = File("src/main/java/com/RobinNotBad/BiliClient/activity/player")
-        val controls = Regex("""RoundScreenCompat\.isPlayerRoundControlsEnabled\(this\)""")
+        val general = Regex("""RoundScreenCompat\.isRoundModeEnabled\(this\)""")
         val videoFit = Regex("""RoundScreenCompat\.isPlayerRoundVideoFitEnabled\(\)""")
-        val media = Regex("""RoundScreenCompat\.isMediaRoundLayoutEnabled\(this\)""")
 
         val layoutText = File(playerRoot, "PlayerControlLayout.kt").readText()
         assertFalse("PlayerControlLayout.kt 不应绕过公共判据", bypass.containsMatchIn(layoutText))
-        assertEquals(2, controls.findAll(layoutText).count())
+        assertEquals(2, general.findAll(layoutText).count())
 
         val geometryText = File(playerRoot, "PlayerVideoGeometry.kt").readText()
         assertFalse("PlayerVideoGeometry.kt 不应绕过公共判据", bypass.containsMatchIn(geometryText))
-        assertEquals(1, controls.findAll(geometryText).count())
+        assertEquals(1, general.findAll(geometryText).count())
 
         val gesturesText = File(playerRoot, "PlayerControlGestures.kt").readText()
         assertFalse("PlayerControlGestures.kt 不应绕过公共判据", bypass.containsMatchIn(gesturesText))
@@ -52,31 +51,55 @@ class PlayerRoundModeWiringTest {
 
         val audioText = File(playerRoot, "AudioPlayerActivity.kt").readText()
         assertFalse("AudioPlayerActivity.kt 不应绕过公共判据", bypass.containsMatchIn(audioText))
-        assertEquals(1, media.findAll(audioText).count())
+        assertEquals(1, general.findAll(audioText).count())
 
         val shortVideoText = File("src/main/java/com/RobinNotBad/BiliClient/activity/video/ShortVideoPlayerActivity.kt").readText()
         assertFalse("ShortVideoPlayerActivity.kt 不应绕过公共判据", bypass.containsMatchIn(shortVideoText))
-        assertEquals(1, media.findAll(shortVideoText).count())
+        assertEquals(1, general.findAll(shortVideoText).count())
     }
 
     @Test
-    fun 弹窗与图片查看器用独立开关而通用页面保留自动兜底() {
+    fun 看图评论与顶栏各自独立而弹窗阅读等页面统一用通用适配() {
         val root = File("src/main/java/com/RobinNotBad/BiliClient")
         val calls = mapOf(
-            "util/TerminalDialog.kt" to "isDialogImageRoundEnabled",
-            "activity/ImageViewerActivity.kt" to "isDialogImageRoundEnabled",
-            "adapter/ReplyAdapter.kt" to "isRoundModeEnabled",
+            "util/TerminalDialog.kt" to "isRoundModeEnabled",
+            "activity/ImageViewerActivity.kt" to "isImageRoundEnabled",
+            "util/view/ReadingContour.kt" to "isRoundModeEnabled",
+            "activity/ShowTextActivity.kt" to "isRoundModeEnabled",
+            "util/view/TopbarActions.kt" to "isTopbarRoundEnabled",
+            "adapter/ReplyAdapter.kt" to "isReplyRoundEnabled",
             "activity/video/local/DownloadListActivity.kt" to "isRoundModeEnabled",
             "activity/settings/UpdateActivity.kt" to "isRoundModeEnabled",
             "activity/settings/SettingPlayerUiActivity.kt" to "isRoundModeEnabled",
+            "ui/appearance/RoundListEffect.kt" to "isRoundModeEnabled",
+            "ui/widget/RoundChoiceListOverlay.kt" to "isRoundModeEnabled",
             "activity/disguise/DisguiseRoundPadding.kt" to "isRoundModeEnabled",
             "activity/disguise/BluetoothDisguiseActivity.kt" to "isRoundModeEnabled",
-            "activity/MenuActivity.kt" to "isRoundScreen"
+            "activity/MenuActivity.kt" to "isRoundModeEnabled"
         )
+        val call = Regex("""\bRoundScreenCompat\s*\.\s*(\w+)\s*\(""")
         for ((path, method) in calls) {
             val source = File(root, path).readText()
             assertFalse("$path 不应绕过圆屏判据", bypass.containsMatchIn(source))
-            assertTrue("$path 应调用 $method", source.contains("RoundScreenCompat.$method("))
+            val methods = call.findAll(source).map { it.groupValues[1] }.toSet()
+            assertTrue("$path 应调用 $method", method in methods)
+            if (method != "isRoundModeEnabled") {
+                assertFalse("$path 不应再用通用或系统判据覆盖子开关",
+                    "isRoundModeEnabled" in methods || "isRoundScreen" in methods)
+            }
+        }
+    }
+
+    @Test
+    fun 顶栏评论与看图各自绑定正确键且未设置时跟随通用() {
+        val source = File("src/main/java/com/RobinNotBad/BiliClient/util/RoundScreenCompat.kt").readText()
+        val functions = source.split(Regex("""\bfun\s+"""))
+        for (page in listOf("Topbar", "Reply", "Image")) {
+            val method = "is${page}RoundEnabled"
+            val body = functions.single { it.startsWith(method) }.replace(Regex("\\s+"), "")
+            val key = "SettingsKeys.UI_ROUND_${page.uppercase()}"
+            assertTrue("$method 应使用 $key", body.contains("resolveRoundOption($key)"))
+            assertTrue("$method 缺值时应跟随通用", body.contains("isRoundModeEnabled(context)"))
         }
     }
 

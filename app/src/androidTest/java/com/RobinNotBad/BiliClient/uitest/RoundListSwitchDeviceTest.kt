@@ -1,6 +1,9 @@
 package com.RobinNotBad.BiliClient.uitest
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -11,13 +14,15 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.settings.AppearanceTree
+import com.RobinNotBad.BiliClient.activity.settings.GROUP_ROUND_ADAPT
 import com.RobinNotBad.BiliClient.activity.settings.SettingGroupActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingsIndex
 import com.RobinNotBad.BiliClient.activity.settings.TodoListActivity
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListEffect
 import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
+import com.RobinNotBad.BiliClient.ui.widget.RoundEdgeHost
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.junit.Assert.*
@@ -32,6 +37,8 @@ class RoundListSwitchDeviceTest {
 
     private fun withPrefs(block: () -> Unit) {
         val keys = listOf(listKey, roundKey, SettingsKeys.POWER_SAVE_MODE,
+            SettingsKeys.UI_ROUND_TOPBAR, SettingsKeys.UI_ROUND_REPLY, SettingsKeys.UI_ROUND_IMAGE,
+            SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT,
             SettingsKeys.PADDING_H, SettingsKeys.PADDING_TOP, SettingsKeys.PADDING_BOTTOM)
         val old = keys.associateWith { prefs.all[it] }
         try {
@@ -58,9 +65,12 @@ class RoundListSwitchDeviceTest {
         val listEntry = SettingsIndex.search(entries, "圆屏列表").single { it.highlightId == listKey }
         val roundEntry = SettingsIndex.search(entries, "圆屏适配").single { it.highlightId == roundKey }
         assertNotEquals(listEntry.targetId, roundEntry.targetId)
+        assertTrue(SettingsIndex.search(entries, "边缘渐隐").any { it.highlightId == listKey })
+        assertTrue(SettingsIndex.search(entries, "弹窗圆屏").any { it.highlightId == roundKey })
+        assertEquals(1, entries.count { it.name == context.getString(R.string.setting_round_player_video_fit) })
         fun toggle(key: String, expectedTitle: Int) {
             val intent = Intent(context, SettingGroupActivity::class.java)
-                .putExtra("group_type", AppearanceTree.GROUP_LAYOUT)
+                .putExtra("group_type", GROUP_ROUND_ADAPT)
                 .putExtra("highlight_id", key)
             ActivityScenario.launch<SettingGroupActivity>(intent).use { scene ->
                 val deadline = SystemClock.uptimeMillis() + 10000
@@ -86,12 +96,24 @@ class RoundListSwitchDeviceTest {
         toggle(listKey, R.string.setting_index_round_list)
         assertTrue(prefs.getBoolean(listKey, false))
         assertFalse(prefs.getBoolean(roundKey, false))
-        toggle(roundKey, R.string.section_ui_round)
+        toggle(roundKey, R.string.setting_round_general)
         assertTrue(prefs.getBoolean(listKey, false))
         assertTrue(prefs.getBoolean(roundKey, false))
         toggle(listKey, R.string.setting_index_round_list)
         assertFalse(prefs.getBoolean(listKey, true))
         assertTrue(prefs.getBoolean(roundKey, false))
+        for ((key, label) in listOf(SettingsKeys.UI_ROUND_TOPBAR to R.string.setting_round_topbar,
+            SettingsKeys.UI_ROUND_REPLY to R.string.setting_round_reply,
+            SettingsKeys.UI_ROUND_IMAGE to R.string.setting_round_image)) {
+            assertEquals(key, entries.single { it.name == context.getString(label) }.highlightId)
+            assertTrue(prefs.edit().remove(key).commit())
+            toggle(key, label)
+            assertFalse(key, prefs.getBoolean(key, true))
+            assertTrue(prefs.getBoolean(roundKey, false))
+        }
+        assertFalse(RoundScreenCompat.isTopbarRoundEnabled(context))
+        assertFalse(RoundScreenCompat.isReplyRoundEnabled(context))
+        assertFalse(RoundScreenCompat.isImageRoundEnabled(context))
     }
 
     @Test fun squareSettingsHomeListOnlyShapesCardsWithoutPromotingViewport() = withPrefs {
@@ -112,6 +134,7 @@ class RoundListSwitchDeviceTest {
                 val scroll = activity.findViewById<ScrollView>(R.id.scrollView)
                 val top = activity.findViewById<View>(R.id.top)
                 assertTrue(RoundChoiceListOverlay.owns(scroll))
+                assertNotNull((scroll as RoundEdgeHost).roundEdges)
                 val scrollLocation = IntArray(2)
                 val topLocation = IntArray(2)
                 scroll.getLocationInWindow(scrollLocation)
@@ -163,7 +186,15 @@ class RoundListSwitchDeviceTest {
                     val parent = rv.parent.parent as View
                     val top = activity.findViewById<View>(R.id.top)
                     assertEquals("圆屏结构与列表开关无关：$round/$list/$power", round, !rv.clipToPadding)
-                    if (round) assertTrue("省电仍留出顶栏滚动空间", rv.paddingTop > top.height)
+                    if (round && list) {
+                        assertTrue("省电仍留出顶栏滚动空间", rv.paddingTop > top.height)
+                    } else {
+                        val xy = IntArray(2)
+                        top.getLocationInWindow(xy)
+                        val below = xy[1] + top.height
+                        rv.getLocationInWindow(xy)
+                        assertTrue("没有满圆渐隐时不能叠印顶栏", xy[1] >= below)
+                    }
                     assertTrue(parent.height > 0)
                     rv.scrollBy(0, rv.height / 3)
                 }
@@ -176,6 +207,18 @@ class RoundListSwitchDeviceTest {
                         row.scaleY < 0.99f && row.alpha < 0.99f
                     }
                     assertEquals("曲率效果应只听列表开关：$round/$list/$power", list, transformed)
+                    // 给滚动宿主铺不透明底色，区分真正的上下遮罩与条目自身的透明度。
+                    rv.setBackgroundColor(Color.WHITE)
+                    val bitmap = Bitmap.createBitmap(rv.width, rv.height, Bitmap.Config.ARGB_8888)
+                    try {
+                        rv.draw(Canvas(bitmap))
+                        fun alpha(y: Int) = Color.alpha(bitmap.getPixel(rv.width / 2, y))
+                        assertEquals(255, alpha(rv.height / 2))
+                        assertEquals("上沿渐隐：$round/$list/$power", list, alpha(0) < 180)
+                        assertEquals("下沿渐隐：$round/$list/$power", list, alpha(rv.height - 1) < 220)
+                    } finally {
+                        bitmap.recycle()
+                    }
                 }
             }
         }

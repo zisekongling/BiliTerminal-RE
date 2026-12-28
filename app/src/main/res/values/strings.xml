@@ -46,7 +46,6 @@
     <string name="desc_setup_ui_padding">第一个输入框为横向边距，第二个输入框为上、下边距（同时作用于上下），单位百分比。\n出于保护，数值超过30不会保存。</string>
     <string name="desc_setting_ui">有效范围为0.25~5.00（倍），建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n注意：尽量不要调到两个最值处，否则你可能会后悔！若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！</string>
     <string name="desc_setting_ui_density">基准 DPI 最低为 72，填 -1 跟随系统。实际 DPI 等于基准 DPI 乘以「界面大小」倍率。请小幅调整，点「查看预览」检查效果。</string>
-    <string name="desc_setting_ui_round">开启后使用圆屏布局、圆弧避让和滚动内容边缘渐隐等适配，不改变「圆屏列表」开关。\n由于纯靠代码实现，有部分页面可能未适配，但这是目前最好且工作量最小的办法了。</string>
 
     <!-- 「界面与外观」拆成 5 个分组后的入口标题与一句话说明（26.12.05） -->
     <string name="setting_group_theme">主题</string>
@@ -76,7 +75,7 @@
     <string name="desc_setting_immersive_fullscreen">隐藏状态栏和导航栏，页面和播放画面铺满整块屏幕（导航栏不再单独占一条黑边）。\n注意：手表底部导航栏是返回的主要手段，全屏后从屏幕边缘滑动可能需要划两次才有反应（第一次是把导航栏唤出来）。觉得别扭就关掉这个开关，恢复原来的样子。</string>
     <string name="setting_topbar_height">顶栏高度</string>
     <string name="setting_topbar_corner_inset">圆角避让</string>
-    <string name="desc_setting_topbar_corner_inset">普通顶栏左右各缩进 0～24 dp，避免屏幕圆角挡住标题和时间。默认 0。圆屏布局不缩进，切回方屏后恢复原值。</string>
+    <string name="desc_setting_topbar_corner_inset">普通顶栏左右各缩进 0～24 dp，避免屏幕圆角挡住标题和时间。默认 0。开启「顶栏居中」时不缩进，关闭后恢复原值。</string>
     <string name="setting_page_segments_title">顶部横滑选择条</string>
     <string name="setting_page_segments_desc">只控制此页顶部选择条的显示，不改变原有手势。</string>
     <string name="setting_page_segments_search">搜索页</string>
@@ -84,7 +83,7 @@
     <string name="setting_page_segments_bangumi">番剧页</string>
     <string name="setting_page_segments_movie">电影页</string>
     <string name="search_category_page_title">搜索-%1$s</string>
-    <string name="desc_setting_topbar_height">单位 dp，0 为跟随内容（默认，与改动前完全一致）。\n调大后顶栏变高，顶栏的点击 / 长按 / 双击范围也一起变大；内容不够高时补空白，不会压扁标题。\n圆屏模式下只向下补空白（时钟在上、标题在下那套排版不动）；播放器页与短视频页自带顶栏，不接这个设置。</string>
+    <string name="desc_setting_topbar_height">单位 dp，0 为跟随内容（默认）。\n调大后顶栏变高，点击、长按和双击范围也会变大。\n开启「顶栏居中」时只向下补空白，时钟和标题的位置不变。播放器和短视频的独立顶栏不受影响。</string>
     <string name="desc_setting_color_mode">7 套主题都有暗色与亮色两个版本。亮色适合白天和室外强光；播放器始终保持暗色。</string>
     <string name="desc_setting_ambient_glow">在页面边缘铺一层随主题配色变化的柔和光晕（默认在顶部，可在下方「光晕位置」调整）。只用静态渐变绘制（无模糊、无动画），开销很小；低端设备如觉得卡顿可关闭。\n推荐同时开启下方的「玻璃质感」，光晕才能透过卡片。</string>
     <string name="text_setting_ambient_glow_source">光晕位置</string>
@@ -149,7 +148,7 @@
     <string name="setting_lab_recyclererr_detailed">由于开发者技术稀烂（？），软件中的各种列表可能会偶尔出现报错且难以避免。\n虽然是偶尔出现，但很烦人很恶心。\n所以被逼疯的开发者把这个报错catch掉了，只留下一个“此错误无需上报”的提示框和这个用于调试的开关。</string>
     <string name="setting_lab_logv">打开此开关，将会允许输出verbose等级的log，仅对Logu生效。\n下面那两个开关同理，管的分别是debug和info等级\n*非开发者不需要看懂这段话，一般人不需要动这个开关。大量的日志输出可能会降低性能。\n——不过其实终端的代码里从一开始就是Log.e到处飞，很多地方根本没做限制（从小天才和小电视播放器学来的坏习惯），现在在逐步替换……</string>
     <string name="setting_lab_media_session">启用后可在通知栏和锁屏界面控制播放。\n仅部分设备可正常使用。</string>
-    <string name="desc_ui_round_list_effect">为竖向滚动列表添加曲率缩放与逐行淡出：条目越靠近屏幕上下边缘越小、越透明。\n与圆屏适配独立，方屏也可以启用；省电模式不会关闭本项。修改后重新进入页面生效。</string>
+    <string name="desc_ui_round_list_effect">列表项靠近边缘时逐行缩小、淡出，滚动区上下边缘渐隐。方屏和省电模式下也能用。</string>
     <string name="desc_dev_agent_mode">给 AI agent / 自动化脚本用的一键开关。\n打开后：日志全量输出、HTTP 请求与响应写入日志、启动时不再弹 UETool 悬浮窗。\n仅 Debug 构建有效，且只在开发者工具分组里出现。</string>
     <string name="desc_dev_log_file">把日志与 HTTP 追踪写入文件，便于脱离 adb 连接后事后取证。\n位置：应用专属外部目录的 logs/ 下。\n仅在 Agent 测试模式打开时生效。</string>
 
@@ -825,7 +824,7 @@
         <item>六、Beta 7 新增测试任务</item>
         <item>49｜保存更新包\n打开可下载的更新，点「保存到下载文件夹」。再长按同一按钮选择其他可写目录。\n预期：首次保存后能在 Download 找到安装包，不自动打开安装器。再次保存无需重新下载，所选目录中有完整安装包。</item>
         <item>50｜自选目录与重试\n首次下载前长按保存按钮，先取消选目录，再选定目录。下载中断网，出现失败提示后恢复网络并重试。\n预期：取消后不下载。重试成功后仍只保存到所选目录，不弹出安装器。</item>
-        <item>51｜圆屏阅读与设置\n打开圆屏适配，进入设置选择页，滚动到首尾。再打开阅读页，滚动到底部并翻页。\n预期：选项和顶栏时钟完整可见，阅读进度随翻页更新。关闭圆屏适配后列表恢复普通布局。</item>
+        <item>51｜圆屏阅读与设置\n一键开启圆屏适配，进入设置选择页，滚动到首尾。再打开阅读页，滚动到底部并翻页。\n预期：选项和顶栏时钟完整可见，阅读进度随翻页更新。只关闭「圆屏列表」后，逐行缩放和边缘渐隐消失，弧形滚动条保留。</item>
         <item>52｜听视频与常亮\n播放带弹幕的视频，切换到听视频，分别开启和关闭前台常亮，再切回画面。\n预期：声音连续，亮屏行为符合设置，返回视频后画面和弹幕正常恢复。</item>
         <item>53｜我的互动记录与批量操作\n打开「我的」中的最近点赞和最近投币，核对记录。在支持多选的投稿列表选两条视频，尝试批量下载并取消确认。\n预期：两类记录各自正确，取消后没有新增下载任务。</item>
         <item>54｜外部视频\n在有本地视频的设备上打开缓存页，查看外部视频，选一个文件播放。\n预期：授权后能找到并播放本地视频，原有缓存仍可使用。</item>
@@ -5177,23 +5176,23 @@
         <item>720P</item>
         <item>1080P</item>
     </string-array>
-    <string name="desc_setting_round_adapt_entry">一键开启或关闭圆屏适配，也可分别调整通用页面、圆屏列表、播放器控件、视频缩放、听歌与短视频、弹窗与图片查看器。</string>
+    <string name="desc_setting_round_adapt_entry">调整通用布局、列表渐隐、顶栏、评论和看图按钮。</string>
     <string name="round_adapt_section_quick">一键操作</string>
-    <string name="round_adapt_quick_note" formatted="false">一键开启会同时打开下方全部 6 项圆屏适配，并应用推荐界面边距（横 5% / 上 3% / 下 0%）；一键关闭则全部关闭并归零边距。</string>
+    <string name="round_adapt_quick_note" formatted="false">一键开启本页 5 项，边距设为横 5%、上 3%、下 0%。一键关闭本页 5 项，边距归零。</string>
     <string name="btn_round_adapt_enable_all">一键开启圆屏适配</string>
     <string name="btn_round_adapt_disable_all">一键关闭圆屏适配</string>
     <string name="msg_round_adapt_enabled_all">已开启全部圆屏适配并应用推荐边距，可按需微调</string>
     <string name="msg_round_adapt_disabled_all">已关闭全部圆屏适配并归零界面边距</string>
     <string name="round_adapt_section_items">分项开关</string>
-    <string name="setting_round_general">通用页面与顶底栏</string>
-    <string name="desc_round_general" formatted="false">普通页面的顶栏居中并限宽，底栏向内收，底部预留 3% 安全空间。不覆盖已单独设置的开关或手动边距。</string>
-    <string name="setting_round_player_controls">播放器圆屏控件与边距</string>
-    <string name="desc_round_player_controls" formatted="false">普通播放器使用圆屏弧形按钮槽位、旧 UI 3% 内边距与内容区底部 3% 避让；未单独设过时跟随「通用页面与顶底栏」。</string>
+    <string name="setting_round_general">通用圆屏适配</string>
+    <string name="desc_round_general">底栏和弹窗避开圆弧，使用弧形滚动条。菜单、阅读、下载、伪装页、播放器控件、听歌和短视频也随此项调整。</string>
+    <string name="setting_round_topbar">顶栏居中</string>
+    <string name="desc_round_topbar">时钟在上，标题在下，操作按钮随之调整。未单独设置时跟随通用。</string>
+    <string name="setting_round_reply">评论操作居中</string>
+    <string name="desc_round_reply">将评论下方的点赞、回复等按钮整体居中。未单独设置时跟随通用。</string>
+    <string name="setting_round_image">图片查看器按钮优化</string>
+    <string name="desc_round_image">看图时页码移到顶栏，下载键移到底部正中。未单独设置时跟随通用。</string>
     <string name="setting_round_player_video_fit">视频画面内接圆缩放</string>
     <string name="desc_round_player_video_fit">普通播放器按直径等于屏宽的圆内接矩形缩小初始画面，避免四角被圆表盘裁切；关闭时按方框铺满更大画面（默认关闭）。</string>
-    <string name="setting_round_media_layout">听歌与短视频圆屏布局</string>
-    <string name="desc_round_media_layout">独立听歌页表圈进度弧、圆屏主控台与短视频页圆屏安全区；未单独设过时跟随「通用页面与顶底栏」或系统圆屏。</string>
-    <string name="setting_round_dialog_image">弹窗与图片查看器圆屏避让</string>
-    <string name="desc_round_dialog_image">缩小弹窗以避开圆弧；看图时页码移到顶栏，下载键移到底部正中。未单独设过时跟随「通用页面与顶底栏」。</string>
     <string name="round_video_fit_keywords">圆屏 视频缩放 内接圆 裁角 铺满 全屏 画面大小</string>
 </resources>

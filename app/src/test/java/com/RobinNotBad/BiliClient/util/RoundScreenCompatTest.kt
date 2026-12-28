@@ -6,6 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RoundScreenCompatTest {
+    private val pageOptions = mapOf(
+        "ui_round_topbar" to SettingsKeys.UI_ROUND_TOPBAR,
+        "ui_round_reply" to SettingsKeys.UI_ROUND_REPLY,
+        "ui_round_dialog_image" to SettingsKeys.UI_ROUND_IMAGE
+    )
+
     @Test
     fun explicitRoundModeWinsWithoutProbingTheDevice() {
         assertTrue(RoundScreenCompat.resolveMode(true) { error("显式开启不应探测设备") })
@@ -95,34 +101,18 @@ class RoundScreenCompatTest {
     }
 
     @Test
-    fun mediaRoundModePrefersExplicitSubSwitchThenGlobalThenDevice() {
-        assertTrue(RoundScreenCompat.resolveMediaRoundMode(true, false) { false })
-        assertFalse(RoundScreenCompat.resolveMediaRoundMode(false, true) { true })
-        assertTrue(RoundScreenCompat.resolveMediaRoundMode(null, true) { false })
-        assertFalse(RoundScreenCompat.resolveMediaRoundMode(null, false) { true })
-        assertTrue(RoundScreenCompat.resolveMediaRoundMode(null, null) { true })
-        assertFalse(RoundScreenCompat.resolveMediaRoundMode(null, null) { false })
-    }
-
-    @Test
-    fun dialogImageFollowsGeneralUntilExplicitlySetWithoutSavingTheFallback() {
+    fun oldDialogImageValueAffectsOnlyViewerAndRetiredSwitchesCannotOverrideGeneral() {
         val previous = SharedPreferencesUtil.sharedPreferences
         try {
             val prefs = FakeSharedPreferences()
             SharedPreferencesUtil.sharedPreferences = prefs
-            val key = SettingsKeys.UI_ROUND_DIALOG_IMAGE
-            assertEquals("ui_round_dialog_image", key)
-            assertTrue(RoundScreenCompat.resolveDialogImageRoundMode { true })
-            assertFalse(RoundScreenCompat.resolveDialogImageRoundMode { false })
-            assertFalse(prefs.contains(key))
-
-            for (enabled in listOf(false, true)) {
-                SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, !enabled)
-                SharedPreferencesUtil.putBoolean(key, enabled)
-                assertEquals(enabled, RoundScreenCompat.resolveDialogImageRoundMode {
-                    error("设过避让开关后不应再查询通用圆屏状态")
-                })
-                assertEquals(!enabled, prefs.getBoolean(SettingsKeys.UI_ROUND, enabled))
+            val legacy = listOf("player_ui_round_controls", "media_ui_round_layout", "ui_round_menu",
+                "ui_round_download", "ui_round_reading", "ui_round_disguise", "ui_round_dialog_image")
+            for (general in listOf(false, true)) {
+                legacy.forEach { SharedPreferencesUtil.putBoolean(it, !general) }
+                SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, general)
+                assertEquals(general, RoundScreenCompat.resolveRoundOption(SettingsKeys.UI_ROUND) { !general })
+                assertEquals(!general, RoundScreenCompat.resolveRoundOption(SettingsKeys.UI_ROUND_IMAGE) { general })
             }
         } finally {
             SharedPreferencesUtil.sharedPreferences = previous
@@ -130,35 +120,65 @@ class RoundScreenCompatTest {
     }
 
     @Test
-    fun applyAllRoundAdaptationsSetsAllSixSwitchesAndRecommendedPadding() {
+    fun pageOptionsFollowTheirCurrentFallbackUntilExplicitlySetAndStayIndependent() {
+        val previous = SharedPreferencesUtil.sharedPreferences
+        try {
+            for ((expectedKey, key) in pageOptions) {
+                assertEquals(expectedKey, key)
+                val prefs = FakeSharedPreferences()
+                SharedPreferencesUtil.sharedPreferences = prefs
+                assertTrue(key, RoundScreenCompat.resolveRoundOption(key) { true })
+                assertFalse(key, RoundScreenCompat.resolveRoundOption(key) { false })
+                assertFalse(key, prefs.contains(key))
+
+                for (enabled in listOf(false, true)) {
+                    SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, !enabled)
+                    SharedPreferencesUtil.putBoolean(key, enabled)
+                    val before = prefs.getAll()
+                    assertEquals(key, enabled, RoundScreenCompat.resolveRoundOption(key) {
+                        error("显式设置 $key 后不应再查询默认状态")
+                    })
+                    for (other in pageOptions.values - key) {
+                        assertEquals("$key 不应影响 $other", !enabled,
+                            RoundScreenCompat.resolveRoundOption(other) { !enabled })
+                    }
+                    assertEquals("读取 $key 或其他开关不应改写偏好", before, prefs.getAll())
+                }
+            }
+        } finally {
+            SharedPreferencesUtil.sharedPreferences = previous
+        }
+    }
+
+    @Test
+    fun quickActionsChangeOnlyFiveOptionsAndPaddingAndNeverTouchVideoFit() {
         val previous = SharedPreferencesUtil.sharedPreferences
         try {
             val prefs = FakeSharedPreferences()
             SharedPreferencesUtil.sharedPreferences = prefs
 
+            val layout = pageOptions.values + SettingsKeys.UI_ROUND
+            val switches = layout + SettingsKeys.UI_ROUND_LIST_EFFECT
+            val padding = listOf(SettingsKeys.PADDING_H, SettingsKeys.PADDING_TOP, SettingsKeys.PADDING_BOTTOM)
+            val fit = SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT
             RoundScreenCompat.applyAllRoundAdaptations(true)
-            assertTrue(prefs.getBoolean(SettingsKeys.UI_ROUND, false))
-            assertTrue(prefs.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, false))
-            assertTrue(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, false))
-            assertTrue(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, false))
-            assertTrue(prefs.getBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, false))
-            assertTrue(prefs.getBoolean(SettingsKeys.UI_ROUND_DIALOG_IMAGE, false))
-            assertTrue(RoundScreenCompat.isPlayerRoundVideoFitEnabled())
-            assertEquals(5, prefs.getInt(SettingsKeys.PADDING_H, -1))
-            assertEquals(3, prefs.getInt(SettingsKeys.PADDING_TOP, -1))
-            assertEquals(0, prefs.getInt(SettingsKeys.PADDING_BOTTOM, -1))
-
-            RoundScreenCompat.applyAllRoundAdaptations(false)
-            assertFalse(prefs.getBoolean(SettingsKeys.UI_ROUND, true))
-            assertFalse(prefs.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, true))
-            assertFalse(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_CONTROLS, true))
-            assertFalse(prefs.getBoolean(SettingsKeys.PLAYER_UI_ROUND_VIDEO_FIT, true))
-            assertFalse(prefs.getBoolean(SettingsKeys.MEDIA_UI_ROUND_LAYOUT, true))
-            assertFalse(prefs.getBoolean(SettingsKeys.UI_ROUND_DIALOG_IMAGE, true))
+            assertEquals((switches + padding).toSet(), prefs.all.keys)
+            for (key in switches) assertTrue(key, prefs.getBoolean(key, false))
+            assertEquals(listOf(5, 3, 0), padding.map { prefs.getInt(it, -1) })
             assertFalse(RoundScreenCompat.isPlayerRoundVideoFitEnabled())
-            assertEquals(0, prefs.getInt(SettingsKeys.PADDING_H, -1))
-            assertEquals(0, prefs.getInt(SettingsKeys.PADDING_TOP, -1))
-            assertEquals(0, prefs.getInt(SettingsKeys.PADDING_BOTTOM, -1))
+
+            SharedPreferencesUtil.putBoolean(fit, true)
+            RoundScreenCompat.resetRoundLayout()
+            for (key in layout) assertFalse(key, prefs.getBoolean(key, true))
+            assertTrue(prefs.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, false))
+            assertTrue(RoundScreenCompat.isPlayerRoundVideoFitEnabled())
+            assertEquals(listOf(0, 0, 0), padding.map { prefs.getInt(it, -1) })
+
+            RoundScreenCompat.applyAllRoundAdaptations(true)
+            RoundScreenCompat.applyAllRoundAdaptations(false)
+            for (key in switches) assertFalse(key, prefs.getBoolean(key, true))
+            assertTrue(RoundScreenCompat.isPlayerRoundVideoFitEnabled())
+            assertEquals(listOf(0, 0, 0), padding.map { prefs.getInt(it, -1) })
         } finally {
             SharedPreferencesUtil.sharedPreferences = previous
         }

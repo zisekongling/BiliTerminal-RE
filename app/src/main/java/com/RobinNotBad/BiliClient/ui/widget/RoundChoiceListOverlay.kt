@@ -40,7 +40,7 @@ import java.util.WeakHashMap
 /**
  * Wear OS 风格圆屏列表与滚动阅读叠加层（26.12.26）。
  *
- * 满圆视口、渐隐和弧形条仅在「圆屏适配」开启时挂载；逐行曲率缩放另读「圆屏列表」开关：
+ * 通用适配控制弧形滚动条与安全留白；圆屏列表控制渐隐和曲率。两者都开时才延伸到顶栏后：
  * 1. [install]：用于单列卡片 `RecyclerView`（兼容直挂在 `RelativeLayout` 或包在
  *    `activity_simple_refresh.xml` 的 `LinearLayout`/`SwipeRefreshLayout` 内）；
  *    去掉 `layout_below="@id/top"` 让列表铺满整圆（`clipToPadding = false`），
@@ -76,20 +76,20 @@ object RoundChoiceListOverlay {
         val top = parent.findViewById<View>(R.id.top) ?: return
         owned[recyclerView] = true
 
-        // 1. 移除外层容器的 layout_below，让列表直通圆盘顶底边缘，消除水平硬切线
-        promoteToFullBleed(host)
+        // 1. 不渐隐时，列表仍排在顶栏下方，避免内容与标题叠印。
+        val listEffect = RoundListPreferences.isEnabled(activity)
+        if (listEffect) promoteToFullBleed(host)
         recyclerView.clipToPadding = false
         recyclerView.clipChildren = false
         recyclerView.isVerticalScrollBarEnabled = false
         recyclerView.overScrollMode = View.OVER_SCROLL_ALWAYS
 
         // 仅开列表曲率时预布局相邻屏外行，防止缩小时边缘卡片突然闪出。
-        val listEffect = RoundListPreferences.isEnabled(activity)
         (recyclerView.layoutManager as? CustomLinearManager)?.roundListSpacing = listEffect
 
         // 2. 按背景模式选择纯色遮罩或 DST_OUT 透明渐隐，并挂接物理边缘弧形滚动条
         val (style, hasBackdrop) = resolveStyle(activity)
-        val fadeController = installFadeController(activity, parent, host, top, style.scrimMode)
+        val fadeController = if (listEffect) installFadeController(activity, parent, host, top, style.scrimMode) else null
         applyTopbarStyle(top, style, hasBackdrop)
         val scrollbarHost = resolveScrollbarHost(activity, parent)
         val scrollbarOverlay = attachArcScrollbar(activity, scrollbarHost, style) {
@@ -205,7 +205,7 @@ object RoundChoiceListOverlay {
         val listEffect = RoundListPreferences.isEnabled(activity)
         if (!RoundScreenCompat.isRoundModeEnabled(activity)) {
             // 设置主页的组卡片在 ScrollView 内还有一层容器，不能交给全局扫描按整组缩放。
-            // 只挂曲率变换，不需要满圆布局、额外 padding、渐隐遮罩或弧形滚动条。
+            // 在原视口挂曲率与渐隐，不改变布局或安装弧形滚动条。
             if (listEffect && fisheyeContainer != null) {
                 installListOnlyScroll(activity, scrollView, fisheyeContainer)
             }
@@ -216,7 +216,7 @@ object RoundChoiceListOverlay {
         val top = parent.findViewById<View>(R.id.top) ?: return
         owned[scrollView] = true
 
-        promoteToFullBleed(host)
+        if (listEffect) promoteToFullBleed(host)
         scrollView.clipToPadding = false
         scrollView.clipChildren = false
         scrollView.isVerticalScrollBarEnabled = false
@@ -227,7 +227,7 @@ object RoundChoiceListOverlay {
         }
 
         val (style, hasBackdrop) = resolveStyle(activity)
-        val fadeController = installFadeController(activity, parent, host, top, style.scrimMode)
+        val fadeController = if (listEffect) installFadeController(activity, parent, host, top, style.scrimMode) else null
         applyTopbarStyle(top, style, hasBackdrop)
         val scrollbarHost = resolveScrollbarHost(activity, parent)
         val scrollbarOverlay = attachArcScrollbar(activity, scrollbarHost, style) {
@@ -312,6 +312,7 @@ object RoundChoiceListOverlay {
     private fun installListOnlyScroll(activity: Activity, scrollView: ScrollView, container: ViewGroup) {
         val parent = activity.window.decorView
         owned[scrollView] = true
+        if (scrollView is RoundEdgeHost) scrollView.roundEdges = RoundEdges(scrollView, listEffect = true)
         container.clipChildren = false
         container.clipToPadding = false
         val spacing = RoundChoiceListMath.RowSpacing()
@@ -499,8 +500,8 @@ object RoundChoiceListOverlay {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        val topIndex = parent.indexOfChild(top)
-        parent.addView(scrim, topIndex.coerceAtLeast(0), lp)
+        // XML 中顶栏可能先于列表声明；先将遮罩放到列表上层，再把顶栏置前。
+        parent.addView(scrim, lp)
         top.bringToFront()
         return scrim
     }
@@ -684,7 +685,7 @@ object RoundChoiceListOverlay {
         val parent: View,
         val top: View,
         val swipe: SwipeRefreshLayout?,
-        val fadeController: FadeController,
+        val fadeController: FadeController?,
         val scrollbarHost: ViewGroup,
         val scrollbarOverlay: ArcScrollbarOverlayView,
         val useNearestEdge: Boolean,
@@ -705,7 +706,7 @@ object RoundChoiceListOverlay {
         val scrollView: ScrollView,
         val parent: View,
         val top: View,
-        val fadeController: FadeController,
+        val fadeController: FadeController?,
         val scrollbarHost: ViewGroup,
         val scrollbarOverlay: ArcScrollbarOverlayView,
         val horizontalInsetRatio: Float,
@@ -776,16 +777,19 @@ object RoundChoiceListOverlay {
 
     private fun syncListPaddingAndScrim(state: ListState) {
         if (state.parent.height <= 0 || state.recyclerView.height <= 0) return
-        val edges = state.viewport.sync(state.activity, state.parent, state.top, state.recyclerView, state.swipe)
-        state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
+        val edges = state.viewport.sync(
+            state.activity, state.parent, state.top, state.recyclerView, state.swipe, behindTitle = state.listEffect
+        )
+        state.fadeController?.updateHeights(edges.topFade, edges.bottomFade)
     }
 
     private fun syncScrollPaddingAndScrim(state: ScrollState) {
         if (state.parent.height <= 0 || state.scrollView.height <= 0) return
         val edges = state.viewport.sync(
-            state.activity, state.parent, state.top, state.scrollView, horizontalInsetRatio = state.horizontalInsetRatio
+            state.activity, state.parent, state.top, state.scrollView,
+            horizontalInsetRatio = state.horizontalInsetRatio, behindTitle = state.listEffect
         )
-        state.fadeController.updateHeights(edges.topFade, edges.bottomFade)
+        state.fadeController?.updateHeights(edges.topFade, edges.bottomFade)
     }
 
     /** 按条目离屏幕圆心距离做等比缩放与淡出，并用 RowSpacing 闭合行距。 */

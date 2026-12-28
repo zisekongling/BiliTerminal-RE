@@ -56,14 +56,15 @@ open class RoundRecyclerView @JvmOverloads constructor(
 }
 
 /** 按设置页的尺寸扩展滚动区域，不拆卸已挂载的翻页容器，也不移动固定底栏。 */
-class RoundEdges internal constructor(view: View) {
-    private val mask = RoundChoiceListOverlay.EdgeMask()
+class RoundEdges internal constructor(view: View, private val listEffect: Boolean) {
+    private val mask = if (listEffect) RoundChoiceListOverlay.EdgeMask() else null
     private val viewport = RoundChoiceListOverlay.Viewport(view.paddingTop, view.paddingBottom)
     private var fullPage = false
     private var topFade = 0
     private var bottomFade = 0
 
     internal inline fun draw(view: ViewGroup, canvas: Canvas, content: () -> Unit) {
+        val mask = mask ?: return content()
         // 固定页签和弹层只在还能滚动的一侧渐隐，首末项仍能完整露出。
         val top: Int
         val bottom: Int
@@ -106,7 +107,8 @@ class RoundEdges internal constructor(view: View) {
         if (host !== view && host !== swipe && !pager && !listColumn) return
         // 固定页签、相册工具条等仍占用上方空间，只把下端延伸到可用边缘。
         val anchored = lp.rules[RelativeLayout.BELOW] == R.id.top || RoundChoiceListOverlay.isPromoted(host)
-        val expand = anchored && lp.topMargin == 0 && (offset == 0 || pager)
+        // 渐隐关闭时保留顶栏下方的约束，避免滚动文字和固定标题叠印。
+        val expand = listEffect && anchored && lp.topMargin == 0 && (offset == 0 || pager)
         RoundChoiceListOverlay.promoteToFullBleed(host, expand)
         if (expand) {
             if (root.indexOfChild(top) < root.indexOfChild(host)) top.bringToFront()
@@ -124,7 +126,6 @@ class RoundEdges internal constructor(view: View) {
         fullPage = true
         topFade = spec.topFade
         bottomFade = spec.bottomFade
-        mask.update(view.height, topFade, bottomFade)
         RoundChoiceListOverlay.syncRoundEdgeScrollbar(activity, view, root)
     }
 }
