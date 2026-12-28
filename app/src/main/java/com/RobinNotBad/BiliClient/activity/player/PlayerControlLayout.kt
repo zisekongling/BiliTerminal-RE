@@ -68,7 +68,7 @@ internal val PlayerActivity.strictStyle: Boolean get() = UiStyle.isStrict()
 
 /** 槽位布局和容量计算都接收 dp，统一按当前窗口的严格档尺寸换算。 */
 internal val PlayerActivity.sideCellDp: Float
-    get() = if (strictStyle) resources.getDimension(R.dimen.strict_player_side_button_size) / resources.displayMetrics.density else 26f
+    get() = if (strictStyle) resources.getDimension(R.dimen.strict_player_side_button_size) / resources.displayMetrics.density else 28f
 
 /** 严格 M3 底栏专用按钮尺寸（比侧栏及通用按钮紧凑，降低底栏占位）。 */
 private val PlayerActivity.strictBottomCellDp: Float
@@ -354,7 +354,7 @@ private fun PlayerActivity.initButtonSlots() {
     val sideIcon = if (strictStyle) {
         resources.getDimension(R.dimen.strict_player_side_icon_size) / resources.displayMetrics.density
     } else {
-        24f
+        sideCellDp
     }
     slots.bind(
         PlayerUiLayout.Region.LEFT, left_column_slots, left_group_scroll, left_group_slots,
@@ -367,8 +367,8 @@ private fun PlayerActivity.initButtonSlots() {
         if (strictStyle) PlayerButtonSlots.IconAlign.CENTER else PlayerButtonSlots.IconAlign.END
     )
     // 底栏保留横向滚动，窄屏可滑到两侧的全部槽位。
-    val bottomWidth = if (strictStyle) strictBottomCellDp else 30f
-    val bottomHeight = if (strictStyle) strictBottomCellDp else 35f
+    val bottomWidth = if (strictStyle) strictBottomCellDp else 32f
+    val bottomHeight = if (strictStyle) strictBottomCellDp else 37f
     val iconWidth = if (strictStyle) strictBottomIconDp else bottomWidth
     val iconHeight = if (strictStyle) strictBottomIconDp else bottomHeight
     val gap = if (strictStyle) 2f else 3f
