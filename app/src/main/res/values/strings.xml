@@ -1774,6 +1774,7 @@
     <string name="msg_cache_segments_batch_partial">片段标记更新完成：成功 %1$d 条，失败 %2$d 条</string>
     <string name="msg_cache_segments_batch_skipped_external">没有可更新的本机缓存条目</string>
     <string name="msg_favorite_action_failed">收藏操作失败：</string>
+    <string name="msg_favorite_operation_unconfirmed">收藏操作结果尚未确认，请重新进入收藏夹核对</string>
     <string name="msg_cache_external_move_blocked">外部缓存不能加入文件夹</string>
     <string name="msg_cache_external_readonly">这条缓存在别的分支的目录里，只能播放；删除请到那个版本操作</string>
     <string name="msg_cache_deleted_skipped_external">已删除 %1$d 条，跳过 %2$d 条外部缓存</string>

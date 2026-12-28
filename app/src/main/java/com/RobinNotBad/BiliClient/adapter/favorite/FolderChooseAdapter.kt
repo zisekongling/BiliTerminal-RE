@@ -1,9 +1,6 @@
 package com.RobinNotBad.BiliClient.adapter.favorite
 
-import com.RobinNotBad.BiliClient.util.UiText
-
 import android.app.Activity
-import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -14,23 +11,29 @@ import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.ToolsUtil
+import com.RobinNotBad.BiliClient.util.UiText
 import com.google.android.material.card.MaterialCardView
+import java.lang.ref.WeakReference
 
-class FolderChooseAdapter(
-    private val context: Context,
+internal class FolderChooseAdapter(
+    private val context: Activity,
     private val folderList: ArrayList<String>,
     private val mediaIdList: ArrayList<Long>,
     private val chooseState: ArrayList<Boolean>,
     private val countList: ArrayList<Int>,
     private val maxCountList: ArrayList<Int>,
-    private val aid: Long
+    private val aid: Long,
+    private val accountGeneration: Long,
+    restoredOutcome: FavoritePickerOutcome?,
+    private val onRequestFinished: (addedSuccessfully: Boolean) -> Unit,
 ) : RecyclerView.Adapter<FolderChooseAdapter.FolderHolder>() {
 
-    var adding: Boolean = false
-    var added: Boolean = false
-    var changed: Boolean = false
+    private val selection = FavoritePickerState(chooseState, countList, restoredOutcome)
+    val adding: Boolean get() = selection.pending != null
+    val outcome: FavoritePickerOutcome? get() = selection.outcome
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): FolderHolder {
         val view = LayoutInflater.from(this.context).inflate(R.layout.cell_folder_choose, parent, false)
@@ -38,114 +41,88 @@ class FolderChooseAdapter(
     }
 
     override fun onBindViewHolder(holder: FolderHolder, position: Int) {
-        if (position < 0 || position >= folderList.size)
-            return
-        if (position >= chooseState.size || position >= mediaIdList.size)
-            return
-        if (position >= countList.size || position >= maxCountList.size)
-            return
+        if (position !in folderList.indices || position !in chooseState.indices || position !in mediaIdList.indices ||
+            position !in countList.indices || position !in maxCountList.indices) return
 
         val cardView = holder.itemView as MaterialCardView
-
         holder.folder_name.text = folderList[position]
         holder.count.text = countList[position].toString() + "/" + maxCountList[position]
-        setCardView(cardView, chooseState[position])
-
+        renderCard(cardView, position)
         holder.itemView.setOnClickListener {
-            if (!adding && position < chooseState.size && position < mediaIdList.size) {
-                adding = true
-                cardView.strokeColor = ColorScheme.withPrimaryAlpha(0x99)
-                cardView.strokeWidth = ToolsUtil.dp2px(1f)
-
-                if (chooseState[position]) {
-                    CenterThreadPool.run {
-                        try {
-                            val result = FavoriteApi.deleteFavorite(aid, mediaIdList[position])
-                            adding = false
-                            if (result == 0) {
-                                chooseState[position] = false
-                                (context as Activity).runOnUiThread { setCardView(cardView, false) }
-                                changed = true
-                            } else
-                                (context as Activity).runOnUiThread {
-                                    MsgUtil.showMsg(UiText.fmt(UiText.of("删除失败！错误码：%1\$s"), result))
-                                    setCardView(cardView, true)
-                                }
-                        } catch (e: Exception) {
-                            // 失败必须复位「添加中」锁并还原描边：旧实现只 printStackTrace，adding 永远停在
-                            // true、这一行描边卡在临时半透明主色，从此点不动（只能退出重进）。
-                            onRequestFailed(cardView, chooseState[position], e)
-                        }
-                    }
-                } else {
-                    cardView.strokeColor = ColorScheme.DIVIDER
-                    cardView.strokeWidth = ToolsUtil.dp2px(0.1f)
-                    CenterThreadPool.run {
-                        try {
-                            val result = FavoriteApi.addFavorite(aid, mediaIdList[position])
-                            adding = false
-                            if (result == 0) {
-                                chooseState[position] = true
-                                (context as Activity).runOnUiThread { setCardView(cardView, true) }
-                                changed = true
-                                added = true
-                            } else
-                                (context as Activity).runOnUiThread {
-                                    MsgUtil.showMsg(UiText.fmt(UiText.of("添加失败！错误码：%1\$s"), result))
-                                    setCardView(cardView, false)
-                                }
-                            if (SharedPreferencesUtil.getBoolean("fav_single", false))
-                                (context as Activity).finish()
-                        } catch (e: Exception) {
-                            onRequestFailed(cardView, chooseState[position], e)
-                        }
-                    }
-                }
-            }
+            // 回收后的 holder 不能继续使用绑定时的位置；完成回调也只通知实际变更项。
+            val index = holder.bindingAdapterPosition
+            if (index !in mediaIdList.indices || context.isFinishing || context.isDestroyed ||
+                NetWorkUtil.getAccountGeneration() != accountGeneration) return@setOnClickListener
+            val operation = selection.begin(index) ?: return@setOnClickListener
+            renderCard(cardView, index)
+            dispatchRequest(WeakReference(this), aid, mediaIdList[index], accountGeneration, operation)
         }
-
     }
 
-    override fun getItemCount(): Int {
-        return folderList.size
-    }
+    override fun getItemCount(): Int = folderList.size
 
     class FolderHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         val folder_name: TextView = itemView.findViewById(R.id.text)
         val count: TextView = itemView.findViewById(R.id.text_count)
     }
 
-    /**
-     * 请求失败时的收尾：复位「添加中」锁，并把这一行描边还原成它当前的真实状态。
-     *
-     * 参数 state 传 chooseState[position] 而不是写死 true/false：删除失败该行仍是已收藏、
-     * 添加失败该行仍未收藏，两边的正确描边正好相反，由状态本身决定才不会写反。
-     */
-    private fun onRequestFailed(cardView: MaterialCardView, state: Boolean, e: Exception) {
-        adding = false
-        val activity = context as? Activity ?: return
-        activity.runOnUiThread {
-            setCardView(cardView, state)
-            MsgUtil.err(context.getString(R.string.msg_favorite_action_failed), e)
+    private fun renderCard(card: MaterialCardView, position: Int) {
+        val selected = chooseState[position]
+        val pending = selection.pending?.position == position
+        card.strokeColor = when {
+            pending && selected -> ColorScheme.withPrimaryAlpha(0x99)
+            pending -> ColorScheme.DIVIDER
+            selected -> ColorScheme.PRIMARY
+            else -> ColorScheme.BORDER
         }
+        card.strokeWidth = ToolsUtil.dp2px(if (selected) 1f else 0.1f)
     }
 
-    private fun setCardView(cardView: MaterialCardView, bool: Boolean) {
-        if (bool) {
-            cardView.strokeColor = ColorScheme.PRIMARY
-            cardView.strokeWidth = ToolsUtil.dp2px(1f)
-        } else {
-            cardView.strokeColor =
-                ColorScheme.BORDER
-            cardView.strokeWidth = ToolsUtil.dp2px(0.1f)
+    /** 主线程提交状态、清请求锁、更新当前行；已退出或旧账号的回调不再碰界面。 */
+    private fun completeRequest(operation: FavoritePickerState.Operation, result: Int?, error: Exception?): Boolean {
+        val current = !context.isFinishing && !context.isDestroyed && NetWorkUtil.getAccountGeneration() == accountGeneration
+        val success = current && result == 0 && error == null
+        if (!selection.complete(operation, success)) return false
+        if (current) {
+            notifyItemChanged(operation.position)
+            if (error != null) MsgUtil.err(context.getString(R.string.msg_favorite_action_failed), error)
+            else if (!success && result != null) {
+                val template = if (operation.add) "添加失败！错误码：%1\$s" else "删除失败！错误码：%1\$s"
+                MsgUtil.showMsg(UiText.fmt(UiText.of(template), result))
+            }
         }
+        if (!context.isFinishing && !context.isDestroyed) onRequestFinished(success && operation.add)
+        return current
     }
 
-    fun isAllDeleted(): Boolean {
-        for (b in chooseState) {
-            if (b)
-                return false
+    companion object {
+        /** 网络线程只持有弱引用，不因慢响应延长已经退出/重建的 Activity 生命周期。 */
+        private fun dispatchRequest(
+            owner: WeakReference<FolderChooseAdapter>,
+            aid: Long,
+            mediaId: Long,
+            generation: Long,
+            operation: FavoritePickerState.Operation,
+        ) {
+            CenterThreadPool.run {
+                var result: Int? = null
+                var error: Exception? = null
+                try {
+                    if (NetWorkUtil.getAccountGeneration() == generation) {
+                        result = if (operation.add) FavoriteApi.addFavorite(aid, mediaId)
+                            else FavoriteApi.deleteFavorite(aid, mediaId)
+                    }
+                } catch (e: Exception) {
+                    error = e
+                }
+                CenterThreadPool.runOnUiThread {
+                    val applied = owner.get()?.completeRequest(operation, result, error) == true
+                    if (!applied && NetWorkUtil.getAccountGeneration() == generation && (result == 0 || error != null)) {
+                        // 返回超时或重建后才收到回包：不操作旧界面，下次进详情靠服务端重新核对。
+                        TerminalContext.getInstance().invalidateCachedVideo(aid, null)
+                    }
+                }
+            }
         }
-        return true
     }
 }
