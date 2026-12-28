@@ -503,6 +503,14 @@ public class WatchBarsTest {
                                     && !RectF.intersects(cardBox, topBox) && !RectF.intersects(cardBox, bottomBox),
                             "真实视频卡被遮挡或垂直裁切：" + cardBox + " top=" + topBox + " bottom=" + bottomBox);
                     DisplayMetrics metrics = checkedMetrics(a, shape, dp, dpi);
+                    // #854：紧凑缓存操作栏不足 12dp 时仍然是固定栏，不能撤掉物理圆屏的底部安全距。
+                    // 否则所有动作（含更多）会被左右求弦压成 0 宽。
+                    if (adapted) {
+                        int bottomInset = a.findViewById(android.R.id.content).getPaddingBottom();
+                        int expected = (int) (metrics.heightPixels
+                                * com.RobinNotBad.BiliClient.util.view.RoundInsets.ROUND_EXTRA_BOTTOM_RATIO);
+                        check(bottomInset >= expected, "可见缓存底栏丢失圆屏底部安全距：" + bottomInset + " < " + expected);
+                    }
                     int visibleActions = 0;
                     if (bar instanceof android.view.ViewGroup) {
                         android.view.ViewGroup group = (android.view.ViewGroup) bar;
