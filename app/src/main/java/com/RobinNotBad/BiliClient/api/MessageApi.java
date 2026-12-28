@@ -267,6 +267,13 @@ public class MessageApi {
         return merged;
     }
 
+    // 消息页只使用头像、昵称和 mid；真实粉丝数在个人主页另取，不是消息行能显示的必要字段。
+    static UserInfo parseLikeUser(JSONObject user) throws JSONException {
+        return new UserInfo(user.getLong("mid"), user.getString("nickname"),
+                user.getString("avatar"), "", user.optInt("fans", 0), 0, 0,
+                user.getBoolean("follow"), "", 0, "", 0);
+    }
+
     private static Pair<MessageCard.Cursor, List<MessageCard>> getLikeMsg(
             long id, long time, boolean includeLatest) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/msgfeed/like?platform=web&build=0&mobi_app=web"
@@ -285,9 +292,7 @@ public class MessageApi {
                 ArrayList<UserInfo> userList = new ArrayList<>();
                 for (int j = 0; j < object.getJSONArray("users").length(); j++) {
                     JSONObject userArrayInfo = ((JSONObject) object.getJSONArray("users").get(j));
-                    userList.add(new UserInfo(userArrayInfo.getLong("mid"), userArrayInfo.getString("nickname"),
-                            userArrayInfo.getString("avatar"), "", userArrayInfo.getInt("fans"), 0, 0,
-                            userArrayInfo.getBoolean("follow"), "", 0, "", 0));
+                    userList.add(parseLikeUser(userArrayInfo));
                 }
 
                 likeInfo.id = object.getLong("id");
