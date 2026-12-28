@@ -72,6 +72,54 @@ class ReplyLinkJoinerTest {
     }
 
     @Test
+    fun 斜杠结尾的地址后换行出现完整链接时各自独立() {
+        val first = "https://a.com/"
+        val second = "https://b.com/"
+        val text = "$first\n$second"
+        val links = ReplyLinkJoiner.find(text, StringUtil.URL_PATTERN)
+        assertEquals(
+            listOf(
+                ReplyLinkJoiner.Link(0, first.length, first),
+                ReplyLinkJoiner.Link(first.length + 1, text.length, second)
+            ),
+            links
+        )
+    }
+
+    @Test
+    fun 缩进换行后较长的完整链接不能当成前一条的尾巴() {
+        val first = "https://a.com/"
+        val second = "http://b.com/" + "x".repeat(80)
+        val text = "$first\r\n  $second"
+        assertEquals(listOf(first, second), urls(text))
+    }
+
+    @Test
+    fun 现有正则支持的其他协议也保留独立链接() {
+        val text = "https://a.com/\nftp://b.com/\nfile:///dir/a.txt"
+        assertEquals(listOf("https://a.com/", "ftp://b.com/", "file:///dir/a.txt"), urls(text))
+    }
+
+    @Test
+    fun 合法折行拼完后仍能识别下一条完整链接() {
+        val text = "https://a.com/\npath/\nhttps://b.com/\nindex.html"
+        val links = ReplyLinkJoiner.find(text, StringUtil.URL_PATTERN)
+        assertEquals(listOf("https://a.com/path/", "https://b.com/index.html"), links.map { it.url })
+        assertEquals(text.indexOf("\nhttps://b.com/"), links[0].end)
+        assertEquals(links[0].end + 1, links[1].start)
+        assertEquals(text.length, links[1].end)
+    }
+
+    @Test
+    fun 续写候选含独立链接时不生成重叠区间() {
+        val text = "https://a.com/\n?next=https://b.com/"
+        val links = ReplyLinkJoiner.find(text, StringUtil.URL_PATTERN)
+        assertEquals(listOf("https://a.com/", "https://b.com/"), links.map { it.url })
+        assertTrue(links[0].end <= links[1].start)
+        assertEquals("https://b.com/", text.substring(links[1].start, links[1].end))
+    }
+
+    @Test
     fun 没有链接时返回空表() {
         assertTrue(ReplyLinkJoiner.find("这段正文没有任何链接", StringUtil.URL_PATTERN).isEmpty())
         assertTrue(ReplyLinkJoiner.find("", StringUtil.URL_PATTERN).isEmpty())
