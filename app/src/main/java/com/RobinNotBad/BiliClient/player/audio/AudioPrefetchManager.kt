@@ -198,7 +198,7 @@ object AudioPrefetchManager {
             val effectiveTrack = if (track.cid <= 0L) track.copy(cid = resolved.cid) else track
             cacheToDisk(context, effectiveTrack, resolved.urls)
         } catch (t: Throwable) {
-            Logu.d(TAG, "预取跳过（静默）：${t.message}")
+            Logu.d(TAG, "预取跳过（静默）：${AudioSourceFailure.from(t)}")
         }
     }
 
@@ -233,7 +233,7 @@ object AudioPrefetchManager {
             }
         } catch (t: Throwable) {
             tmpFile.delete()
-            Logu.d(TAG, "音频预缓存失败：$key ${t.message}")
+            Logu.d(TAG, "音频预缓存失败：$key ${AudioSourceFailure.from(t)}")
         } finally {
             inFlightKeys.remove(key)
         }
