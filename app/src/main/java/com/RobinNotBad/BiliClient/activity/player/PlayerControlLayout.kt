@@ -55,6 +55,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -272,7 +273,7 @@ private fun PlayerActivity.initButtonSlots() {
     // （尺寸、半径、弧进度全按它算，构造后不再更新），而 onCreate 里 screen_round
     // 的赋值在 initButtonSlots 之后，不在这里补读一次就会拿到默认的 false，
     // 于是圆屏手表按方屏布局摆按钮，底栏（y=252dp）直接掉到屏幕外。
-    screen_round = SharedPreferencesUtil.getBoolean("player_ui_round", false)
+    screen_round = RoundScreenCompat.isRoundModeEnabled(this)
     // 判据只有一个入口（[PlayerUiSwitch]）：总闸关着时这里恒为 false，设备上残留的
     // player_ui_new=true 一律不算数，走的还是下面那套旧按钮池。
     if (PlayerUiSwitch.isNewUiEnabled()) {
@@ -1123,7 +1124,7 @@ internal fun PlayerActivity.initUI() {
     // 26.11.06 起按钮显不显示由用户布局决定（放没放进槽位），不再有「显示××按钮」开关
     btn_rotate.visibility = View.VISIBLE
 
-    screen_round = SharedPreferencesUtil.getBoolean("player_ui_round", false)
+    screen_round = RoundScreenCompat.isRoundModeEnabled(this)
     if (screen_round && !PlayerUiSwitch.isNewUiEnabled()) {
         val padding = (screen_width * 0.03).toInt()
 
