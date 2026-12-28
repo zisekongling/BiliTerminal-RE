@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.ui.widget
 import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.ViewGroup
 
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -26,6 +27,23 @@ class RotaryRecyclerView @JvmOverloads constructor(
 
     init {
         setItemViewCacheSize(PerformanceManager.getRecyclerViewCacheSize())
+    }
+
+    // 长短评论混排时，默认的 FOCUS_AFTER_DESCENDANTS 会在每格表冠滚动后重新找子控件，
+    // RecyclerView 为了让新焦点可见发起另一段动画，可能把正在读的评论又拉回去。
+    // 仅评论阅读列表开启；普通列表及用户主动的焦点导航不改变。
+    internal var preserveReadingPositionOnRotary = false
+
+    /** 自动接续页面表冠焦点时只选容器，不让某个列表子控件触发自动滚动。 */
+    internal fun requestPageReadingFocus(): Boolean {
+        if (hasFocus()) return true
+        val previous = descendantFocusability
+        return try {
+            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            requestFocus()
+        } finally {
+            descendantFocusability = previous
+        }
     }
 
     internal var canLoadNext: () -> Boolean = { false }
@@ -70,12 +88,12 @@ class RotaryRecyclerView @JvmOverloads constructor(
                 { dispatchFrameworkScroll(event) }
             ) { smoothScrollBy(0, it) }
         }
-        if (RotaryEncoderSupport.handle(
-                this, event,
-                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
-                requestFocus = true
-            ) { smoothScrollBy(0, it) }
-        ) return true
+        if (handleAppRotaryEvent(event, RotaryEncoderSupport.multipleOf(
+                com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this))) return true
         return dispatchFrameworkScroll(event)
     }
+
+    internal fun handleAppRotaryEvent(event: MotionEvent, multiple: Float): Boolean =
+        RotaryEncoderSupport.handle(this, event, multiple,
+            requestFocus = !preserveReadingPositionOnRotary) { smoothScrollBy(0, it) }
 }
