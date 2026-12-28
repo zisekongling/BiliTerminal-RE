@@ -236,7 +236,7 @@ class SettingsAdapter(
             is TitleHolder -> holder.bind(settingSection)
             is NoteHolder -> holder.bind(settingSection)
             is DividerHolder -> {}
-            is ChooseHolder -> holder.bind(settingSection)
+            is ChooseHolder -> holder.bind(settingSection, onSettingChanged)
             is InputHolder -> holder.bind(settingSection)
             is PairInputHolder -> holder.bind(settingSection)
             is TripleInputHolder -> holder.bind(settingSection)
@@ -448,7 +448,7 @@ class SettingsAdapter(
         /** 当前这一次 bind 绑的是哪个键；监听器里据此跳过「别的行留下的旧监听器」触发。 */
         private var boundId: String? = null
 
-        fun bind(settingSection: SettingSection) {
+        fun bind(settingSection: SettingSection, onChanged: ((String, Boolean) -> Unit)? = null) {
             if (SettingText.resolve(itemView.context, settingSection.desc).isNullOrEmpty())
                 desc.visibility = View.GONE
             else {
@@ -477,6 +477,7 @@ class SettingsAdapter(
                 // 兜底：万一还是被旧监听器串到了别的行，宁可本次不写，也不污染存档
                 if (boundId != settingSection.id) return@setOnCheckedChangeListener
                 SharedPreferencesUtil.putBoolean(settingSection.id, isChecked)
+                onChanged?.invoke(settingSection.id, isChecked)
             }
         }
     }

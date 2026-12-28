@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **播放器折叠摘要**。按选项类型和实际默认值统计「已改」，解码单选往返切换会立即刷新，保留显式保存的偏好。L0 已验默认值往返与其他项计数，人工复测见 [H04](handoff-261219-settings-reorg.md)。
+
 - **26.12.28 签名构建内存不足**。运行 `52124169389` 中两个版本的 Kotlin 编译重叠，普通版耗尽堆内存。改为普通版、共存版依次调用 Gradle，每次仅用一个 worker，任一失败即停止。
 
 - **圆屏渐隐兼容 Android 4.4**。API 19、20 使用带 flags 的 `Canvas.saveLayer`，API 21 起保留原调用。普通版、共存版各 126 项相关单测通过，发行包 DEX 均保留版本判断和旧重载。未验证：Android 4.4 实际绘制。首次模拟器安装空间不足，独立 API 19 分区已装入 26122412，但 AndroidJUnitRunner 启动时报 `NoClassDefFoundError: androidx.tracing.Trace`，未执行 `maskDrawsOnLegacyCanvas`。请在 4.4 设备开启圆屏适配并关闭省电模式，滚动菜单和评论，检查无闪退且两端渐隐。

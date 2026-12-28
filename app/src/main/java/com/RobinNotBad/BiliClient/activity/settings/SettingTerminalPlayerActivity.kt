@@ -15,7 +15,6 @@ import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 /** 原「完整设置」入口。每个任务复用本页，返回时保留上一级位置和已展开的选项。 */
 class SettingTerminalPlayerActivity : RefreshListActivity() {
@@ -96,7 +95,7 @@ class SettingTerminalPlayerActivity : RefreshListActivity() {
                         focus = rows.size
                     }
                     val state = getString(if (fold in expanded) R.string.reorganize_player_collapse else R.string.reorganize_player_expand)
-                    val count = group.count { it.section.id.isNotBlank() && SharedPreferencesUtil.contains(it.section.id) }
+                    val count = group.count { PlayerSettingChanges.isChanged(it.section) }
                     val summary = if (count == 0) state else getString(R.string.reorganize_player_changed, state, count)
                     rows += Catalog.nav(this, fold.title, summary, current.icon) {
                         if (!expanded.remove(fold)) expanded.add(fold)

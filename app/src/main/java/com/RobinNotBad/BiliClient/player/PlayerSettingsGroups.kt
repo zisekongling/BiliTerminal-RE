@@ -728,7 +728,7 @@ object PlayerSettingsGroups {
         return header + listOf(
             dashSwitch(
                 context.getString(R.string.setting_player_dash_enable), DashSettings.KEY_ENABLED,
-                context.getString(R.string.reorganize_player_dash_desc), "true", {
+                context.getString(R.string.reorganize_player_dash_desc), cloud.defaults.enabled.toString(), {
                     // 开关表示用户选择，临时强制停用单独说明，解除限制后仍沿用原偏好。
                     SharedPreferencesUtil.getBoolean(DashSettings.KEY_ENABLED, cloud.defaults.enabled)
                 }),
@@ -737,7 +737,7 @@ object PlayerSettingsGroups {
                 context.getString(R.string.setting_player_dash_threshold),
                 DashSettings.KEY_THRESHOLD_QN,
                 context.getString(R.string.desc_player_dash_threshold),
-                DashRoutingPolicy.DASH_MIN_QN.toString(),
+                cloud.defaults.thresholdQn.toString(),
                 SettingsAdapter.ListChooseHolder.ListChooseExtra(
                     listOf("1080P", "1080P60", "4K"),
                     listOf("80", "116", "120"),
@@ -750,25 +750,25 @@ object PlayerSettingsGroups {
             ),
             dashSwitch(
                 context.getString(R.string.setting_player_dash_prefer_hevc), DashSettings.KEY_PREFER_HEVC,
-                context.getString(R.string.desc_player_dash_prefer_hevc), "false", { DashSettings.preferHevc() }),
+                context.getString(R.string.desc_player_dash_prefer_hevc), cloud.defaults.preferHevc.toString(), { DashSettings.preferHevc() }),
             dashSwitch(
                 context.getString(R.string.setting_player_dash_cdn_race), DashSettings.KEY_CDN_RACE,
-                context.getString(R.string.desc_player_dash_cdn_race), "true", { DashSettings.cdnRace() }),
+                context.getString(R.string.desc_player_dash_cdn_race), cloud.defaults.cdnRace.toString(), { DashSettings.cdnRace() }),
             dashInput(
                 context.getString(R.string.setting_player_dash_switch_kbps), DashSettings.KEY_SWITCH_KBPS,
-                context.getString(R.string.desc_player_dash_switch_kbps), "200", { DashSettings.switchKbps() }),
+                context.getString(R.string.desc_player_dash_switch_kbps), cloud.defaults.switchKbps.toString(), { DashSettings.switchKbps() }),
             dashInput(
                 context.getString(R.string.setting_player_dash_blacklist_sec), DashSettings.KEY_BLACKLIST_SEC,
-                context.getString(R.string.desc_player_dash_blacklist_sec), "300", { DashSettings.blacklistSeconds() }),
+                context.getString(R.string.desc_player_dash_blacklist_sec), cloud.defaults.blacklistSec.toString(), { DashSettings.blacklistSeconds() }),
             dashSwitch(
                 context.getString(R.string.setting_player_dash_preload), DashSettings.KEY_PRELOAD,
-                context.getString(R.string.desc_player_dash_preload), "true", { DashSettings.preloadEnabled() }),
+                context.getString(R.string.desc_player_dash_preload), cloud.defaults.preload.toString(), { DashSettings.preloadEnabled() }),
             dashInput(
                 context.getString(R.string.setting_player_dash_preload_delay), DashSettings.KEY_PRELOAD_DELAY_MS,
-                context.getString(R.string.desc_player_dash_preload_delay), "300", { DashSettings.preloadDelayMs() }),
+                context.getString(R.string.desc_player_dash_preload_delay), cloud.defaults.preloadDelayMs.toString(), { DashSettings.preloadDelayMs() }),
             dashInput(
                 context.getString(R.string.setting_player_dash_preload_chunk), DashSettings.KEY_PRELOAD_CHUNK_KB,
-                context.getString(R.string.desc_player_dash_preload_chunk), "256",
+                context.getString(R.string.desc_player_dash_preload_chunk), cloud.defaults.preloadChunkKb.toString(),
                 { DashSettings.preloadChunkBytes() / 1024 })
         )
     }
