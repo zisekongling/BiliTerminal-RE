@@ -372,9 +372,9 @@ object ReboundMotion {
                     scrollRaw = (scrollRaw + dy).coerceAtLeast(0f)
                 } else if (scrollRaw < 0f) {
                     scrollRaw = (scrollRaw + dy).coerceAtMost(0f)
-                } else if (dy > 0f && !target.canScrollVertically(-1)) {
+                } else if (dy > 0f && !canContinueScroll(target, -1)) {
                     scrollRaw = dy
-                } else if (dy < 0f && !target.canScrollVertically(1)) {
+                } else if (dy < 0f && !canContinueScroll(target, 1)) {
                     scrollRaw = dy
                 }
 
@@ -385,6 +385,15 @@ object ReboundMotion {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN ->
                 endActiveScroll(target, animate = true)
         }
+    }
+
+    private fun canContinueScroll(target: View, direction: Int): Boolean {
+        if (target !is ScrollView) return target.canScrollVertically(direction)
+        val child = target.getChildAt(0) ?: return false
+        // ScrollView 的滚动条估算未计入底部 padding，满圆列表的留白处仍可正常滚动；
+        // 只有到实际 scrollTo 的 clamp 端点才应开始回弹。
+        return scrollViewHasRoom(direction, target.scrollY, child.height, target.height,
+            target.paddingTop, target.paddingBottom)
     }
 
     /** 手势结束：还原原生越界模式；有位移就播归位弹簧，否则什么都不做。 */
@@ -547,4 +556,15 @@ object ReboundMotion {
         override fun getInterpolation(input: Float): Float =
             ReboundCurve.spring(input, damping, frequency)
     }
+}
+
+
+/** 与原生 ScrollView.scrollTo 的实际滚动范围一致，便于 JVM 验证。 */
+internal fun scrollViewHasRoom(direction: Int, scrollY: Int, childHeight: Int, height: Int,
+                               paddingTop: Int, paddingBottom: Int): Boolean {
+    if (height <= 0 || childHeight <= 0) return false
+    if (direction < 0) return scrollY > 0
+    if (direction == 0) return false
+    val maxScroll = (childHeight.toLong() - height + paddingTop + paddingBottom).coerceAtLeast(0L)
+    return scrollY < maxScroll
 }
