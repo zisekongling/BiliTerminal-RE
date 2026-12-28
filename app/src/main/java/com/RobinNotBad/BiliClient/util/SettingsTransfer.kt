@@ -65,7 +65,7 @@ object SettingsTransfer {
             SettingsKeys.SHOW_VIDEO_DURATION, SettingsKeys.UI_AMBIENT_GLOW,
             SettingsKeys.UI_GLASS_COMPONENTS, SettingsKeys.UI_LIQUID_GLASS,
             SettingsKeys.UI_MONET, SettingsKeys.UI_DISABLE_PAGE_TRANSITIONS,
-            SettingsKeys.UI_REBOUND_MOTION, SettingsKeys.DIALOG_BUTTON_ROW,
+            SettingsKeys.UI_REBOUND_MOTION, SettingsKeys.UI_ROUND_LIST_EFFECT, SettingsKeys.DIALOG_BUTTON_ROW,
             SettingsKeys.DIALOG_TITLE_MARQUEE, SharedPreferencesUtil.MENU_MORE_BUTTON,
             SharedPreferencesUtil.SNACKBAR_ENABLE, SharedPreferencesUtil.LOAD_TRANSITION)
         // 尺寸、绝对 DPI、屏幕校准、圆屏强制、文件路径及桌面图标属于本机，不跨设备迁移。

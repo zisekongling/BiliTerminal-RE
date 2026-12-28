@@ -88,6 +88,25 @@ class SettingsTransferTest {
         assertEquals(5, target.values[AppearanceManager.PREF_KEY_VERSION])
     }
 
+    @Test fun roundListIsPortableButRoundAdaptationAndMissingKeysStayLocal() {
+        val list = SettingsKeys.UI_ROUND_LIST_EFFECT
+        val round = SettingsKeys.UI_ROUND
+        val source = Store(mapOf(list to false, round to true))
+        val decoded = SettingsTransfer.decode(SettingsTransfer.export(source).json)
+        val target = Store(mapOf(list to true, round to false))
+        val plan = SettingsTransfer.plan(decoded, target)
+        assertEquals(1, plan.changedCount)
+        assertEquals(SettingsTransfer.WriteResult.APPLIED, SettingsTransfer.apply(plan, target))
+        assertEquals(false, target.values[list])
+        assertEquals(false, target.values[round])
+        assertFalse(round in source.reads)
+        val oldDump = SettingsTransfer.decode(json(SettingsKeys.MARQUEE_ENABLE to false))
+        val oldPlan = SettingsTransfer.plan(oldDump, target)
+        assertEquals(SettingsTransfer.WriteResult.APPLIED, SettingsTransfer.apply(oldPlan, target))
+        assertEquals(false, target.values[list])
+        assertEquals(false, target.values[round])
+    }
+
     @Test fun quickScaleSwitchAndHoldRoundTripButUnknownHoldIsRejected() {
         val fields = mapOf(SettingsKeys.PLAYER_QUICK_SCALE to false, SettingsKeys.PLAYER_QUICK_SCALE_HOLD_MS to "750")
         val store = Store()
