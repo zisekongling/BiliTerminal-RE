@@ -268,10 +268,20 @@ public class NetWorkUtil {
     }
 
     public static class Inet4Selector implements Dns {
+        private final DnsCache cache;
+
+        public Inet4Selector() {
+            this(DnsCache.SHARED);
+        }
+
+        Inet4Selector(DnsCache cache) {
+            this.cache = cache == null ? DnsCache.SHARED : cache;
+        }
+
         @NonNull
         @Override
         public List<InetAddress> lookup(@NonNull String hostname) throws UnknownHostException {
-            return preferIpv4(Dns.SYSTEM.lookup(hostname));
+            return preferIpv4(cache.lookup(hostname));
         }
     }
 
@@ -340,6 +350,7 @@ public class NetWorkUtil {
                     .addInterceptor(NetWorkUtil::followRedirects)
                     .addInterceptor(new CookieSaveInterceptor())
                     .addInterceptor(new HttpTraceInterceptor())
+                    .addInterceptor(new NetworkTelemetryInterceptor())
                     .dns(new Inet4Selector())
                     .pingInterval(8, TimeUnit.SECONDS)
                     .connectTimeout(8, TimeUnit.SECONDS)
@@ -632,12 +643,15 @@ public class NetWorkUtil {
             if (attempt == maxRetries) return json;
             Logu.d("RiskRetry", "检测到错误码 " + code + "，第" + attempt + "次重试...");
             if (retryIntervalMs > 0) {
-                try {
-                    Thread.sleep(retryIntervalMs);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    if (json == null) throw new IOException("HTTP 504", e);
-                    break;
+                long delayMs = WeakNetworkPolicy.retryDelayMs(attempt, retryIntervalMs, WeakNetworkMonitor.currentQuality());
+                if (delayMs > 0) {
+                    try {
+                        Thread.sleep(delayMs);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        if (json == null) throw new IOException("HTTP 504", e);
+                        break;
+                    }
                 }
             }
         }
@@ -928,50 +942,92 @@ public class NetWorkUtil {
         return executeWithDoctypeRetry(client, request);
     }
 
+    interface ResponseCall {
+        Response execute() throws IOException;
+    }
+
+    interface Sleeper {
+        void sleep(long millis) throws InterruptedException;
+    }
+
     private static Response executeWithDoctypeRetry(OkHttpClient client, Request request) throws IOException {
         int maxRetries = Math.max(1, SharedPreferencesUtil.getInt("api_retry_max_times", 5));
         long retryIntervalMs = Math.max(0L, (long) (SharedPreferencesUtil.getFloat("api_retry_interval_seconds", 0.1f) * 1000));
-        
+        WeakNetworkPolicy.NetworkQuality quality = WeakNetworkMonitor.currentQuality();
+        return executeWithDoctypeRetry(
+                maxRetries,
+                retryIntervalMs,
+                quality,
+                () -> client.newCall(request).execute(),
+                Thread::sleep
+        );
+    }
+
+    static Response executeWithDoctypeRetry(
+            int configuredMaxRetries,
+            long baseIntervalMs,
+            WeakNetworkPolicy.NetworkQuality quality,
+            ResponseCall call,
+            Sleeper sleeper
+    ) throws IOException {
+        int maxDoctypeAttempts = Math.max(1, configuredMaxRetries);
+        int maxIoAttempts = WeakNetworkPolicy.maxIoAttempts(maxDoctypeAttempts, quality);
+        int ioFailures = 0;
+
         IOException lastException = null;
         Response response = null;
-        
-        for (int attempt = 1; attempt <= maxRetries; attempt++) {
+
+        for (int attempt = 1; attempt <= maxDoctypeAttempts; attempt++) {
             if (response != null) {
                 response.close();
                 response = null;
             }
-            
+
+            boolean doctypeHit = false;
             try {
-                response = client.newCall(request).execute();
-                
+                response = call.execute();
+
                 if (!isDoctypeResponse(response)) {
                     return response;
                 }
-                
+
+                doctypeHit = true;
                 Logu.d("DoctypeRetry", "检测到DOCTYPE响应（风控拦截），第" + attempt + "次重试...");
                 response.close();
                 response = null;
-                
+
             } catch (IOException e) {
                 lastException = e;
-                // 调用方主动取消时（OkHttp 抛 IOException("Canceled")）重试没有意义：
-                // 结果已经没人要了，重试只会再发一次请求、再占一条连接，而且新 call 未必继承取消状态。
-                if ("Canceled".equals(e.getMessage())) {
+                ioFailures++;
+                // 调用方主动取消、TLS 错误、离线、DNS 失败等直接上抛，不叠加无意义重试。
+                if (!WeakNetworkPolicy.isRetryableIoException(e, quality)) {
                     throw e;
                 }
-                Logu.d("DoctypeRetry", "网络异常，第" + attempt + "次重试: " + e.getMessage());
+                if (ioFailures >= maxIoAttempts) {
+                    Logu.d("DoctypeRetry", "网络异常已达上限(" + ioFailures + "/" + maxIoAttempts
+                            + ", quality=" + quality + "): " + e.getMessage());
+                    throw e;
+                }
+                Logu.d("DoctypeRetry", "网络异常，第" + ioFailures + "次重试: " + e.getMessage());
             }
-            
-            if (attempt < maxRetries && retryIntervalMs > 0) {
-                try {
-                    Thread.sleep(retryIntervalMs);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                    break;
+
+            if (attempt < maxDoctypeAttempts) {
+                long delayMs = WeakNetworkPolicy.retryDelayMs(
+                        doctypeHit ? attempt : ioFailures,
+                        baseIntervalMs,
+                        quality
+                );
+                if (delayMs > 0 && sleeper != null) {
+                    try {
+                        sleeper.sleep(delayMs);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
                 }
             }
         }
-        
+
         if (response != null) {
             return response;
         }
@@ -1557,6 +1613,44 @@ public class NetWorkUtil {
                 // 追踪失败不影响请求本身
             }
             return response;
+        }
+    }
+
+    /**
+     * 判断 IO 异常是否由调用方主动取消引起；取消不应计入弱网失败样本。
+     */
+    static boolean isCanceledIoException(IOException e, boolean callCanceled) {
+        if (callCanceled) return true;
+        return e != null && "Canceled".equalsIgnoreCase(e.getMessage());
+    }
+
+    /**
+     * 轻量弱网遥测拦截器（Release 同样生效，不受 {@link #HTTP_TRACE} 开关影响）。
+     *
+     * <p>口径：
+     * <ul>
+     *   <li>只要拿到 HTTP 响应即视为网络可达，记录 {@link WeakNetworkMonitor#recordSuccess(long)}；</li>
+     *   <li>抛出非取消的 {@link IOException} 时记录 {@link WeakNetworkMonitor#recordFailure(long)}；</li>
+     *   <li>主动取消（Canceled）直接透传，不污染弱网样本。</li>
+     * </ul>
+     */
+    static class NetworkTelemetryInterceptor implements Interceptor {
+        @NonNull
+        @Override
+        public Response intercept(@NonNull Chain chain) throws IOException {
+            long startNs = System.nanoTime();
+            try {
+                Response response = chain.proceed(chain.request());
+                long rttMs = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+                WeakNetworkMonitor.recordSuccess(rttMs);
+                return response;
+            } catch (IOException e) {
+                if (!isCanceledIoException(e, chain.call().isCanceled())) {
+                    long rttMs = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+                    WeakNetworkMonitor.recordFailure(rttMs);
+                }
+                throw e;
+            }
         }
     }
 

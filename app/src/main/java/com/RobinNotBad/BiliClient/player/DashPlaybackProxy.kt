@@ -746,7 +746,7 @@ class DashPlaybackProxy(
         @Volatile
         private var sharedMediaClientField: OkHttpClient? = null
 
-        private fun sharedMediaClient(): OkHttpClient {
+        internal fun sharedMediaClient(): OkHttpClient {
             sharedMediaClientField?.let { return it }
             synchronized(this) {
                 return sharedMediaClientField ?: mediaClient().also { sharedMediaClientField = it }
