@@ -127,9 +127,14 @@ internal fun PlayerActivity.setVideoGestures() {
         }
         layout_control.setOnTouchListener { _, event ->
             // Issue #186：新手指落下时先清上一轮可能因 ACTION_CANCEL / 越界抬手 / 提前 return true
-            // 而残留的点击抑制标记；必须早于 handlePlayerTouchExtras 与 doubleTapGestureDetector，
+            // 而残留的点击抑制与单轮手势标记；必须早于 handlePlayerTouchExtras、
+            // doubleTapGestureDetector 与后续 gesture_moved || gesture_scaled 判据，
             // 否则双击第 2 次 ACTION_DOWN 的 onDoubleTap 置位会被误清。
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) gestureClickGate.onActionDown()
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                gestureClickGate.onActionDown()
+                gesture_moved = false
+                gesture_scaled = false
+            }
             // 缩放诊断（反馈 #128 / #102）：开关打开时才收集现场；关掉时只多一次
             // SharedPreferences 读取和几个字段赋值，不拼字符串、不打日志。
             val zoomDiag = zoomDiagOn()
