@@ -61,9 +61,9 @@
 | `quality.race` | `DashSettings.KEY_CDN_RACE` | Boolean | 云端默认（`true`） | 本机显式优先 | 折叠区 `DASH` |
 | `quality.bandwidth` | `DashSettings.KEY_SWITCH_KBPS` | Int（`input_int`） | 云端默认（`200`） | 合法整数才写盘 | 折叠区 `DASH` |
 | `quality.timeout` | `DashSettings.KEY_BLACKLIST_SEC` | Int（`input_int`） | 云端默认（`300`） | 合法整数才写盘 | 折叠区 `DASH` |
-| `quality.preload` | `DashSettings.KEY_PRELOAD` | Boolean | 云端默认（`true`） | 本机显式优先 | 折叠区 `DASH` |
-| `quality.delay` | `DashSettings.KEY_PRELOAD_DELAY_MS` | Int（`input_int`） | 云端默认（`300`） | 合法整数才写盘 | 依赖 `KEY_PRELOAD` |
-| `quality.size` | `DashSettings.KEY_PRELOAD_CHUNK_KB` | Int（`input_int`） | 云端默认（`256`） | 合法整数才写盘 | 依赖 `KEY_PRELOAD` |
+| `quality.preload` | ~~`DashSettings.KEY_PRELOAD`~~（26.12.29 已移除） | Boolean | 云端默认（`true`） | 本机显式优先 | 已随 `DashPreloadTrigger` 清理 |
+| `quality.delay` | ~~`DashSettings.KEY_PRELOAD_DELAY_MS`~~（26.12.29 已移除） | Int（`input_int`） | 云端默认（`300`） | 合法整数才写盘 | 已随 `DashPreloadTrigger` 清理 |
+| `quality.size` | ~~`DashSettings.KEY_PRELOAD_CHUNK_KB`~~（26.12.29 已移除） | Int（`input_int`） | 云端默认（`256`） | 合法整数才写盘 | 已随 `DashPreloadTrigger` 清理 |
 
 ### 2.2 声音与后台（`sound`）
 

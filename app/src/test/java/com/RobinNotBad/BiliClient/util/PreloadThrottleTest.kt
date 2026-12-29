@@ -8,7 +8,6 @@ import org.junit.Test
  * 弱网感知与预加载节流策略测试。
  *
  * 覆盖 [VideoPreloadManager.resolveShortVideoPreloadCount] 在弱网、离线、蜂窝良好、Wi-Fi 良好下的预算收敛行为。
- * （DASH 首片预算由 WeakNetworkPolicyTest.preloadBudget_throttlesOnSlowAndCellular 覆盖）
  */
 class PreloadThrottleTest {
 

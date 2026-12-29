@@ -19,8 +19,8 @@ import java.util.concurrent.TimeUnit
 
 /** 真实本机 HTTP 上游 + 真实播放器回环端点；只传合成字节，不依赖外部 CDN。 */
 class DashSlowOriginTest {
-    private class Origin(val name: String, val mode: String) : Closeable {
-        val data = ByteArray(49152) { ((it * 37 + it / 257) % 251).toByte() }
+    private class Origin(val name: String, val mode: String, size: Int = 49152) : Closeable {
+        val data = ByteArray(size) { ((it * 37 + it / 257) % 251).toByte() }
         val ranges = CopyOnWriteArrayList<IntRange>()
         private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         private val pool = Executors.newCachedThreadPool { r -> Thread(r, "slow-fixture").apply { isDaemon = true } }
@@ -63,8 +63,9 @@ class DashSlowOriginTest {
                 if (mode == "stall" && lo > 0) { Thread.sleep(1500); return }
                 val stop = if (mode in setOf("cut", "stall") && lo == 0 && hi > 0) 1023 else reportedHi
                 var pos = lo
+                val step = if (mode == "plain") 65536 else 2048
                 while (pos <= stop) {
-                    val n = minOf(2048, stop - pos + 1)
+                    val n = minOf(step, stop - pos + 1)
                     out.write(data, pos, n)
                     out.flush()
                     pos += n
@@ -115,6 +116,16 @@ class DashSlowOriginTest {
             // FFmpeg 首请求常见形态是 bytes=0-：代理用有界 Range 一次打开，不额外探测
             assertArrayEquals(o.data, readThrough(o, clientRange = "bytes=0-"))
             assertEquals(listOf(o.data.indices), o.ranges.toList())
+            assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
+        }
+    }
+
+    @Test fun openEndedClientRangeLargerThanFirstSpanContinuesCleanly() {
+        val span = 4 * 1024 * 1024
+        val total = span + 65536
+        Origin("open-large.invalid", "plain", size = total).use { o ->
+            assertArrayEquals(o.data, readThrough(o, clientRange = "bytes=0-"))
+            assertEquals(listOf(0 until span, span until total), o.ranges.toList())
             assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
         }
     }
