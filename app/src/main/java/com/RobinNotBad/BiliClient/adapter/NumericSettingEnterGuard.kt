@@ -80,7 +80,8 @@ internal class NumericSettingEnterGuard(private val input: EditText) : View.OnKe
 
     private companion object {
         // Android 8.1 生成的 editor action UP 可能改变 downTime、保留 eventTime。
-        const val IDENTITY_FLAGS = KeyEvent.FLAG_EDITOR_ACTION or
-            KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+        // 只按 FLAG_EDITOR_ACTION 区分编辑动作与普通按键，避免按住期间触屏或输入法
+        // 增减 FLAG_KEEP_TOUCH_MODE / FLAG_SOFT_KEYBOARD 导致正常 UP 被吞且 held 残留。
+        const val IDENTITY_FLAGS = KeyEvent.FLAG_EDITOR_ACTION
     }
 }

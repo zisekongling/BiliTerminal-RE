@@ -124,6 +124,9 @@ class NumericSettingEnterDeviceTest {
             assertTrue(input.isFocused)
             press(input, 0, KeyEvent.FLAG_CANCELED)
             assertEquals(1, host.searches)
+            press(input, 0, KeyEvent.FLAG_KEEP_TOUCH_MODE or KeyEvent.FLAG_SOFT_KEYBOARD)
+            assertEquals(2, host.searches)
+            assertTrue(input.isFocused)
         }
     }
 
