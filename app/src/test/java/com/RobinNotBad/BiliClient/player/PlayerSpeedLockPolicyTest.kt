@@ -10,6 +10,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerSpeedLockPolicyTest {
+    @Test fun upwardDragGetsPriorityUntilPastTopOrOutsideSides() {
+        fun within(x: Float, y: Float) = PlayerSpeedLockPolicy.withinDragReach(x, y, 60, 188, 40, 24f)
+        assertTrue(within(124f, 200f))
+        assertTrue(within(36f, 16f))
+        assertTrue(within(212f, 40f))
+        assertFalse(within(124f, 15f))
+        assertFalse(within(35f, 100f))
+        assertFalse(within(213f, 100f))
+    }
+
     private val unlocked = PlayerSpeedLockPolicy.State()
 
     @Test

@@ -69,7 +69,7 @@ class PlayerSpeedLockDeviceTest {
                             layout()
                             assertEquals(View.VISIBLE, capsule.visibility)
                             assertTrue("字幕被 3X 胶囊遮挡（圆屏=$round）",
-                                subtitle.y + subtitle.height <= controls.top + capsule.top)
+                                subtitle.y >= controls.top + capsule.bottom)
                         }
 
                         a.newPlayerUi?.requestManualHide()
@@ -83,10 +83,17 @@ class PlayerSpeedLockDeviceTest {
                         a.onLongClick = true
                         a.markLongPressBoostStarted(3f)
                         assertSeparated()
-                        assertTrue("旧布局的字幕实际底边位于胶囊上沿以下",
-                            subtitle.bottom > controls.top + capsule.top)
-                        assertTrue(subtitle.translationY < 0f)
-                        // 胶囊原位置不动，仍用真实坐标拖入并抬手。
+                        assertTrue(capsule.bottom < controls.height / 2)
+                        assertEquals(0f, subtitle.translationY, 0f)
+                        val dragWidth = capsule.width
+                        val dragTop = capsule.top
+                        val centerX = capsule.left + dragWidth / 2f
+                        val below = capsule.bottom + 10f
+                        assertTrue(a.shouldDeferLongPressSwitchForSpeedLock(centerX, below, -10f))
+                        assertFalse(a.shouldDeferLongPressSwitchForSpeedLock(centerX, below, 10f))
+                        assertEquals(a.getString(R.string.player_speed_lock_offer), capsule.text.toString())
+                        assertEquals(0.6f, capsule.alpha, 0f)
+                        // 用真实坐标拖入并抬手，拖动中命中区不应收窄。
                         val position = IntArray(2)
                         capsule.getLocationOnScreen(position)
                         val x = position[0] + capsule.width / 2f
@@ -101,6 +108,10 @@ class PlayerSpeedLockDeviceTest {
                             }
                         }
                         send(MotionEvent.ACTION_MOVE)
+                        assertSeparated()
+                        assertEquals(dragWidth, capsule.width)
+                        assertEquals(a.getString(R.string.player_speed_lock_release), capsule.text.toString())
+                        assertEquals(1f, capsule.alpha, 0f)
                         send(MotionEvent.ACTION_UP)
                         assertTrue(a.speedLockState.active)
                         assertEquals(3f, a.currentSpeed, 0.001f)
@@ -108,7 +119,12 @@ class PlayerSpeedLockDeviceTest {
                         a.hidecon.run()
                         assertSeparated()
 
-                        // 字幕暂时消失又出现、连续多行/较大字号，不改变胶囊且不会积累上移量。
+                        assertEquals("解锁", capsule.text.toString())
+                        assertEquals(0.6f, capsule.alpha, 0f)
+                        assertTrue(capsule.width < dragWidth)
+                        assertEquals(dragTop, capsule.top)
+
+                        // 字幕暂时消失又出现、连续多行/较大字号，不改变胶囊且不会积累偏移。
                         val capsuleTop = capsule.top
                         subtitle.visibility = View.GONE
                         layout()
@@ -190,7 +206,7 @@ class PlayerSpeedLockDeviceTest {
                     a.onLongClick = true
                     a.markLongPressBoostStarted(3f)
                     assertEquals(View.GONE, a.findViewById<View>(R.id.speed_lock_hint).visibility)
-                    assertFalse(a.shouldDeferLongPressSwitchForSpeedLock(100f, 100f, 10f))
+                    assertFalse(a.shouldDeferLongPressSwitchForSpeedLock(100f, 100f, -10f))
                     a.activateSpeedLock()
                     assertFalse(a.speedLockState.active)
                     a.endLongPressBoost()

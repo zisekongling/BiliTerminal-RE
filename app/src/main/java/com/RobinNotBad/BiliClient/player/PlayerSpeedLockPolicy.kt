@@ -11,7 +11,7 @@ import kotlin.math.abs
 object PlayerSpeedLockPolicy {
     const val DEFAULT_ENABLED = true
     const val LOCKED_SPEED = 3.0f
-    /** 以「点我解除3X锁定」为准的胶囊透明度。长按拖入提示与横滑取消提示共用。 */
+    /** 「解锁」胶囊的透明度。长按拖入提示与横滑取消提示共用。 */
     const val LOCKED_ALPHA = 0.6f
 
     enum class CapsuleMode(val hintAlpha: Float) {
@@ -55,8 +55,12 @@ object PlayerSpeedLockPolicy {
     fun isLockableBoost(speed: Float, enabled: Boolean = DEFAULT_ENABLED): Boolean =
         enabled && speed.isFinite() && abs(speed - LOCKED_SPEED) <= 0.001f
 
+    /** 上拖途中给锁定让路，越过上沿或横向移出容差后允许切视频。 */
+    internal fun withinDragReach(x: Float, y: Float, left: Int, right: Int, top: Int, extraPx: Float): Boolean =
+        x >= left - extraPx && x <= right + extraPx && y >= top - extraPx
+
     /**
-     * 底部胶囊的显示状态：
+     * 顶部胶囊的显示状态：
      * - 横滑/播放器画面锁定优先隐藏一切；
      * - 已锁定常驻（点击解除）；
      * - 长按 3X 未松手时先给拖入提示，手指压到胶囊上再切换为「松手锁定」。

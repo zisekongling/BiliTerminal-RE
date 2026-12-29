@@ -868,10 +868,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var pendingDoubleTap: Runnable? = null
     internal var doubleTapDueAt = 0L
     internal var onLongClick: Boolean = false
-    /** 当前这一轮长按实际使用的倍速；只有它是 3.0 时才允许拖到底部胶囊锁定。 */
+    /** 当前这一轮长按实际使用的倍速；只有它是 3.0 时才允许拖到顶部胶囊锁定。 */
     internal var longPressBoostSpeed: Float = 0f
     internal var speedLockEnabled = PlayerSpeedLockPolicy.DEFAULT_ENABLED
-    /** 长按 3X 期间，手指是否正压在底部锁定胶囊上。 */
+    /** 长按 3X 期间，手指是否正压在顶部锁定胶囊上。 */
     internal var speedLockHovering: Boolean = false
 
     // ==================== 缩放诊断（反馈 #128 / #102） ====================

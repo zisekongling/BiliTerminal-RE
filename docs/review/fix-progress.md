@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.29 播放器 3X 锁定胶囊移至顶部**。拖入和待松手时保持等宽，锁定后缩为「解锁」，沿用各状态原有透明度。上拖靠近胶囊时优先锁定，底部字幕无需再上移。未验证：手表上拖锁定、点击恢复原倍速、顶栏和多行字幕的实际显示。
+
 - **26.12.28 播放器「更多」展开条单侧限宽至屏宽 70%（L0 已验，L2 待真机人工）**：收回 `9fa32a85` 单侧展开占满两列间余宽的做法，改为单侧展开时靠内一侧边缘停在自本侧起算屏宽的 70% 处，并保留坐标换算与防撞保护。`PlayerSideStripPolicy.maxStripWidthPx` 按单侧实际占用（`occupiedPx`）计算 `width * 70 / 100 - occupiedPx` 并与两列间可用空位（`width - occupiedPx - oppositeOccupiedPx - gapPx`）取小，双侧同时展开时各自退回屏幕 50% 中线以内并在中线两侧各退半个间隙；`PlayerControlLayout.updateSideGroupStripMaxWidths` 按左右列实测边界独立赋值，超出部分继续由 `MaxWidthHorizontalScrollView` 横向滚动承载。**L0**：`assembleStandardDebug` / `assembleCoexistDebug` 通过，`PlayerSideStripPolicyTest`（7/7）与 `PlayerUiLayoutTest`（54/54）在双 flavor 均全绿。**未验证（L2，交人工）**：真机方屏与圆屏展开右侧（及双侧）「更多」按钮组，确认单侧展开条左缘停在自右侧起算 70% 处、不顶左列，双侧同开互不重叠，且横滑切换按钮顺手无裁切异常。
 
 - **26.12.28 新增「3X 锁定」开关**。双版本各 6618 项单测通过。未验证：锁定后关闭开关能否恢复原倍速、隐藏按钮并阻止再次锁定（模拟器未就绪，设备测试已暂停）。

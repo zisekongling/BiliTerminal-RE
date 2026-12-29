@@ -936,10 +936,10 @@ private fun PlayerActivity.handleLongPressSwitchTouch(event: MotionEvent): Boole
                 touchSlopPx = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
             )
             if (direction == LongPressSwitchPolicy.NONE) return false
-            if (direction == LongPressSwitchPolicy.PREVIOUS &&
+            if (direction == LongPressSwitchPolicy.NEXT &&
                 shouldDeferLongPressSwitchForSpeedLock(
-                    rawX = event.rawX,
-                    rawY = event.rawY,
+                    x = event.x,
+                    y = event.y,
                     dyPx = event.y - longPressSwitchStartY,
                 )
             ) return false
@@ -992,7 +992,7 @@ private fun PlayerActivity.updateSwipeSeekCancelState(rawX: Float, rawY: Float) 
 }
 
 /**
- * 屏幕坐标 ([rawX], [rawY]) 是否压在底部胶囊**画出来的那块**上。
+ * 屏幕坐标 ([rawX], [rawY]) 是否压在胶囊**画出来的那块**上。
  *
  * 胶囊矩形是窗口坐标，触摸点是屏幕坐标，两者之差就是窗口在屏幕上的原点——
  * 用 `decorView` 的位置取它（DecorView 恒在窗口原点，窗口内边距落在内容视图上，不会带偏）。
@@ -1013,26 +1013,6 @@ internal fun PlayerActivity.isTouchOnCapsule(capsule: View, rawX: Float, rawY: F
         screenX = rawX,
         screenY = rawY
     )
-}
-
-/**
- * 长按 3X 向下拖向胶囊时，判断手指是否还在「可能落到胶囊上」的走廊里：
- * 横向放宽 [extraPx]，纵向只要求还没越过胶囊下沿（上面整段都要让路，否则半路就先触发切上一条）。
- * 超过下沿或横向移出走廊后返回 false，让原有「长按后纵向划切视频」继续接管。
- */
-internal fun PlayerActivity.isRawPointWithinSpeedLockReach(
-    capsule: View,
-    rawX: Float,
-    rawY: Float,
-    extraPx: Float,
-): Boolean {
-    if (!capsule.getGlobalVisibleRect(swipeSeekCancelRect)) return false
-    val decorView = window?.decorView ?: return false
-    decorView.getLocationOnScreen(swipeSeekWindowOrigin)
-    val left = swipeSeekCancelRect.left + swipeSeekWindowOrigin[0] - extraPx
-    val right = swipeSeekCancelRect.right + swipeSeekWindowOrigin[0] + extraPx
-    val bottom = swipeSeekCancelRect.bottom + swipeSeekWindowOrigin[1] + extraPx
-    return rawX >= left && rawX <= right && rawY <= bottom
 }
 
 /**

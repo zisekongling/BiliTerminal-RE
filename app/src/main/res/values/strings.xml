@@ -3775,7 +3775,7 @@
     <!-- 设置项名：与既有的「长按倍速」开关区分开，那一项管开关、这一项管倍率 -->
     <string name="setting_player_longpress_speed_name">长按倍速档位</string>
     <string name="setting_player_speed_lock">3X 锁定</string>
-    <string name="desc_player_speed_lock">长按加速到 3 倍时，拖到底部按钮松手即可锁定。关闭后隐藏按钮，长按仍可临时加速。</string>
+    <string name="desc_player_speed_lock">长按加速到 3 倍时，拖到顶部按钮松手即可锁定。关闭后隐藏按钮，长按仍可临时加速。</string>
     <string name="setting_player_longpress_speed_desc">长按画面加速时使用的倍率（弹幕一起加速），默认 3.0x</string>
     <!-- %1$d 是分P 序号（从 1 开始） -->
     <string name="msg_player_resume_page">继续播放第 %1$d P</string>
@@ -3791,12 +3791,12 @@
     <string name="player_seek_cancel">取消</string>
     <string name="player_seek_cancel_release">松开取消</string>
     <string name="player_seek_cancelled">已取消调整</string>
-    <!-- 锁定 3 倍速：长按 3X 时拖到底部胶囊上松手锁定，常驻后点击解除及拒绝调速提示 -->
+    <!-- 锁定 3 倍速：长按 3X 时拖到顶部胶囊上松手锁定，常驻后点击解除及拒绝调速提示 -->
     <string name="player_speed_lock_offer">拖到这里锁定3X</string>
     <string name="player_speed_lock_release">松手锁定3X</string>
-    <string name="player_speed_lock_active">点我解除3X锁定</string>
+    <string name="player_speed_lock_active">解锁</string>
     <string name="player_speed_lock_cancelled">已取消 3X 锁定</string>
-    <string name="msg_player_speed_lock_rejected">3X 已锁定，点底部「点我解除3X锁定」可解除</string>
+    <string name="msg_player_speed_lock_rejected">3X 已锁定，点顶部「解锁」恢复原倍速</string>
     <!-- 横划调进度浮层（矮屏优化）：上排相对起点的加减秒数，中排进度条，下排目标时间与百分比 -->
     <string name="player_seek_delta_forward">+%1$d 秒</string>
     <string name="player_seek_delta_backward">-%1$d 秒</string>
@@ -5106,7 +5106,7 @@
     <string name="player_guide_play">点一下开始或继续播放。</string>
     <string name="player_guide_pause">暂停在当前画面，再点继续播放。</string>
     <string name="player_guide_lock">锁住触屏以免误碰。需要操作时，调出锁形按钮解锁。</string>
-    <string name="player_guide_speed">点当前倍速选速度，长按可输入数值。选「锁定 3X」可持续三倍速，点底部「3X·锁定中」恢复原速。</string>
+    <string name="player_guide_speed">点当前倍速选速度，长按可输入数值。长按画面进入三倍速，拖到顶部胶囊松手锁定，点「解锁」恢复原倍速。</string>
     <string name="player_guide_danmaku">显示或隐藏弹幕。弹幕太多被跳过时，点一下可主动加载。</string>
     <string name="player_guide_rotate">旋转视频画面，方便换个方向看。</string>
     <string name="player_guide_danmaku_send">在当前播放位置发弹幕，发送前需要登录。</string>
