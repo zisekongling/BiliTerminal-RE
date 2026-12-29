@@ -80,6 +80,32 @@ internal object DownloadProgressMath {
         return baseProgress + (1.0f * downloaded / total) * (endProgress - baseProgress)
     }
 
+    /**
+     * 单连接／旧版每次真正写入字节后调用：原先只累计到文件的 1‰（或未知长度的 512KiB）才上报。
+     * 大文件弱网连续收字节时，这个间隔可超过 SpeedSampler 的过期时间，进度页误显示「准备中」。
+     * 增加单调时间兜底，只在实际收到新字节时上报，不空造速度；未知长度的伪进度仍按原字节节奏推进。
+     * initialBytes = -1 用于旧版入口，保持其首次回调立即发布的行为。
+     */
+    class TransferProgressGate(initialBytes: Long, initialMs: Long) {
+        enum class Update { NONE, BYTES, TIME_ONLY }
+
+        private var lastBytePublish = initialBytes
+        private var lastPublished = initialBytes
+        private var lastPublishMs = initialMs
+
+        fun onBytesWritten(bytes: Long, expected: Long, nowMs: Long): Update {
+            if (bytes <= lastPublished) return Update.NONE
+            val interval = if (expected > 0) maxOf(expected / 1000, 65536L) else 512 * 1024L
+            val byteThreshold = lastBytePublish < 0 || bytes - lastBytePublish >= interval
+            if (!byteThreshold && nowMs - lastPublishMs < 1000L) return Update.NONE
+            lastPublishMs = nowMs
+            lastPublished = bytes
+            // 未知长度不能因为额外的时间上报而凭空推进伪进度，也不能因此永远凑不满原字节门槛。
+            if (byteThreshold || expected > 0) lastBytePublish = bytes
+            return if (byteThreshold) Update.BYTES else Update.TIME_ONLY
+        }
+    }
+
     /** 推进一次伪进度并封顶（总大小未知时使用，避免进度条瞬间满或卡死） */
     @JvmStatic
     fun pseudoProgressStep(current: Float): Float = Math.min(current + PSEUDO_STEP, PSEUDO_MAX)

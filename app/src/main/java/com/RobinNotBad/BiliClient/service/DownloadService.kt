@@ -1994,9 +1994,8 @@ class DownloadService : Service() {
                 if (resumeTag != null && effectiveTotalSize > 0) {
                     writeResumeRecord(file, DownloadResumePolicy.Record(resumeTag, effectiveTotalSize, etag = etag))
                 }
-                var lastProgressUpdate = startBytes
-                val progressUpdateInterval = if (effectiveTotalSize > 0)
-                    Math.max(effectiveTotalSize / 1000, 65536) else 512 * 1024L
+                val progressGate = DownloadProgressMath.TransferProgressGate(
+                    startBytes, android.os.SystemClock.elapsedRealtime())
                 var pseudoProgress = 0f
                 singleResult = DownloadPathSpec.ERR_FILE // 在 copy() 返回前失败，说明开流/开文件未完成。
                 body.byteStream().use { inputStream ->
@@ -2005,9 +2004,10 @@ class DownloadService : Service() {
                             isRunning = { started }, isPaused = { isPaused(sectionId) },
                             onBytesWritten = { total, _ ->
                                 downloaded = total
-                                if (total - lastProgressUpdate >= progressUpdateInterval) {
-                                    lastProgressUpdate = total
-                                    if (effectiveTotalSize <= 0) {
+                                val update = progressGate.onBytesWritten(
+                                    total, effectiveTotalSize, android.os.SystemClock.elapsedRealtime())
+                                if (update != DownloadProgressMath.TransferProgressGate.Update.NONE) {
+                                    if (effectiveTotalSize <= 0 && update == DownloadProgressMath.TransferProgressGate.Update.BYTES) {
                                         pseudoProgress = DownloadProgressMath.pseudoProgressStep(pseudoProgress)
                                     }
                                     // 进度与速度都由 store 按真实字节算（见 DownloadSectionBytes）；
@@ -2072,7 +2072,7 @@ class DownloadService : Service() {
     /** 保留旧版统一网络栈，恢复已校验的顺序断点；不增加重试预算。 */
     private fun downFileLegacy(url: String, file: File, sectionId: Long,
                                baseProgress: Float, endProgress: Float, resumeTag: String?): Int {
-        var lastUpdate = -1L
+        val progressGate = DownloadProgressMath.TransferProgressGate(-1L, android.os.SystemClock.elapsedRealtime())
         var pseudo = 0f
         val result = LegacyMediaDownload.attempt(file, resumeTag,
             fetch = { range, validator ->
@@ -2090,10 +2090,11 @@ class DownloadService : Service() {
             },
             isRunning = { started }, isPaused = { isPaused(sectionId) },
             onProgress = { total, expected ->
-                val interval = if (expected > 0) maxOf(expected / 1000, 65536L) else 512 * 1024L
-                if (lastUpdate < 0 || total - lastUpdate >= interval) {
-                    lastUpdate = total
-                    if (expected <= 0) pseudo = DownloadProgressMath.pseudoProgressStep(pseudo)
+                val update = progressGate.onBytesWritten(total, expected, android.os.SystemClock.elapsedRealtime())
+                if (update != DownloadProgressMath.TransferProgressGate.Update.NONE) {
+                    if (expected <= 0 && update == DownloadProgressMath.TransferProgressGate.Update.BYTES) {
+                        pseudo = DownloadProgressMath.pseudoProgressStep(pseudo)
+                    }
                     if (sectionId > 0) {
                         reportFileProgress(sectionId, getString(R.string.text_download_in_progress),
                             total, expected, baseProgress, endProgress, pseudo)
