@@ -489,6 +489,8 @@ class ShortVideoFeedFragment : Fragment() {
                 // 当前条真的出帧了才放行下一条的取流预取，避免和起播抢带宽
                 if (source === feedSource && isAdded && position == currentPageIndex) {
                     source.onPlaybackStarted()
+                    // 出帧后再预热当前条的详情页与评论区，横滑过去直接有内容
+                    host.warmCurrentDetailAndReply()
                 }
             }
         }
