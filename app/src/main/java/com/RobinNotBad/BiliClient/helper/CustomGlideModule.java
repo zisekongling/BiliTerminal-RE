@@ -10,6 +10,7 @@ import com.RobinNotBad.BiliClient.util.ImageRequestPolicy;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
 import com.RobinNotBad.BiliClient.util.OptionalFeatures;
 import com.RobinNotBad.BiliClient.util.PerformanceManager;
+import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.GlideBuilder;
 import com.bumptech.glide.Registry;
@@ -23,13 +24,16 @@ import com.bumptech.glide.load.model.GlideUrl;
 import com.bumptech.glide.module.AppGlideModule;
 import com.bumptech.glide.request.RequestOptions;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import okhttp3.ConnectionPool;
 import okhttp3.Interceptor;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
+import okhttp3.Response;
 
 /**
  * 必须使用 Java 编写：工程未接入 kapt/ksp，app/build.gradle 使用 Java annotationProcessor
@@ -86,16 +90,37 @@ public class CustomGlideModule extends AppGlideModule {
             return chain.proceed(requestBuilder.build());
         };
 
+        // 仅记录真实网络跳的耗时与 IO 异常，排除主动取消（Canceled），避免快速划列表误触发弱网降档
+        Interceptor telemetryInterceptor = chain -> {
+            long startNs = System.nanoTime();
+            try {
+                Response response = chain.proceed(chain.request());
+                long rttMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+                WeakNetworkMonitor.recordSuccess(rttMs);
+                return response;
+            } catch (IOException e) {
+                if (!chain.call().isCanceled() && !"Canceled".equalsIgnoreCase(e.getMessage())) {
+                    long rttMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+                    WeakNetworkMonitor.recordFailure(rttMs);
+                }
+                throw e;
+            }
+        };
+
         OkHttpClient.Builder builder = NetWorkUtil.setOkHttpSsl(new OkHttpClient.Builder())
                 .addInterceptor(sessionFilter)
                 // 网络拦截器对每一跳再过滤一次，防止跨主机 302 泄露会话头
-                .addNetworkInterceptor(sessionFilter);
+                .addNetworkInterceptor(sessionFilter)
+                // 放在 sessionFilter 之后，仅观测清理后的真实网络尝试且不影响安全语义
+                .addNetworkInterceptor(telemetryInterceptor);
 
-        // 图片请求为短连接/复用 HTTP，不设 8s pingInterval 以免持续唤醒手表射频
+        // 图片请求为短连接/复用 HTTP，不设 8s pingInterval 以免持续唤醒手表射频；
+        // 显式收敛超时与连接池，避免弱网长时间死等同时兼顾手表 TLS 握手余量
         OkHttpClient client = builder
                 .dns(new NetWorkUtil.Inet4Selector())
-                .connectTimeout(8, TimeUnit.SECONDS)
-                .readTimeout(16, TimeUnit.SECONDS)
+                .connectionPool(new ConnectionPool(5, 2, TimeUnit.MINUTES))
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
                 .build();
 
         registry.replace(GlideUrl.class, InputStream.class, new OkHttpUrlLoader.Factory(client));
