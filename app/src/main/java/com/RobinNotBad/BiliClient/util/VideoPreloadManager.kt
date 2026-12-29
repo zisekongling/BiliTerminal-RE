@@ -172,7 +172,18 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
     }
 
     private fun preloadNext() {
-        for (i in 1..preloadCount) {
+        if (preloadCount <= 0) return
+        val quality = WeakNetworkMonitor.currentQuality()
+        val isCellular = WeakNetworkMonitor.isCellular()
+        val allowedCount = resolveShortVideoPreloadCount(preloadCount, quality, isCellular)
+        if (allowedCount <= 0) {
+            Logu.d(
+                "PreloadManager",
+                "Skip preload under $quality (cellular=$isCellular, default=$preloadCount)"
+            )
+            return
+        }
+        for (i in 1..allowedCount) {
             preloadVideoUrl(currentIndex + i)
         }
     }
@@ -255,5 +266,25 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
             item.qnValueList = null
             return true
         }
+
+        /**
+         * 计算当前网络条件下允许预取的短视频条数（纯函数，便于单测）。
+         *
+         * - 弱网/离线：0（跳过预取，避免抢占主播放带宽）
+         * - 蜂窝良好：最多 1 条
+         * - Wi-Fi 良好：保持 [defaultCount]（负值收敛为 0）
+         */
+        @JvmStatic
+        internal fun resolveShortVideoPreloadCount(
+            defaultCount: Int,
+            quality: WeakNetworkPolicy.NetworkQuality,
+            isCellular: Boolean
+        ): Int = WeakNetworkPolicy.preloadBudget(
+            defaultShortVideoCount = defaultCount,
+            dashPreloadEnabled = false,
+            defaultDashChunkBytes = 0,
+            quality = quality,
+            isCellular = isCellular
+        ).shortVideoCount
     }
 }
