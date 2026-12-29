@@ -23,12 +23,6 @@ object DashSettings {
     const val KEY_SWITCH_KBPS = "player_dash_switch_kbps"
     /** 被拉黑节点的拉黑时长（秒）。默认 300。 */
     const val KEY_BLACKLIST_SEC = "player_dash_blacklist_sec"
-    /** 推荐流/短视频滚动停顿预热（DNS/TLS 预连接 + 首片入内存）。默认开。 */
-    const val KEY_PRELOAD = "player_dash_preload"
-    /** 滚动停顿多少毫秒后开始预热。默认 300。 */
-    const val KEY_PRELOAD_DELAY_MS = "player_dash_preload_delay_ms"
-    /** 预热首片大小（KB）。默认 256。 */
-    const val KEY_PRELOAD_CHUNK_KB = "player_dash_preload_chunk_kb"
 
     @Volatile
     private var lastRawJson: String? = null
@@ -97,34 +91,6 @@ object DashSettings {
             SharedPreferencesUtil.getInt(KEY_BLACKLIST_SEC, cloud.defaults.blacklistSec),
             cloud.defaults.blacklistSec
         )
-    }
-
-    fun preloadEnabled(): Boolean {
-        val cloud = currentConfig()
-        return DashCloudPolicy.resolvedBoolean(
-            SharedPreferencesUtil.contains(KEY_PRELOAD),
-            SharedPreferencesUtil.getBoolean(KEY_PRELOAD, cloud.defaults.preload),
-            cloud.defaults.preload
-        )
-    }
-
-    fun preloadDelayMs(): Int {
-        val cloud = currentConfig()
-        return DashCloudPolicy.resolvedInt(
-            SharedPreferencesUtil.contains(KEY_PRELOAD_DELAY_MS),
-            SharedPreferencesUtil.getInt(KEY_PRELOAD_DELAY_MS, cloud.defaults.preloadDelayMs),
-            cloud.defaults.preloadDelayMs
-        )
-    }
-
-    fun preloadChunkBytes(): Int {
-        val cloud = currentConfig()
-        val kb = DashCloudPolicy.resolvedInt(
-            SharedPreferencesUtil.contains(KEY_PRELOAD_CHUNK_KB),
-            SharedPreferencesUtil.getInt(KEY_PRELOAD_CHUNK_KB, cloud.defaults.preloadChunkKb),
-            cloud.defaults.preloadChunkKb
-        )
-        return kb.coerceIn(16, 4096) * 1024
     }
 
     /**

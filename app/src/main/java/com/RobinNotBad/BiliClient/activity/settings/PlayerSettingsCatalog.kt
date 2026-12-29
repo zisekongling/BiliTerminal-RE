@@ -7,7 +7,6 @@ import com.RobinNotBad.BiliClient.activity.settings.PlayerSettingsPlan.Fold
 import com.RobinNotBad.BiliClient.activity.settings.PlayerSettingsPlan.Page
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
-import com.RobinNotBad.BiliClient.player.DashSettings
 import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.PlayerSettingsGroups
 import com.RobinNotBad.BiliClient.player.SkipOpEdPrefs
@@ -85,9 +84,7 @@ internal object PlayerSettingsCatalog {
     fun backgroundBlocked() = Prefs.getBoolean(K.PLAYER_BACKGROUND, false) &&
         !Prefs.getBoolean(K.PLAYBACK_NOTIFICATION, true)
 
-    fun prerequisite(key: String) = PlayerSettingsPlan.prerequisite(key, { id, fallback ->
-        if (id == DashSettings.KEY_PRELOAD) DashSettings.preloadEnabled() else Prefs.getBoolean(id, fallback)
-    }, Prefs::getString)
+    fun prerequisite(key: String) = PlayerSettingsPlan.prerequisite(key, Prefs::getBoolean, Prefs::getString)
 
     fun requiresText(context: Context, parent: Item): String = when (parent.route.key) {
         K.PLAYER_DEFAULT_SPEED -> context.getString(R.string.reorganize_player_require_speed)

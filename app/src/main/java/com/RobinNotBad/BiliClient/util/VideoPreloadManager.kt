@@ -287,8 +287,6 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
             isCellular: Boolean
         ): Int = WeakNetworkPolicy.preloadBudget(
             defaultShortVideoCount = defaultCount,
-            dashPreloadEnabled = false,
-            defaultDashChunkBytes = 0,
             quality = quality,
             isCellular = isCellular
         ).shortVideoCount

@@ -2,7 +2,7 @@ package com.RobinNotBad.BiliClient.player
 
 import java.util.concurrent.FutureTask
 
-/** 预取与开播共用一次清单请求。只在移交时取走已完成的首片，播放器永远不等首片下载。 */
+/** 预取与开播共用一次清单请求。 */
 internal class DashRequests(
     private val nowMs: () -> Long,
     private val fetch: (DashRequest) -> DashCatalog
@@ -13,8 +13,6 @@ internal class DashRequests(
         fetch: (DashRequest) -> DashCatalog
     ) {
         private val task = FutureTask<DashCatalog> { fetch(request) }
-        @Volatile var video: TrackPrefix? = null
-        @Volatile var audio: TrackPrefix? = null
 
         fun resolve(): DashCatalog {
             // FutureTask.run 只执行一次。线程池积压时前台可直接接管还没开始的任务。

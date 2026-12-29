@@ -127,20 +127,14 @@ class WeakNetworkPolicyTest {
 
     @Test
     fun preloadBudget_throttlesOnSlowAndCellular() {
-        val slow = WeakNetworkPolicy.preloadBudget(2, true, 256 * 1024, NetworkQuality.SLOW, false)
+        val slow = WeakNetworkPolicy.preloadBudget(2, NetworkQuality.SLOW, false)
         assertEquals(0, slow.shortVideoCount)
-        assertFalse(slow.allowDashPreload)
-        assertEquals(0, slow.maxDashChunkBytes)
 
-        val cellular = WeakNetworkPolicy.preloadBudget(2, true, 256 * 1024, NetworkQuality.GOOD, true)
+        val cellular = WeakNetworkPolicy.preloadBudget(2, NetworkQuality.GOOD, true)
         assertEquals(1, cellular.shortVideoCount)
-        assertTrue(cellular.allowDashPreload)
-        assertEquals(WeakNetworkPolicy.CELLULAR_DASH_PRELOAD_CHUNK_BYTES, cellular.maxDashChunkBytes)
 
-        val wifi = WeakNetworkPolicy.preloadBudget(2, true, 256 * 1024, NetworkQuality.GOOD, false)
+        val wifi = WeakNetworkPolicy.preloadBudget(2, NetworkQuality.GOOD, false)
         assertEquals(2, wifi.shortVideoCount)
-        assertTrue(wifi.allowDashPreload)
-        assertEquals(256 * 1024, wifi.maxDashChunkBytes)
     }
 
     @Test

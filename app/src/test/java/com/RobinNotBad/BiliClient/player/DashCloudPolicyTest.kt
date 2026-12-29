@@ -22,9 +22,6 @@ class DashCloudPolicyTest {
                 .put("cdn_race", false)
                 .put("switch_kbps", 350)
                 .put("blacklist_sec", 60)
-                .put("preload", false)
-                .put("preload_delay_ms", 500)
-                .put("preload_chunk_kb", 512)
         )
 
     @Test
@@ -36,9 +33,6 @@ class DashCloudPolicyTest {
         assertEquals(true, d.cdnRace)
         assertEquals(200, d.switchKbps)
         assertEquals(300, d.blacklistSec)
-        assertEquals(true, d.preload)
-        assertEquals(300, d.preloadDelayMs)
-        assertEquals(256, d.preloadChunkKb)
     }
 
     @Test
@@ -53,10 +47,7 @@ class DashCloudPolicyTest {
                 preferHevc = true,
                 cdnRace = false,
                 switchKbps = 350,
-                blacklistSec = 60,
-                preload = false,
-                preloadDelayMs = 500,
-                preloadChunkKb = 512
+                blacklistSec = 60
             ),
             updatedAt = 1797490000L
         ), cfg)
@@ -84,9 +75,6 @@ class DashCloudPolicyTest {
                     .put("cdn_race", false)        // 合法，保留
                     .put("switch_kbps", -1)        // 越界 → 200
                     .put("blacklist_sec", 61.5)    // 带小数 → 300
-                    .put("preload", 0)             // 数字不是布尔 → 默认 true
-                    .put("preload_delay_ms", 500)  // 合法，保留
-                    .put("preload_chunk_kb", 8)    // 低于下限 → 256
             )
         val cfg = DashCloudPolicy.parseConfig(raw)
         assertEquals(0, cfg.version)
@@ -99,9 +87,6 @@ class DashCloudPolicyTest {
         assertFalse(d.cdnRace)
         assertEquals(200, d.switchKbps)
         assertEquals(300, d.blacklistSec)
-        assertTrue(d.preload)
-        assertEquals(500, d.preloadDelayMs)
-        assertEquals(256, d.preloadChunkKb)
     }
 
     @Test

@@ -765,17 +765,7 @@ object PlayerSettingsGroups {
                 context.getString(R.string.desc_player_dash_switch_kbps), "200", { DashSettings.switchKbps() }),
             dashInput(
                 context.getString(R.string.setting_player_dash_blacklist_sec), DashSettings.KEY_BLACKLIST_SEC,
-                context.getString(R.string.desc_player_dash_blacklist_sec), "300", { DashSettings.blacklistSeconds() }),
-            dashSwitch(
-                context.getString(R.string.setting_player_dash_preload), DashSettings.KEY_PRELOAD,
-                context.getString(R.string.desc_player_dash_preload), "true", { DashSettings.preloadEnabled() }),
-            dashInput(
-                context.getString(R.string.setting_player_dash_preload_delay), DashSettings.KEY_PRELOAD_DELAY_MS,
-                context.getString(R.string.desc_player_dash_preload_delay), "300", { DashSettings.preloadDelayMs() }),
-            dashInput(
-                context.getString(R.string.setting_player_dash_preload_chunk), DashSettings.KEY_PRELOAD_CHUNK_KB,
-                context.getString(R.string.desc_player_dash_preload_chunk), "256",
-                { DashSettings.preloadChunkBytes() / 1024 })
+                context.getString(R.string.desc_player_dash_blacklist_sec), "300", { DashSettings.blacklistSeconds() })
         )
     }
 
