@@ -264,22 +264,19 @@ class FavoriteFolderEditActivity : BaseActivity() {
         setSaveEnabled(false)
         groupExtraInfo.visibility = View.GONE
         groupDanger.visibility = View.GONE
+        editTitle.isEnabled = false
+        btnSaveTitle.visibility = View.GONE
         badgeDefault.visibility = View.VISIBLE
+        hintDefault.text = getString(R.string.text_activityfavoritefolderedit_14)
         hintDefault.visibility = View.VISIBLE
-        val handled = OptionalFeatures.attachFavoriteFolderRenameEditor(
+        groupInfo.visibility = View.VISIBLE
+        OptionalFeatures.attachFavoriteFolderRenameEditor(
             this,
             mediaId,
             editTitle,
             btnSaveTitle,
             Runnable { setResult(RESULT_OK) }
         )
-        editTitle.isEnabled = false
-        btnSaveTitle.visibility = View.GONE
-        groupInfo.visibility = View.VISIBLE
-        hintDefault.text = getString(R.string.text_activityfavoritefolderedit_14)
-        if (!handled) {
-            badgeDefault.visibility = View.VISIBLE
-        }
     }
 
     private fun setSaveEnabled(enabled: Boolean) {

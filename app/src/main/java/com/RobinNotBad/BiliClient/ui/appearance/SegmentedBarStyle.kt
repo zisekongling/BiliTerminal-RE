@@ -181,7 +181,7 @@ object SegmentedBarStyle {
             val innerCapPx = (targetBarPx - inset * 2).coerceAtLeast(1)
             // 保留容器原有左右 padding（圆屏下避免撑出弧边），仅把轨道背景设为饱满胶囊并给子项留出内缩呼吸空间
             ViewCompat.setBackground(bar, WearShapes.pill(fill))
-            if (bar.paddingTop < inset || bar.paddingBottom < inset || bar.paddingLeft < inset || bar.paddingRight < inset) {
+            if (bar.paddingTop != inset || bar.paddingBottom != inset || bar.paddingLeft < inset || bar.paddingRight < inset) {
                 bar.setPadding(
                     maxOf(bar.paddingLeft, inset),
                     inset,
