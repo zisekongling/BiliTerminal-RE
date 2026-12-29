@@ -86,6 +86,9 @@ class ShortVideoPagerAdapter(
     /** 首帧回调：信息流据此收加载层，不依赖列表回调是否准时到达。 */
     var onFirstFrame: (() -> Unit)? = null
 
+    /** 真正出帧（渲染起点）后回调，带当前页下标：信息流据此把下一条取流推迟到起播之后。 */
+    var onPlaybackFirstFrame: ((Int) -> Unit)? = null
+
     // 「只看 TA」续播：换 adapter 会重建播放器，进入时记下旧播放器的毫秒进度，
     // 对应页 onPrepared 后一次性 seek 回去（消费即清，不影响后续正常播放）
     private var initialSeekPosition = -1
@@ -1565,7 +1568,10 @@ class ShortVideoPagerAdapter(
                 // 弹幕 View 是 initPlayer 里才取到的，此时补一次圆屏留白（bind 时它还可能是 null）
                 if (newUi == null) applyRoundInsets()
 
-                playerBridge.setOnFirstFrame { renderedFrame = true }
+                playerBridge.setOnFirstFrame {
+                    renderedFrame = true
+                    if (isActive && boundPosition >= 0) onPlaybackFirstFrame?.invoke(boundPosition)
+                }
                 playerBridge.setOnPrepared {
                     isPrepared = true
                     // prepare 完成时还没有 surface（页面还没上屏，或 surface 已被摘掉）：

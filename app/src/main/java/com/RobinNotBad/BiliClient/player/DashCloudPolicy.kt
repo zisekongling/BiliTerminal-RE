@@ -21,9 +21,6 @@ object DashCloudPolicy {
     const val DEFAULT_CDN_RACE = true
     const val DEFAULT_SWITCH_KBPS = 200
     const val DEFAULT_BLACKLIST_SEC = 300
-    const val DEFAULT_PRELOAD = true
-    const val DEFAULT_PRELOAD_DELAY_MS = 300
-    const val DEFAULT_PRELOAD_CHUNK_KB = 256
 
     /** 允许下发的清晰度档位（与设置页下拉一致）。 */
     private val THRESHOLD_CHOICES = intArrayOf(80, 116, 120)
@@ -34,10 +31,7 @@ object DashCloudPolicy {
         val preferHevc: Boolean = DEFAULT_PREFER_HEVC,
         val cdnRace: Boolean = DEFAULT_CDN_RACE,
         val switchKbps: Int = DEFAULT_SWITCH_KBPS,
-        val blacklistSec: Int = DEFAULT_BLACKLIST_SEC,
-        val preload: Boolean = DEFAULT_PRELOAD,
-        val preloadDelayMs: Int = DEFAULT_PRELOAD_DELAY_MS,
-        val preloadChunkKb: Int = DEFAULT_PRELOAD_CHUNK_KB
+        val blacklistSec: Int = DEFAULT_BLACKLIST_SEC
     )
 
     data class Config(
@@ -81,12 +75,7 @@ object DashCloudPolicy {
             switchKbps = intValue(raw.opt("switch_kbps"))
                 ?.takeIf { it in 0..100000 } ?: builtin.switchKbps,
             blacklistSec = intValue(raw.opt("blacklist_sec"))
-                ?.takeIf { it in 0..86400 } ?: builtin.blacklistSec,
-            preload = raw.opt("preload") as? Boolean ?: builtin.preload,
-            preloadDelayMs = intValue(raw.opt("preload_delay_ms"))
-                ?.takeIf { it in 0..60000 } ?: builtin.preloadDelayMs,
-            preloadChunkKb = intValue(raw.opt("preload_chunk_kb"))
-                ?.takeIf { it in 16..4096 } ?: builtin.preloadChunkKb
+                ?.takeIf { it in 0..86400 } ?: builtin.blacklistSec
         )
     }
 

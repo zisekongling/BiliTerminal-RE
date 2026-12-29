@@ -55,8 +55,7 @@ internal object PlayerSettingsPlan {
             DashSettings.KEY_ENABLED to "dash", DASH_NOTE to "cloud",
             DashSettings.KEY_THRESHOLD_QN to "threshold", DashSettings.KEY_PREFER_HEVC to "hevc",
             DashSettings.KEY_CDN_RACE to "race", DashSettings.KEY_SWITCH_KBPS to "bandwidth",
-            DashSettings.KEY_BLACKLIST_SEC to "timeout", DashSettings.KEY_PRELOAD to "preload",
-            DashSettings.KEY_PRELOAD_DELAY_MS to "delay", DashSettings.KEY_PRELOAD_CHUNK_KB to "size")
+            DashSettings.KEY_BLACKLIST_SEC to "timeout")
         group(Page.SOUND, null,
             K.PLAYER_BACKGROUND to "background", K.PLAYBACK_NOTIFICATION to "notification",
             K.PLAYER_BG_AUTO_AUDIO to "backgroundAudio", SharedPreferencesUtil.PLAYER_MEDIA_SESSION_ENABLE to "media",
@@ -151,8 +150,6 @@ internal object PlayerSettingsPlan {
             K.PLAYER_QUICK_SCALE_HOLD_MS -> requires(K.PLAYER_SCALE, true) ?: requires(K.PLAYER_QUICK_SCALE, true)
             PlayerLongPressPolicy.KEY, K.PLAYER_SPEED_LOCK, K.PLAYER_LONGPRESS_SWITCH, K.PLAYER_LONGPRESS_HINT_SCALE ->
                 requires(K.PLAYER_LONGCLICK, true)
-            DashSettings.KEY_PRELOAD_DELAY_MS, DashSettings.KEY_PRELOAD_CHUNK_KB ->
-                requires(DashSettings.KEY_PRELOAD, true)
             else -> null
         }
     }

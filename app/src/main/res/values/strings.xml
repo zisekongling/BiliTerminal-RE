@@ -5097,12 +5097,6 @@
     <string name="desc_player_dash_switch_kbps">当前节点吞吐连续低于这个值就换下一个 CDN 续传；填 0 关闭中途切流</string>
     <string name="setting_player_dash_blacklist_sec">慢节点拉黑时长（秒）</string>
     <string name="desc_player_dash_blacklist_sec">失败或太慢的 CDN 节点在这段时间内排到最后；填 0 不拉黑</string>
-    <string name="setting_player_dash_preload">列表滚动预热</string>
-    <string name="desc_player_dash_preload">推荐流/短视频滚动停顿后，提前取好 DASH 轨道并缓存首片，点开秒出首帧</string>
-    <string name="setting_player_dash_preload_delay">预热触发停顿（毫秒）</string>
-    <string name="desc_player_dash_preload_delay">滚动停顿超过这么久才开始预热</string>
-    <string name="setting_player_dash_preload_chunk">预热首片大小（KB）</string>
-    <string name="desc_player_dash_preload_chunk">预热的 DASH 首片字节数（16–4096 KB）</string>
     <string name="player_guide_title">播放器按钮图鉴</string>
     <string name="player_guide_entry">查看图标和用法，长按隐藏入口</string>
     <string name="player_guide_desc">查看播放器按钮的用法，了解如何添加和更换按钮。</string>

@@ -10,7 +10,6 @@ import com.RobinNotBad.BiliClient.api.ShortVideoFeedApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.model.VideoCard
-import com.RobinNotBad.BiliClient.player.DashPreloadTrigger
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoAuthorPolicy
 import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -26,6 +25,7 @@ import com.RobinNotBad.BiliClient.util.recommend.RecommendMixer
 import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
 import com.RobinNotBad.BiliClient.util.recommend.RecommendSource
 import com.RobinNotBad.BiliClient.util.recommend.RecommendSourcePolicy
+import com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoPreloadGate
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -86,6 +86,7 @@ class RecommendPageFeedSource(
     private var currentIndex = 0
     private var trimHighWater = 0
     private val preloadCount = shortPreloadCount()
+    private val preloadGate = ShortVideoPreloadGate()
 
     // 与 VideoPreloadManager 同款：newKeySet 是 API 24，minSdk 21 用 newSetFromMap
     private val inFlightPreloads =
@@ -124,7 +125,7 @@ class RecommendPageFeedSource(
                         if (released) return@post
                         allItems.addAll(items)
                         onItemsLoaded?.invoke(items)
-                        preloadNext()
+                        if (preloadGate.canPreloadOnLoad()) preloadNext()
                     }
                 }
             } catch (e: Exception) {
@@ -290,9 +291,12 @@ class RecommendPageFeedSource(
     override fun onSwipeToIndex(index: Int) {
         currentIndex = index
         trimPlayedWindow()
-        preloadNext()
-        DashPreloadTrigger.onSwipeStopped(allItems, index)
+        preloadGate.onSwipeToIndex()
         if (index >= allItems.size - 3) loadMore()
+    }
+
+    override fun onPlaybackStarted() {
+        if (preloadGate.onPlaybackStarted()) preloadNext()
     }
 
     override fun preloadVideoUrl(index: Int) {

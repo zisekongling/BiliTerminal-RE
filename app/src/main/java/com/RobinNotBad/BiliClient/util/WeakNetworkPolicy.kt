@@ -46,9 +46,7 @@ object WeakNetworkPolicy {
 
     /** 预加载预算。 */
     data class PreloadBudget(
-        val shortVideoCount: Int,
-        val allowDashPreload: Boolean,
-        val maxDashChunkBytes: Int
+        val shortVideoCount: Int
     )
 
     // ----- 分类阈值 -----
@@ -92,7 +90,6 @@ object WeakNetworkPolicy {
     const val SLOW_LIST_IMAGE_QUALITY = 40
     const val SLOW_DETAIL_IMAGE_MAX_WIDTH = 480
     const val SLOW_DETAIL_IMAGE_QUALITY = 60
-    const val CELLULAR_DASH_PRELOAD_CHUNK_BYTES = 128 * 1024
 
     /**
      * 综合连通性、传输特征与近期观测结果判定当前网络质量。
@@ -221,39 +218,24 @@ object WeakNetworkPolicy {
     }
 
     /**
-     * 计算短视频地址预取与 DASH 首片预热的运行时预算。
+     * 计算短视频地址预取的运行时预算。
+     *
+     * - 弱网/离线：0（跳过预取，避免抢占主播放带宽）
+     * - 蜂窝良好：最多 1 条
+     * - Wi-Fi 良好：保持 [defaultShortVideoCount]
      */
     @JvmStatic
     fun preloadBudget(
         defaultShortVideoCount: Int,
-        dashPreloadEnabled: Boolean,
-        defaultDashChunkBytes: Int,
         quality: NetworkQuality,
         isCellular: Boolean
     ): PreloadBudget {
         val safeCount = defaultShortVideoCount.coerceAtLeast(0)
-        val safeChunk = defaultDashChunkBytes.coerceAtLeast(0)
         return when (quality) {
-            NetworkQuality.OFFLINE, NetworkQuality.SLOW -> PreloadBudget(
-                shortVideoCount = 0,
-                allowDashPreload = false,
-                maxDashChunkBytes = 0
+            NetworkQuality.OFFLINE, NetworkQuality.SLOW -> PreloadBudget(shortVideoCount = 0)
+            NetworkQuality.GOOD -> PreloadBudget(
+                shortVideoCount = if (isCellular) minOf(safeCount, 1) else safeCount
             )
-            NetworkQuality.GOOD -> {
-                if (isCellular) {
-                    PreloadBudget(
-                        shortVideoCount = minOf(safeCount, 1),
-                        allowDashPreload = dashPreloadEnabled,
-                        maxDashChunkBytes = minOf(safeChunk, CELLULAR_DASH_PRELOAD_CHUNK_BYTES)
-                    )
-                } else {
-                    PreloadBudget(
-                        shortVideoCount = safeCount,
-                        allowDashPreload = dashPreloadEnabled,
-                        maxDashChunkBytes = safeChunk
-                    )
-                }
-            }
         }
     }
 

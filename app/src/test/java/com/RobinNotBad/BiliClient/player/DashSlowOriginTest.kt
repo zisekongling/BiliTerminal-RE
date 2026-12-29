@@ -39,7 +39,10 @@ class DashSlowOriginTest {
                 val lines = peer.getInputStream().bufferedReader(Charsets.US_ASCII)
                 val range = lines.lineSequence().takeWhile { it.isNotEmpty() }
                     .firstOrNull { it.startsWith("Range:", true) } ?: return
-                val (lo, hi) = range.substringAfter("bytes=").split('-').map(String::toInt)
+                val (loRaw, hiRaw) = range.substringAfter("bytes=").split('-').map(String::toLong)
+                val lo = loRaw.toInt()
+                // 真实 CDN 会把超出文件长度的末字节收到 total-1；代理首个请求可能带很大的上界
+                val hi = minOf(hiRaw, (data.size - 1).toLong()).toInt()
                 ranges.add(lo..hi)
                 val out = peer.getOutputStream()
                 fun headers(status: String, fields: String) {
@@ -47,7 +50,7 @@ class DashSlowOriginTest {
                         .toByteArray(Charsets.US_ASCII))
                 }
                 // 首包竞速一定由主线胜出；备线只可在后续非零偏移接手。
-                if (mode !in setOf("slow", "cut", "stall") && (lo <= 1 || mode == "refuse")) {
+                if (mode !in setOf("slow", "cut", "stall", "plain") && (lo <= 1 || mode == "refuse")) {
                     headers("503 Unavailable", "Content-Length: 0\r\n")
                     return
                 }
@@ -75,7 +78,8 @@ class DashSlowOriginTest {
         override fun close() { server.close(); pool.shutdownNow() }
     }
 
-    private fun readThrough(primary: Origin, vararg extra: String, cacheDir: File? = null): ByteArray {
+    private fun readThrough(primary: Origin, vararg extra: String, cacheDir: File? = null,
+                            clientRange: String? = null): ByteArray {
         val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
             .dns { listOf(InetAddress.getByName("127.0.0.1")) }.readTimeout(if (primary.mode == "stall") 400L else 3000L, TimeUnit.MILLISECONDS).build()
         try {
@@ -87,7 +91,7 @@ class DashSlowOriginTest {
                 val c = URL(feed.open(listOf(primary.url, *extra), null)).openConnection(Proxy.NO_PROXY) as HttpURLConnection
                 c.connectTimeout = 3000
                 c.readTimeout = 8000
-                c.setRequestProperty("Range", "bytes=0-${primary.data.lastIndex}")
+                c.setRequestProperty("Range", clientRange ?: "bytes=0-${primary.data.lastIndex}")
                 try {
                     assertEquals(206, c.responseCode)
                     assertEquals(primary.data.size, c.contentLength)
@@ -100,7 +104,17 @@ class DashSlowOriginTest {
     @Test fun slowOnlyHostNeverCutsProgressOrBlacklistsItself() {
         Origin("only.invalid", "slow").use { o ->
             assertArrayEquals(o.data, readThrough(o))
-            assertEquals(listOf(0..0, o.data.indices), o.ranges.toList())
+            // 首次请求即取正式数据，不再先发 0-0 探测再关连接重连
+            assertEquals(listOf(o.data.indices), o.ranges.toList())
+            assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
+        }
+    }
+
+    @Test fun openEndedClientRangeUsesSingleBoundedUpstreamFetch() {
+        Origin("open.invalid", "plain").use { o ->
+            // FFmpeg 首请求常见形态是 bytes=0-：代理用有界 Range 一次打开，不额外探测
+            assertArrayEquals(o.data, readThrough(o, clientRange = "bytes=0-"))
+            assertEquals(listOf(o.data.indices), o.ranges.toList())
             assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
         }
     }
@@ -152,7 +166,7 @@ class DashSlowOriginTest {
     @Test fun trueReadTimeoutWithNoMoreBytesStillStopsAtBoundedRetry() {
         Origin("silent.invalid", "stall").use { o ->
             assertArrayEquals(o.data.copyOf(1024), readThrough(o))
-            assertEquals(listOf(0..0, o.data.indices, 1024..o.data.lastIndex), o.ranges.toList())
+            assertEquals(listOf(o.data.indices, 1024..o.data.lastIndex), o.ranges.toList())
             assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
         }
     }

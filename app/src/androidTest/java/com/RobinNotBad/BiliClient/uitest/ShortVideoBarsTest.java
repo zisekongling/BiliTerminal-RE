@@ -558,6 +558,7 @@ public class ShortVideoBarsTest {
         @Override public void loadRelated(long aid) {}
         @Override public void onSwipeToIndex(int index) {}
         @Override public void preloadVideoUrl(int index) {}
+        @Override public void onPlaybackStarted() {}
         @Override public ShortVideoItem resolvePlayable(ShortVideoItem requested, int quality) {
             return requested != null && requested.getAid() == item.getAid() ? item : null;
         }
