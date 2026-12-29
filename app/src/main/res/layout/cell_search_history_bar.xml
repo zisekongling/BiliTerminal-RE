@@ -5,7 +5,7 @@
     android:layout_height="wrap_content"
     android:layout_marginVertical="2dp"
     app:cardBackgroundColor="?attr/choiceCardColor"
-    app:cardCornerRadius="999dp"
+    app:cardCornerRadius="18dp"
     app:cardElevation="0dp">
 
     <LinearLayout

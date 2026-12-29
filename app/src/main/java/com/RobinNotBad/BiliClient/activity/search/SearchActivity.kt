@@ -185,7 +185,6 @@ class SearchActivity : InstanceActivity() {
                     hideDropdowns()
                 }
             }
-            showHistoryDropdown()
             // 动态适配器：根据用户设置决定显示的搜索类别和顺序
             val vpfAdapter: FragmentStateAdapter = object : FragmentStateAdapter(this) {
                 override fun getItemCount(): Int {
@@ -288,7 +287,7 @@ class SearchActivity : InstanceActivity() {
                 historyRecyclerview.isFocusableInTouchMode = true
                 historyRecyclerview.requestFocus()
             }
-            refreshHistoryClearButton()
+            showHistoryDropdown()
 
             searchSuggestions = ArrayList()
             searchSuggestionsAdapter = SearchSuggestionsAdapter(this, searchSuggestions)
