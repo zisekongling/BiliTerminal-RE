@@ -16,8 +16,13 @@ import com.RobinNotBad.BiliClient.api.RankingApi
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FeedDiskCache
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
+import com.RobinNotBad.BiliClient.util.WeakNetworkPolicy.FeedCacheDecision
+import com.RobinNotBad.BiliClient.util.WeakNetworkPolicy.NetworkQuality
 import com.RobinNotBad.BiliClient.util.view.ImageAutoLoadScrollListener
+import java.util.concurrent.atomic.AtomicInteger
 
 class RankingActivity : InstanceActivity() {
 
@@ -26,8 +31,9 @@ class RankingActivity : InstanceActivity() {
     private lateinit var emptyTip: TextView
     private var videoCardList: ArrayList<VideoCard>? = null
     private var videoCardAdapter: VideoCardAdapter? = null
-    private var firstRefresh = true
+    private var initialized = false
     private var refreshing = false
+    private val loadToken = AtomicInteger(0)
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,58 +45,124 @@ class RankingActivity : InstanceActivity() {
         recyclerView = findViewById(R.id.recyclerView)
         ImageAutoLoadScrollListener.installIfEnabled(recyclerView)
         swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
-        swipeRefreshLayout.setOnRefreshListener { loadRanking() }
+        swipeRefreshLayout.setOnRefreshListener { loadRanking(forceRefresh = true) }
         emptyTip = findViewById(R.id.emptyTip)
 
         val title = findViewById<TextView>(R.id.pageName)
         title.text = UiText.of("全站排行榜")
 
-        loadRanking()
+        loadRanking(forceRefresh = false)
     }
 
-    @SuppressLint("NotifyDataSetChanged")
-    private fun loadRanking() {
+    private fun loadRanking(forceRefresh: Boolean) {
         Log.e("debug", "刷新")
-        if (firstRefresh) {
+        val token = loadToken.incrementAndGet()
+        if (!initialized) {
             recyclerView.layoutManager = CustomLinearManager(this)
             videoCardList = ArrayList()
-        } else {
-            val last = videoCardList!!.size
-            videoCardList!!.clear()
-            videoCardAdapter!!.notifyItemRangeRemoved(0, last)
+            initialized = true
         }
+        // 不提前清空已有列表：若在线刷新失败，保留当前屏幕上的缓存或旧数据，避免清屏变白。
         swipeRefreshLayout.setRefreshing(true)
-
         refreshing = true
-        CenterThreadPool.run { addRanking() }
+
+        val allowCache = !forceRefresh && videoCardList!!.isEmpty()
+        CenterThreadPool.run { loadRankingInBackground(token, allowCache) }
     }
 
-    private fun addRanking() {
+    private fun loadRankingInBackground(token: Int, allowCache: Boolean) {
+        if (token != loadToken.get()) return
+        if (allowCache) {
+            val scope = FeedDiskCache.currentAccountScope()
+            val quality = WeakNetworkMonitor.currentQuality(applicationContext)
+            val entry = if (scope != null) {
+                FeedDiskCache.default(applicationContext).read(FeedDiskCache.KEY_RANKING_ALL, scope, quality)
+            } else {
+                null
+            }
+            if (entry != null && entry.items.isNotEmpty()) {
+                val stopAfterCache = entry.decision == FeedCacheDecision.FRESH ||
+                    quality == NetworkQuality.OFFLINE
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || token != loadToken.get()) return@runOnUiThread
+                    applyItems(entry.items)
+                    updateEmptyTip()
+                    if (stopAfterCache) {
+                        refreshing = false
+                        swipeRefreshLayout.setRefreshing(false)
+                    }
+                }
+                if (stopAfterCache) return
+            }
+        }
+        addRanking(token)
+    }
+
+    private fun addRanking(token: Int) {
+        if (token != loadToken.get()) return
         Log.e("debug", "加载排行榜")
-        runOnUiThread { swipeRefreshLayout.setRefreshing(true) }
+        runOnUiThread {
+            if (isFinishing || isDestroyed || token != loadToken.get()) return@runOnUiThread
+            swipeRefreshLayout.setRefreshing(true)
+        }
         try {
+            val requestScope = FeedDiskCache.currentAccountScope()
             val list = ArrayList<VideoCard>()
             RankingApi.getRanking(list, 0, "all")
+            if (list.isNotEmpty() && requestScope != null &&
+                FeedDiskCache.currentAccountScope() == requestScope
+            ) {
+                FeedDiskCache.default(applicationContext).write(FeedDiskCache.KEY_RANKING_ALL, requestScope, list)
+            }
             runOnUiThread {
-                videoCardList!!.addAll(list)
+                if (isFinishing || isDestroyed || token != loadToken.get()) return@runOnUiThread
+                if (list.isEmpty()) {
+                    clearItems()
+                } else {
+                    applyItems(list)
+                }
                 swipeRefreshLayout.setRefreshing(false)
                 refreshing = false
                 updateEmptyTip()
-                if (firstRefresh) {
-                    firstRefresh = false
-                    videoCardAdapter = VideoCardAdapter(this, videoCardList!!, allowVideoBatch = true)
-                    recyclerView.adapter = videoCardAdapter
-                } else {
-                    videoCardAdapter!!.notifyItemRangeInserted(videoCardList!!.size - list.size, list.size)
-                }
             }
         } catch (e: Exception) {
             runOnUiThread {
-                // 失败时必须同时复位「转圈」和 refreshing：此前只弹了错误提示，下拉刷新的圈会一直转
+                if (isFinishing || isDestroyed || token != loadToken.get()) return@runOnUiThread
+                // 失败时保留当前已展示的缓存或旧数据，同时复位「转圈」和 refreshing。
                 swipeRefreshLayout.setRefreshing(false)
                 refreshing = false
                 updateEmptyTip()
                 MsgUtil.err(e)
+            }
+        }
+    }
+
+    private fun clearItems() {
+        val list = videoCardList ?: return
+        val oldSize = list.size
+        if (oldSize > 0) {
+            list.clear()
+            videoCardAdapter?.notifyItemRangeRemoved(0, oldSize)
+        }
+    }
+
+    private fun applyItems(items: List<VideoCard>) {
+        val list = videoCardList ?: return
+        val adapter = videoCardAdapter
+        if (adapter == null) {
+            list.clear()
+            list.addAll(items)
+            videoCardAdapter = VideoCardAdapter(this, list, allowVideoBatch = true)
+            recyclerView.adapter = videoCardAdapter
+        } else {
+            val oldSize = list.size
+            if (oldSize > 0) {
+                list.clear()
+                adapter.notifyItemRangeRemoved(0, oldSize)
+            }
+            if (items.isNotEmpty()) {
+                list.addAll(items)
+                adapter.notifyItemRangeInserted(0, items.size)
             }
         }
     }
