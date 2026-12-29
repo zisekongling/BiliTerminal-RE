@@ -36,6 +36,7 @@ import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import com.RobinNotBad.BiliClient.activity.reply.ReplyInfoActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.api.ReplyApi
+import com.RobinNotBad.BiliClient.api.ReplySectionMode
 import com.RobinNotBad.BiliClient.api.VoteApi
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
@@ -107,6 +108,11 @@ class ReplyAdapter(
      * 缓存页早先踩过同一个坑，同样是改成列表行的，见 cell_empty_tip 的文件头注释。
      */
     var emptyMessage: CharSequence? = null
+
+    /** 当前评论主题状态；楼中楼（isDetail）保持 UNKNOWN，不显示主题提示。 */
+    var sectionMode: ReplySectionMode = ReplySectionMode.UNKNOWN
+    /** 精选/筛选评论时输入框要显示的提示；null 表示不显示。 */
+    var inputHint: CharSequence? = null
 
     /**
      * 评论里的时间戳点了要往哪走（宿主页面注入：视频详情页注入成"从该秒起播"）。
@@ -229,7 +235,20 @@ class ReplyAdapter(
         }
         if (holder is WriteReply) {
             val writeReply = holder as WriteReply
+            // 评论区关闭（平台关闭当前视频评论或 UP 主关闭评论区）时禁用写评论入口
+            val closed = sectionMode.isClosed()
+            writeReply.write_reply.isEnabled = !closed
+            writeReply.write_reply.alpha = if (closed) 0.5f else 1f
+            // 精选/筛选评论时在输入入口下方展示服务端提示（如「评论被up主精选后，对所有人可见」）
+            val curatedHint = if (!isDetail && sectionMode == ReplySectionMode.CURATED) inputHint else null
+            if (curatedHint.isNullOrBlank()) {
+                writeReply.mode_hint.visibility = View.GONE
+            } else {
+                writeReply.mode_hint.text = curatedHint
+                writeReply.mode_hint.visibility = View.VISIBLE
+            }
             writeReply.write_reply.setOnClickListener {
+                if (sectionMode.isClosed()) return@setOnClickListener
                 val address = writeRoute.header() ?: return@setOnClickListener
                 val intent = Intent()
                 intent.setClass(context, WriteReplyActivity::class.java)
@@ -238,6 +257,9 @@ class ReplyAdapter(
                 intent.putExtra("parent", address.parent)
                 intent.putExtra("parentSender", "")
                 intent.putExtra("replyType", replyType)
+                if (!curatedHint.isNullOrBlank()) {
+                    intent.putExtra(WriteReplyActivity.EXTRA_INPUT_HINT, curatedHint.toString())
+                }
                 context.startActivity(intent)
             }
             if (isDetail) {
@@ -615,7 +637,12 @@ class ReplyAdapter(
             } else
                 replyHolder.item_reply_delete.visibility = View.GONE
 
+            // 评论区关闭时同样禁用每条评论的「回复」入口，避免从列表里绕过禁用进入写评论页
+            val closed = sectionMode.isClosed()
+            replyHolder.replyBtn.isEnabled = !closed
+            replyHolder.replyBtn.alpha = if (closed) 0.5f else 1f
             replyHolder.replyBtn.setOnClickListener {
+                if (sectionMode.isClosed()) return@setOnClickListener
                 val noParent = isDetail && realPosition == 0
                 val address = writeRoute.row(isDetail, noParent, reply.rpid) ?: return@setOnClickListener
                 val intent = Intent()
@@ -1129,5 +1156,6 @@ class ReplyAdapter(
         val write_reply: MaterialButton = itemView.findViewById(R.id.write_reply)
         val sort: MaterialButton = itemView.findViewById(R.id.sort)
         val count_label: TextView = itemView.findViewById(R.id.count_label)
+        val mode_hint: TextView = itemView.findViewById(R.id.mode_hint)
     }
 }

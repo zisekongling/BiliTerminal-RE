@@ -22,13 +22,27 @@
 
 - **26.12.29 弱网加载自动优化（零新增设置项，不动默认画质）**。新增统一弱网感知与纯策略（`WeakNetworkPolicy` / `WeakNetworkMonitor`，结合连通性、蜂窝特征及滑动窗口 RTT/连续失败率自动判定 `GOOD`/`SLOW`/`OFFLINE`），并落地四块改造：① **网络层与连接复用**：`DnsCache`（60s 正缓存 + 5s 短负缓存 + 10min stale-if-error + LRU 上限 64）接入 `NetWorkUtil.Inet4Selector`，新增不受 `HTTP_TRACE` 开关影响的 `NetworkTelemetryInterceptor` 上报全量 RTT 与非取消 IO 失败；`executeWithDoctypeRetry` 区分 DOCTYPE 与纯 IO/超时重试（`GOOD` 最多 2 次、`SLOW`/`OFFLINE` 最多 1 次，配合 capped 指数退避，排除主动取消/TLS/DNS/NoRoute）；`DashPreloadManager` 与 `DashPlaybackProxy` 共享同一媒体 `OkHttpClient` 连接池与 Dispatcher；② **预加载节流**：`VideoPreloadManager` 与 `DashPreloadTrigger` 在 `SLOW`/`OFFLINE` 时暂停预取，蜂窝良好时短视频预取限 1 条、DASH 首片预热限 128 KB；③ **图片弱网降档**：`GlideUtil` 仅对 `LIST`/`DETAIL`（不动 `ZOOM`）在弱网降档至 ≤240w/40q 与 ≤480w/60q 并跳过 300ms 交叉淡入，`CustomGlideModule` 保留双层 `sessionFilter` 与无 `pingInterval`，配置 `ConnectionPool(5, 2min)`、超时收敛为 6s/12s 并上报真实网络跳 RTT；④ **首屏短缓存兜底**：纯 `org.json` + SHA-256 文件名 + 严格账号隔离（`guest` / `mid_<id>`，有登录无 `mid` 拒写）的 `FeedDiskCache`（2min 新鲜 / 6h 弱网兜底、40 条/2MB/20 文件上限、原子写入、坏档自清）接入 `PopularActivity`（存原始列表、读时再过滤屏蔽词）、`PreciousActivity`、`RankingActivity`，刷新失败保留旧列表不清屏。**L0**：`testStandardDebugUnitTest` **6,693/6,693** 通过（0 失败/错误/跳过，含 `WeakNetworkPolicyTest` 10、`DnsCacheTest` 8、`NetWorkRetryTest` 7、`PreloadThrottleTest` 5、`GlideWeakNetworkTest` 10、`FeedDiskCacheTest` 10、`Java8ApiGuardTest` 2、`ConventionGuardTest` 11、`SecurityRedLineTest` 5），双 flavor `:app:assembleDebug` 通过。**未验证（L2，交人工）**：真实弱网/限速/断网/切网场景下的首屏秒开与离线兜底体验、图片清晰度与淡入感受、蜂窝/弱网刷短视频预加载流畅度、以及切换账号后首屏缓存互不串号。
 
+
+
 - **26.12.29 主界面返回菜单（默认关闭，`9805a0795`）**。L1 已验证。Wear OS 5（API 34）用 `am instrument -w` 运行 `MainBackMenuDeviceTest` 和 `ShortVideoMenuReturnTest`，输出 `OK (4 tests)`，退出码 0。覆盖搜索开关、系统返回进菜单再退出、顶栏回原页、文件夹逐级返回、同页区分入口和默认短视频回退。
+
+
 
 - **26.12.29 播放器 3X 锁定胶囊移至顶部**。拖入和待松手时保持等宽，锁定后缩为「解锁」，沿用各状态原有透明度。上拖靠近胶囊时优先锁定，底部字幕无需再上移。未验证：手表上拖锁定、点击恢复原倍速、顶栏和多行字幕的实际显示。
 
+
+
+- **26.12.28 评论区关闭禁用评论按钮**：`ReplyAdapter` 在 `sectionMode.isClosed()`（UP 主关闭 12061 / 当前视频评论功能关闭 12002）时把顶部「写评论」按钮和每条评论的「回复」按钮置灰禁用（`isEnabled=false`、`alpha=0.5`），点击不再进入写评论页；恢复普通状态后重新可用。**L0**：`assembleStandardDebug` 通过；`ReplySectionModeTest`（9）、`ReplyApiTest`（29）、`ConventionGuardTest`（11）、`LayoutAccessibilityTest`（4）全部通过；`compileStandardDebugAndroidTestKotlin` 通过（含新增 `ReplyTargetSwitchTest.closedSectionDisablesWriteAndReplyButtons`）。**L1 未跑**（无模拟器/真机）。**未验证（L2，交人工）**：打开 UP 主关闭评论区视频（如 `BV1cihYzdETK`）或当前视频评论功能关闭视频，确认评论页「写评论」按钮与评论「回复」按钮置灰、点击无反应；恢复普通视频后按钮可用。
+
+- **26.12.28 评论区状态提示（UP 主关闭/视频评论关闭/精选）**：主楼首页状态解析新增 `CLOSED_BY_UP`（服务端 12061），与 `CLOSED`（12002）区分；评论页在列表空态显示「UP主已关闭评论区」或「当前视频的评论功能已关闭」，精选/筛选（`web_selection=true`）时在「写评论」入口下方和写评论页输入框显示服务端 `root_input_text`（缺省退回「评论被up主精选后，对所有人可见」），普通视频的输入引导语不参与判定；视频简介提示同步区分两种关闭原因，写评论失败提示补 12002/12061。**L0**：`assembleStandardDebug` 通过；`ReplySectionModeTest`（9）、`ReplyApiTest`（29）、`ConventionGuardTest`（11）、`LayoutAccessibilityTest`（4）全部通过；`compileStandardDebugAndroidTestKotlin` 通过。**L1 未跑**（无模拟器/真机）。**未验证（L2，交人工）**：打开 UP 主关闭评论区视频（如 `BV1cihYzdETK`）、当前视频评论功能关闭视频与精选评论区视频（如 `BV1ftJ86PEaX`），检查评论页提示文案、写评论入口下方精选提示、进入写评论页后输入框占位文案；切换排序/下拉刷新确认提示不丢，普通视频不出现精选提示。
+
 - **26.12.28 播放器「更多」展开条单侧限宽至屏宽 70%（L0 已验，L2 待真机人工）**：收回 `9fa32a85` 单侧展开占满两列间余宽的做法，改为单侧展开时靠内一侧边缘停在自本侧起算屏宽的 70% 处，并保留坐标换算与防撞保护。`PlayerSideStripPolicy.maxStripWidthPx` 按单侧实际占用（`occupiedPx`）计算 `width * 70 / 100 - occupiedPx` 并与两列间可用空位（`width - occupiedPx - oppositeOccupiedPx - gapPx`）取小，双侧同时展开时各自退回屏幕 50% 中线以内并在中线两侧各退半个间隙；`PlayerControlLayout.updateSideGroupStripMaxWidths` 按左右列实测边界独立赋值，超出部分继续由 `MaxWidthHorizontalScrollView` 横向滚动承载。**L0**：`assembleStandardDebug` / `assembleCoexistDebug` 通过，`PlayerSideStripPolicyTest`（7/7）与 `PlayerUiLayoutTest`（54/54）在双 flavor 均全绿。**未验证（L2，交人工）**：真机方屏与圆屏展开右侧（及双侧）「更多」按钮组，确认单侧展开条左缘停在自右侧起算 70% 处、不顶左列，双侧同开互不重叠，且横滑切换按钮顺手无裁切异常。
 
+
+
 - **26.12.28 新增「3X 锁定」开关**。双版本各 6618 项单测通过。未验证：锁定后关闭开关能否恢复原倍速、隐藏按钮并阻止再次锁定（模拟器未就绪，设备测试已暂停）。
+
+
 
 - **26.12.28 搜索页顶部横滑选择条默认关闭**。L1 已验证，手表模拟器上的 26.12.28.7 共存调试包未设置该项时，搜索页可见控件树中没有 `headerPageSegments`，开启后重新进入可见。
 

@@ -81,9 +81,12 @@ class VideoCommentModeHintTest {
                 sample.set("""{"code":12002,"data":null}""")
                 scene.onActivity { it.replyFragment!!.refresh(oid) }
                 awaitHint(R.string.text_reply_mode_closed, 2)
+                sample.set("""{"code":12061,"data":null}""")
+                scene.onActivity { it.replyFragment!!.refresh(oid) }
+                awaitHint(R.string.text_reply_mode_up_closed, 3)
                 sample.set(normal)
                 scene.onActivity { it.replyFragment!!.refresh(oid) }
-                awaitHint(null, 3)
+                awaitHint(null, 4)
             }
         } finally {
             client.set(null, oldClient)

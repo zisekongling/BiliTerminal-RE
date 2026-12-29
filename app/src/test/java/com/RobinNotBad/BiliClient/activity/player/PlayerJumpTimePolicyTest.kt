@@ -37,6 +37,17 @@ class PlayerJumpTimePolicyTest {
     }
 
     @Test
+    fun 全角数字可与半角混输且仍检查范围() {
+        assertEquals(90L, PlayerJumpTimePolicy.parseToSeconds("９０"))
+        assertEquals(90L, PlayerJumpTimePolicy.parseToSeconds("１：３０"))
+        assertEquals(3723L, PlayerJumpTimePolicy.parseToSeconds(" １:0２：０3 "))
+        assertNull(PlayerJumpTimePolicy.parseToSeconds("１：６０"))
+        assertNull(PlayerJumpTimePolicy.parseToSeconds("１：６０:00"))
+        assertNull(PlayerJumpTimePolicy.parseToSeconds("①：３０"))
+        assertNull(PlayerJumpTimePolicy.parseToSeconds("－９０"))
+    }
+
+    @Test
     fun 空输入与纯空白返回null() {
         assertNull("null 输入", PlayerJumpTimePolicy.parseToSeconds(null))
         assertNull("空串", PlayerJumpTimePolicy.parseToSeconds(""))

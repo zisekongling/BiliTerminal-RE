@@ -7,6 +7,7 @@ import androidx.test.core.app.ActivityScenario
 import com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
 import com.RobinNotBad.BiliClient.activity.settings.UIPreviewActivity
 import com.RobinNotBad.BiliClient.adapter.ReplyAdapter
+import com.RobinNotBad.BiliClient.api.ReplySectionMode
 import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
@@ -46,6 +47,47 @@ class ReplyTargetSwitchTest {
                 f.notifyReplyInserted(ReplyEvent(1, reply(103), 77))
                 assertNotSame(old, f.replyAdapter)
                 assertEquals(listOf(103L), f.replyList!!.map { it.rpid })
+            }
+        }
+    }
+
+    @Test fun closedSectionDisablesWriteAndReplyButtons() {
+        ActivityScenario.launch(UIPreviewActivity::class.java).use { scene ->
+            scene.onActivity { host ->
+                var launch: Intent? = null
+                val ctx = object : ContextWrapper(host) {
+                    override fun startActivity(intent: Intent) { launch = intent }
+                }
+                val rows = arrayListOf(reply(101))
+                val adapter = ReplyAdapter(ctx, rows, 77, 0, 0, 1, 1, 1)
+                val parent = FrameLayout(host)
+                fun bind(position: Int) =
+                    adapter.onCreateViewHolder(parent, adapter.getItemViewType(position)).also {
+                        adapter.onBindViewHolder(it, position)
+                    }
+
+                // 关闭状态下写评论按钮与每条评论的回复按钮都不可点，也进不去写评论页
+                adapter.sectionMode = ReplySectionMode.CLOSED_BY_UP
+                val closedWrite = bind(0) as ReplyAdapter.WriteReply
+                assertFalse(closedWrite.write_reply.isEnabled)
+                closedWrite.write_reply.performClick()
+                assertNull(launch)
+                val closedReply = bind(1) as ReplyAdapter.ReplyHolder
+                assertFalse(closedReply.replyBtn.isEnabled)
+                closedReply.replyBtn.performClick()
+                assertNull(launch)
+
+                // 恢复普通状态后入口重新可用
+                adapter.sectionMode = ReplySectionMode.NORMAL
+                val openWrite = bind(0) as ReplyAdapter.WriteReply
+                assertTrue(openWrite.write_reply.isEnabled)
+                openWrite.write_reply.performClick()
+                assertEquals(77L, launch!!.getLongExtra("oid", -1))
+                launch = null
+                val openReply = bind(1) as ReplyAdapter.ReplyHolder
+                assertTrue(openReply.replyBtn.isEnabled)
+                openReply.replyBtn.performClick()
+                assertEquals(77L, launch!!.getLongExtra("oid", -1))
             }
         }
     }

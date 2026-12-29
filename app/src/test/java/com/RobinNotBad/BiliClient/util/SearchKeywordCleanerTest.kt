@@ -81,4 +81,19 @@ class SearchKeywordCleanerTest {
         assertEquals("", SearchKeywordCleaner.clean("   "))
         assertEquals("", SearchKeywordCleaner.clean(null))
     }
+
+    @Test
+    fun 全角数字和空格只在时间尾巴里清理() {
+        assertEquals("Ａ·１２", SearchKeywordCleaner.clean("Ａ·１２　·　１6　小时前更新"))
+        assertEquals("Ａ·３天前更新合集", SearchKeywordCleaner.clean("Ａ·３天前更新合集"))
+    }
+
+    @Test
+    fun 兼容繁体时间提示() {
+        for (suffix in listOf("３小時前", "2分鐘前", "1秒鐘前", "４週前", "2個月前", "剛剛")) {
+            assertEquals("作者", SearchKeywordCleaner.clean("作者·${suffix}更新"))
+        }
+        assertEquals("", SearchKeywordCleaner.clean("·　剛剛更新"))
+        assertEquals("作者·每週更新", SearchKeywordCleaner.clean("作者·每週更新"))
+    }
 }

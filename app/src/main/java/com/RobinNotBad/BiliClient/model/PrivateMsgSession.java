@@ -135,4 +135,43 @@ public class PrivateMsgSession {
     public boolean isTop() {
         return topTs > 0;
     }
+
+    /**
+     * 会话列表里最后一条消息的预览文案（纯函数，供 PrivateMsgSessionsAdapter 使用）。
+     *
+     * <p>11 / 12 是 UP 主推送的视频与专栏（见 bilibili-API/docs/message/private_msg_content.md），
+     * content 带 title；原先没有分支，会话预览是空的。这里统一加 [视频] / [专栏] 前缀，
+     * 与 [图片消息] / [撤回消息] 保持同一套口径。
+     *
+     * <p>一律用 optString：推送内容有小概率只给 rid / type / attach_msg 而没有 title，
+     * 用 getString 会抛 JSONException 把整条会话绑定带崩。
+     */
+    public static String previewText(int contentType, JSONObject content) {
+        if (content == null) return "";
+        switch (contentType) {
+            case PrivateMessage.TYPE_TEXT:
+                return content.optString("content", "");
+            case PrivateMessage.TYPE_PIC:
+                return "[图片消息]";
+            case PrivateMessage.TYPE_VIDEO_PUSH:
+                return labelTitle("[视频]", content);
+            case PrivateMessage.TYPE_ARTICLE_PUSH:
+                return labelTitle("[专栏]", content);
+            case PrivateMessage.TYPE_VIDEO:
+            case PrivateMessage.TYPE_PIC_CARD:
+            case PrivateMessage.TYPE_NOMAL_CARD:
+                return content.optString("title", "");
+            case PrivateMessage.TYPE_TEXT_WITH_VIDEO:
+                return content.optString("reply_content", "");
+            case PrivateMessage.TYPE_RETRACT:
+                return "[撤回消息]";
+            default:
+                return "";
+        }
+    }
+
+    private static String labelTitle(String label, JSONObject content) {
+        String title = content.optString("title", "");
+        return title.isEmpty() ? label : label + " " + title;
+    }
 }

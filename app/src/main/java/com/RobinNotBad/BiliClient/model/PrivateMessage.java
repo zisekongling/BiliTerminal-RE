@@ -30,6 +30,10 @@ public class PrivateMessage {
     public static final int TYPE_PIC_CARD = 13;
     public static final int TYPE_TEXT_WITH_VIDEO = 16;
     public static final int TYPE_SYSTEM = 18;
+    /** 视频推送消息（msg_type=11，仅接收，content 带 title / bvid / rid）。 */
+    public static final int TYPE_VIDEO_PUSH = 11;
+    /** 专栏推送消息（msg_type=12，仅接收，content 带 title / rid=CV 号）。 */
+    public static final int TYPE_ARTICLE_PUSH = 12;
 
     public PrivateMessage(long uid, int type, JSONObject content, long timestamp, String name, long msgId, long msgSeqno) {
         this.uid = uid;

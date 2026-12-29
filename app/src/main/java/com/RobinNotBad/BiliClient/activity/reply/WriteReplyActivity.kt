@@ -58,6 +58,9 @@ class WriteReplyActivity : BaseActivity() {
             12025 to UiText.of("字数过多啦QAQ"),
             12035 to UiText.of("被拉黑了..."),
             12051 to UiText.of("重复评论，请勿刷屏！"),
+            // 评论区关闭的两种原因：当前视频评论功能关闭（12002）与 UP 主主动关闭（12061）
+            12002 to UiText.of("当前视频的评论功能已关闭"),
+            12061 to UiText.of("UP主已关闭评论区"),
             // 12066 是服务端对带图评论的拒绝码，本地快照与上游 collector 都没有收录
             //（上游 action.md 该表末尾写「其他错误码有待补充」），此处只保证不再显示裸数字
             12066 to UiText.of("图片信息异常，请重新选图后再试")
@@ -94,6 +97,9 @@ class WriteReplyActivity : BaseActivity() {
 
         /** 预填正文（发送失败后重开时用，别让用户白打一遍）。 */
         const val EXTRA_INITIAL_TEXT = "initial_text"
+
+        /** 精选/筛选评论时输入框要显示的提示（主楼首页响应里的 root_input_text）。 */
+        const val EXTRA_INPUT_HINT = "input_hint"
 
         /** 预选图，uri 字符串数组（同上）。 */
         const val EXTRA_INITIAL_IMAGES = "initial_images"
@@ -265,6 +271,13 @@ class WriteReplyActivity : BaseActivity() {
         }
 
         if (isFeedbackNote) setupFeedbackNoteMode(intent)
+
+        // 精选/筛选评论：评论页把主楼首页带回的输入提示传进来，直接作为输入框占位文案。
+        // 只在写评论模式生效，不覆盖私信、追加说明、开屏文字的专用提示。
+        val replyInputHint = intent.getStringExtra(EXTRA_INPUT_HINT)
+        if (!isSplashText && !isFeedbackNote && !isPrivateMsg && !replyInputHint.isNullOrBlank()) {
+            editText.hint = replyInputHint
+        }
 
         // 公共输入辅助卡片组（换行 / 快捷短语 / 表情）：
         // 私信走 IM 表情集，评论走 reply 表情集；反馈追加说明不需要快捷短语与表情
