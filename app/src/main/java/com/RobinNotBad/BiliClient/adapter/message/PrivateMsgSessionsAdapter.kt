@@ -17,7 +17,6 @@ import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.message.PrivateMsgActivity
-import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.PrivateMsgSession
 import com.RobinNotBad.BiliClient.model.UserInfo
 import com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
@@ -96,29 +95,9 @@ class PrivateMsgSessionsAdapter(
         val msgContent = sessionsList[position] ?: return
 
         try {
-            if (msgContent.content != null)
-                when (msgContent.contentType) {
-                    PrivateMessage.TYPE_TEXT -> {
-                        holder.contentText.text = msgContent.content.getString("content")
-                    }
-                    PrivateMessage.TYPE_PIC -> {
-                        holder.contentText.text = UiText.of("[图片消息]")
-                    }
-                    PrivateMessage.TYPE_VIDEO, PrivateMessage.TYPE_PIC_CARD, PrivateMessage.TYPE_NOMAL_CARD -> {
-                        holder.contentText.text = msgContent.content.getString("title")
-                    }
-                    PrivateMessage.TYPE_TEXT_WITH_VIDEO -> {
-                        holder.contentText.text = msgContent.content.getString("reply_content")
-                    }
-                    PrivateMessage.TYPE_RETRACT -> {
-                        holder.contentText.text = UiText.of("[撤回消息]")
-                    }
-                    else -> {
-                        holder.contentText.text = ""
-                    }
-                }
-            else
-                holder.contentText.text = ""
+            holder.contentText.text = UiText.of(
+                PrivateMsgSession.previewText(msgContent.contentType, msgContent.content)
+            )
 
             holder.contentText.ellipsize = TextUtils.TruncateAt.END
 
