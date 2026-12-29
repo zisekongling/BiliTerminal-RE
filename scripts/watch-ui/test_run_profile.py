@@ -21,18 +21,57 @@ FINAL = "INSTRUMENTATION_CODE: -1\n"
 
 class WatchProfilesTest(unittest.TestCase):
     def test_playback_and_reply_require_every_terminal_event(self):
+        import subprocess
+        seen_classes = []
+
         def instrument(*args):
-            cases = args[args.index("class") + 1].split(",")
-            self.assertEqual(len(cases), 5)
-            return "".join(event(case, 0) for case in cases) + FINAL
+            selector = args[args.index("class") + 1]
+            self.assertNotIn(",", selector)
+            seen_classes.append(selector)
+            return event(selector, 0) + FINAL
+
         with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             folder = Path(tmp)
             self.assertTrue(check_playback_and_reply(instrument, folder))
+            self.assertEqual(5, len(seen_classes))
+            self.assertEqual(5, len(set(seen_classes)))
             log = (folder / "playback-reply.log").read_text()
-            for changed in (log.replace("PlayerFrameDeviceTest", "Unknown"),
-                            log.replace("STATUS_CODE: 0", "STATUS_CODE: -3", 1),
-                            log + log):
-                self.assertFalse(check_playback_and_reply(lambda *_: changed, folder))
+            for selector in seen_classes:
+                self.assertIn(f"=== {selector} ===", log)
+
+            def make_bad(transform):
+                def _adb(*args):
+                    if args[:2] == ("am", "force-stop"):
+                        return ""
+                    return transform(args[args.index("class") + 1])
+                return _adb
+
+            for transform in (
+                lambda sel: event(sel.replace("PlayerFrameDeviceTest", "Unknown"), 0) + FINAL,
+                lambda sel: event(sel, -3) + FINAL,
+                lambda sel: event(sel, 0) * 2 + FINAL,
+            ):
+                self.assertFalse(check_playback_and_reply(make_bad(transform), folder))
+
+            # 单条超时不应阻止其余用例继续执行，且会 force-stop 清理仪器进程。
+            ran, stopped = [], []
+
+            def flaky_instrument(*args):
+                if args[:2] == ("am", "force-stop"):
+                    stopped.append(args[2])
+                    return ""
+                selector = args[args.index("class") + 1]
+                ran.append(selector)
+                if "PlayerFrameDeviceTest" in selector:
+                    raise subprocess.TimeoutExpired("instrument", 105, output="partial frame log")
+                return event(selector, 0) + FINAL
+
+            self.assertFalse(check_playback_and_reply(flaky_instrument, folder))
+            self.assertEqual(5, len(ran))
+            self.assertEqual(2, len(stopped))
+            partial_log = (folder / "playback-reply.log").read_text()
+            self.assertIn("TimeoutExpired", partial_log)
+            self.assertIn("partial frame log", partial_log)
 
 
     def test_typography_gate_requires_every_instrumented_method(self):

@@ -11,10 +11,28 @@ from run_profile import PACKAGE, RUNNER, case_results, load_profiles, load_requi
 
 APP = "com.RobinNotBad.BiliClient"
 SYSTEM_FONT_SCALES = {"default": "1.0", "large": "1.30"}
+DEFAULT_SHARD_COUNTS = {"round": 5, "square": 2}
+
+
+def select_shard(shape_entries, shard, shard_count):
+    if shard_count < 1 or not 0 <= shard < shard_count:
+        raise ValueError(f"分片编号越界：{shard}（总分片数 {shard_count}）")
+    if shard_count == 1:
+        return dict(shape_entries)
+    # shard 0 还要承担 round_reading_smoke / playback_and_reply / settings_upgrade / typography_matrix；
+    # 无法整除时把最少档位留给 shard 0，余数分给后续分片以均衡关键路径。
+    base, rem = divmod(len(shape_entries), shard_count)
+    start = 0
+    for idx in range(shard_count):
+        size = base + (1 if idx >= shard_count - rem else 0)
+        if idx == shard:
+            return dict(shape_entries[start:start + size])
+        start += size
+    return {}
 
 
 def wait_for_configuration(adb, dims, density):
-    for _ in range(12):
+    for _ in range(24):
         # wm 持久设置生效后再给 WindowManager 一帧。应用内仍独立校验真实 metrics。
         if (wm_value(adb("wm", "size"), "size"), wm_value(adb("wm", "density"), "density")) == (dims, density):
             time.sleep(0.4)
@@ -89,7 +107,7 @@ def run_lane(profiles, sdk, adb, output, selectors):
 
 
 def check_playback_and_reply(adb, output):
-    """每种屏形各跑一次，保留真实仪器终态，跳过、漏跑和重复均不通过。"""
+    """每种屏形逐用例各跑一次，独立享超时预算并保留真实仪器终态，跳过、漏跑和重复均不通过。"""
     selectors = [PACKAGE + case for case in (
         "ReplyTargetSwitchTest#changeDetachesOldHeaderBeforeResponseButRefreshKeepsIt",
         "ReplyTargetSwitchTest#actualChildAndRootButtonsLaunchCorrectComposerExtras",
@@ -97,14 +115,28 @@ def check_playback_and_reply(adb, output):
         "RotaryPagingDeviceTest#onlyVisibleShortListPagesOnce",
     )]
     selectors.append("com.RobinNotBad.BiliClient.player.DashOwnedPoolCloseTest#closingDefaultSessionRetiresIdleKeepAliveSocket")
-    try:
-        log = adb("am", "instrument", "-w", "-r", "-e", "cleanTestDevice", "yes",
-                  "-e", "class", ",".join(selectors), RUNNER)
-    except (OSError, subprocess.SubprocessError) as exc:
-        log = f"测试环境错误：{exc}"
+    states, logs = {}, []
+    for selector in selectors:
+        try:
+            case_log = adb("am", "instrument", "-w", "-r", "-e", "cleanTestDevice", "yes",
+                           "-e", "class", selector, RUNNER)
+        except (OSError, subprocess.SubprocessError) as exc:
+            detail = getattr(exc, "output", None)
+            if isinstance(detail, bytes):
+                detail = detail.decode("utf-8", "replace")
+            case_log = f"测试环境错误：{type(exc).__name__}: {exc}\n{detail or ''}"
+        logs.append(f"=== {selector} ===\n{case_log.rstrip()}\n")
+        state = case_results(case_log, [selector])[selector]
+        states[selector] = state
+        if state == 2:
+            # 单条超时或异常后收掉仪器进程，避免拖累后续独立用例。
+            for app_id in (APP + ".test", APP):
+                try:
+                    adb("am", "force-stop", app_id)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    logs.append(f"清理超时仪器未完成：{exc}\n")
     output.mkdir(parents=True, exist_ok=True)
-    (output / "playback-reply.log").write_text(log, encoding="utf-8")
-    states = case_results(log, selectors)
+    (output / "playback-reply.log").write_text("\n".join(logs), encoding="utf-8")
     for selector, state in states.items():
         if state:
             print(f"::error::{selector} 未通过或未执行，参见 playback-reply.log")
@@ -143,12 +175,15 @@ def check_settings_upgrade(adb, shape, output):
     dims = f'{profile["width_px"]}x{profile["height_px"]}'
     output.mkdir(parents=True, exist_ok=True)
     with (output / "settings-upgrade.log").open("w", encoding="utf-8") as fp, contextlib.redirect_stdout(fp):
+        original_scale = None
         try:
             adb("wm", "size", dims)
             adb("wm", "density", profile["density_dpi"])
             wait_for_configuration(adb, dims, profile["density_dpi"])
             if adb("pm", "clear", APP).strip() != "Success":
                 return False
+            raw_scale = adb("settings", "get", "system", "font_scale").strip()
+            original_scale = raw_scale if raw_scale and raw_scale != "null" else "1.0"
             scale = "0.75" if shape == "round" else "2.0"
             adb("settings", "put", "system", "font_scale", scale)
             if abs(float(adb("settings", "get", "system", "font_scale").strip()) - float(scale)) > .001:
@@ -159,6 +194,12 @@ def check_settings_upgrade(adb, shape, output):
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             print(f"升级设置测试未完成：{exc}")
             return False
+        finally:
+            if original_scale is not None:
+                try:
+                    adb("settings", "put", "system", "font_scale", original_scale)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print(f"恢复系统字号未完成：{exc}")
     return True
 
 
@@ -167,9 +208,13 @@ def main():
     parser.add_argument("--shape", choices=("round", "square"), required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--shard", type=int, choices=range(3), required=True)
+    parser.add_argument("--shard", type=int, required=True)
+    parser.add_argument("--shard-count", type=int, default=None)
     parser.add_argument("--short-experiment", action="store_true")
     args = parser.parse_args()
+    shard_count = args.shard_count if args.shard_count is not None else DEFAULT_SHARD_COUNTS[args.shape]
+    if shard_count < 1 or not 0 <= args.shard < shard_count:
+        parser.error(f"分片参数无效：shard={args.shard}, shard_count={shard_count}")
     if os.environ.get("GITHUB_ACTIONS") != "true" or args.serial != "emulator-5554":
         parser.error("拒绝操作非 CI 测试设备")
 
@@ -194,7 +239,7 @@ def main():
         selection = {name: row for name, row in shape_entries if name == key}
         selectors = [PACKAGE + "ShortVideoBarsTest#shortVideoExperimentalBars"]
     else:
-        selection = dict(shape_entries[args.shard::3])
+        selection = select_shard(shape_entries, args.shard, shard_count)
     if not selection:
         parser.error("没有要运行的机型配置")
     typography_ok = True

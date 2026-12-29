@@ -7,8 +7,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from ci_profiles import run_independent_cases, run_lane
+from ci_profiles import DEFAULT_SHARD_COUNTS, run_independent_cases, run_lane, select_shard
 from fleet import check_catalog, cover, import_csv, load_results, result_for
+from run_profile import load_profiles
 
 PROFILE = {"round-a": {"shape": "round", "width_px": "466", "height_px": "466", "density_dpi": "320"}}
 
@@ -93,3 +94,20 @@ class FleetTest(unittest.TestCase):
             result = run_independent_cases(next(iter(PROFILE.values())), adb, ["T#stuck", "T#other"], "1.0")
         self.assertEqual({"T#stuck": 2, "T#other": 0}, result)
         self.assertEqual(2, sum(args[:2] == ("am", "force-stop") for args in calls))
+
+    def test_balanced_shards_cover_all_profiles_without_overlap(self):
+        profiles = load_profiles()
+        for shape, expected_sizes in (("round", [1, 2, 2, 2, 2]), ("square", [3, 4])):
+            entries = [(k, v) for k, v in profiles.items() if v["shape"] == shape]
+            count = DEFAULT_SHARD_COUNTS[shape]
+            shards = [select_shard(entries, idx, count) for idx in range(count)]
+            self.assertEqual(expected_sizes, [len(s) for s in shards])
+            merged = [k for s in shards for k in s]
+            self.assertEqual(len(entries), len(merged))
+            self.assertEqual({k for k, _ in entries}, set(merged))
+            if shape == "round":
+                self.assertIn("round-466-320", shards[0])
+        with self.assertRaises(ValueError):
+            select_shard(list(profiles.items()), 2, 2)
+        with self.assertRaises(ValueError):
+            select_shard(list(profiles.items()), 0, 0)
