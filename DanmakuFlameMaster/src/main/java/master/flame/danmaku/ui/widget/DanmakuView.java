@@ -169,18 +169,24 @@ public class DanmakuView extends View implements IDanmakuView, IDanmakuViewContr
             handler.quit();
         }
         if (mHandlerThread != null) {
-            HandlerThread handlerThread = this.mHandlerThread;
+            final HandlerThread handlerThread = this.mHandlerThread;
             mHandlerThread = null;
-            try {
-                //必须带超时：stopDraw 是被主线程调用的（Activity 销毁路径），
-                //若无超时 join 撞上绘制线程卡在原生调用上，主线程会永久挂死（整个应用卡死）。
-                handlerThread.join(2000);
-                if (handlerThread.isAlive())
-                    android.util.Log.w(TAG, "handler thread 未在 2s 内退出，放弃等待");
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
-            handlerThread.quit();
+            // 原实现直接在调用线程 join(2000)：而这个方法多半由主线程（滑走回收 / 换条 / 重建）调用，
+            // DFM 线程正在解析弹幕或建绘制缓存时，界面会一直等到它处理完 QUIT 才继续，表现为卡顿。
+            // handler.quit() 已经投递了 QUIT，线程会自行退出并 quit 自己的 looper；
+            // 这里把等待挪到后台线程，主线程立即返回。
+            Thread reaper = new Thread(() -> {
+                try {
+                    handlerThread.join(2000);
+                    if (handlerThread.isAlive())
+                        android.util.Log.w(TAG, "handler thread 未在 2s 内退出，放弃等待");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                handlerThread.quit();
+            }, "DFM-Stop");
+            reaper.setDaemon(true);
+            reaper.start();
         }
     }
 

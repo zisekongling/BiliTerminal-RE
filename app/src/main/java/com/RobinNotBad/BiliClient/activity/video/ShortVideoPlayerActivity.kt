@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.MotionEvent
 import android.view.View
@@ -24,6 +26,7 @@ import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
 import com.RobinNotBad.BiliClient.player.SilentPlayPolicy
@@ -202,6 +205,11 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     /** 右侧详情三页当前对应的 aid；变化时调用 [onFeedAnchorChanged] 重绑。 */
     private var detailAnchorAid = 0L
 
+    /** 当前条出帧后延迟预热详情页与评论区的调度器。 */
+    private val detailWarmHandler = Handler(Looper.getMainLooper())
+    private var detailWarmTask: Runnable? = null
+    private var detailWarmAid = 0L
+
     /** 未连耳机外放提醒（反馈 #501）：本次进短视频流只查一次，滑到下一条不重复弹。 */
     internal var speakerWarnChecked = false
     internal var speakerWarnPending = false
@@ -282,6 +290,9 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     private companion object {
         const val STATE_PLAYBACK_LANDSCAPE = "short_video_playback_landscape"
         const val ORIENTATION_FALLBACK_DELAY_MS = 500L
+
+        /** 出帧后再等这么久才预热详情/评论，避开起播争抢带宽。 */
+        const val DETAIL_WARM_DELAY_MS = 600L
     }
 
     override fun onStart() {
@@ -395,7 +406,33 @@ class ShortVideoPlayerActivity : InstanceActivity() {
         val aid = item?.aid ?: 0L
         if (aid == detailAnchorAid) return
         detailAnchorAid = aid
+        cancelDetailWarm()
         shellAdapter.refreshDetailPages(aid, item?.bvid)
+    }
+
+    /**
+     * 当前条首帧已出：稍等片刻再预热它的详情页与评论区，避开起播最吃带宽的那一下。
+     * 同一条只预热一次；滑走换条或退出页面会取消未执行的预热；弱网/离线不预热。
+     */
+    internal fun warmCurrentDetailAndReply() {
+        val item = currentShortVideo() ?: return
+        val aid = item.aid
+        if (aid <= 0 || aid == detailWarmAid) return
+        cancelDetailWarm()
+        val task = Runnable {
+            detailWarmTask = null
+            if (isFinishing || isDestroyed || currentShortVideo()?.aid != aid) return@Runnable
+            if (WeakNetworkMonitor.isWeakOrOffline(this)) return@Runnable
+            detailWarmAid = aid
+            ShortVideoDetailWarm.warm(aid, item.bvid)
+        }
+        detailWarmTask = task
+        detailWarmHandler.postDelayed(task, DETAIL_WARM_DELAY_MS)
+    }
+
+    private fun cancelDetailWarm() {
+        detailWarmTask?.let { detailWarmHandler.removeCallbacks(it) }
+        detailWarmTask = null
     }
 
     /** 当前这条短视频；右侧详情页据此渲染。 */
@@ -555,6 +592,7 @@ class ShortVideoPlayerActivity : InstanceActivity() {
 
     override fun onDestroy() {
         cancelOrientationFallback()
+        cancelDetailWarm()
         runCatching { speakerWarnDialog?.dismiss() }
         speakerWarnDialog = null
         speakerWarnPending = false

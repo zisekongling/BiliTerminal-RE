@@ -293,9 +293,11 @@ class IjkPlayerBridge(
         progressJob = null
         val player = mediaPlayer
         mediaPlayer = null
-        // Failed native prepare need not reset; even a failing reset must not skip release.
-        if (reset) try { player?.reset() } catch (_: Exception) {}
-        try { player?.release() } catch (_: Exception) {}
+        // 先把画面出口摘掉再交给后台释放：Surface 包装随后会被调用方 release，
+        // 不能让还在跑的播放器继续握着它。
+        if (player != null) {
+            try { player.setSurface(null) } catch (_: Exception) {}
+        }
         // 真正停掉本实例的所有协程（进度轮询等），并立刻换一组新的 scope。
         // 只 cancel progressJob 会留下一个永远处于 active 的 SupervisorJob scope；
         // 而直接 cancel 顶层 job 又会让复用路径失效——release() 不是终结：
@@ -305,5 +307,22 @@ class IjkPlayerBridge(
         scope.cancel()
         scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         _state.update { PlayerState() }
+        if (player != null) {
+            // reset/release 是同步 JNI 调用：要等解码器、音频输出与播放线程退出。
+            // 以前在主线程直接做，竖滑回收旧页或起播重试时会把界面卡一下；
+            // 改为串行放到后台线程，释放顺序不变，主线程只负责摘引用与复位状态。
+            releaseExecutor.execute {
+                // Failed native prepare need not reset; even a failing reset must not skip release.
+                if (reset) try { player.reset() } catch (_: Exception) {}
+                try { player.release() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private companion object {
+        /** 原生播放器释放串行一条后台线程：避免主线程卡顿，也避免多实例同时析构抢锁。 */
+        private val releaseExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "ijk-release").apply { isDaemon = true }
+        }
     }
 }
