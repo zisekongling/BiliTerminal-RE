@@ -35,6 +35,40 @@ class CaptchaWebViewActivity : BaseActivity() {
          * 而不是误导性的「验证已取消」。
          */
         const val RESULT_UNAVAILABLE = RESULT_FIRST_USER
+        /**
+         * 圆屏下顶边最窄，三颗 28dp 按钮总宽 112dp 会落出圆弧外。
+         * 收紧间距至 6dp（总宽 96dp），再按 [RoundGeometry.distanceForWidthPx] 下沉到圆内。
+         */
+        internal fun adaptZoomToolbarForRound(activity: BaseActivity) {
+            if (!com.RobinNotBad.BiliClient.util.RoundScreenCompat.isTopbarRoundEnabled(activity)) return
+            val toolbar = activity.findViewById<android.view.View>(R.id.zoomToolbar) ?: return
+            val btnZoomOut = activity.findViewById<Button>(R.id.btnZoomOut)
+            val btnZoomReset = activity.findViewById<Button>(R.id.btnZoomReset)
+            val gapPx = com.RobinNotBad.BiliClient.util.ToolsUtil.dp2px(6f)
+            listOf(btnZoomOut, btnZoomReset).forEach { btn ->
+                val lp = btn?.layoutParams as? ViewGroup.MarginLayoutParams ?: return@forEach
+                lp.marginEnd = gapPx
+                lp.rightMargin = gapPx
+                btn.layoutParams = lp
+            }
+            val totalWidthPx = com.RobinNotBad.BiliClient.util.ToolsUtil.dp2px(28f) * 3 + gapPx * 2
+            val minSide = minOf(activity.screen_width, activity.screen_height)
+            val safeTop = if (minSide > 0) {
+                maxOf(
+                    com.RobinNotBad.BiliClient.util.ToolsUtil.dp2px(4f),
+                    kotlin.math.ceil(
+                        com.RobinNotBad.BiliClient.util.view.RoundGeometry.distanceForWidthPx(
+                            minSide, totalWidthPx.toFloat()
+                        )
+                    ).toInt()
+                )
+            } else com.RobinNotBad.BiliClient.util.ToolsUtil.dp2px(12f)
+            val barLp = toolbar.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+            if (barLp.topMargin != safeTop) {
+                barLp.topMargin = safeTop
+                toolbar.layoutParams = barLp
+            }
+        }
     }
 
     private var webView: WebView? = null
@@ -112,6 +146,7 @@ class CaptchaWebViewActivity : BaseActivity() {
         btnZoomIn.setOnClickListener { viewportZoom.zoomIn() }
         btnZoomOut.setOnClickListener { viewportZoom.zoomOut() }
         btnZoomReset.setOnClickListener { viewportZoom.reset() }
+        adaptZoomToolbarForRound(this)
     }
 
     @Suppress("SetJavaScriptEnabled")

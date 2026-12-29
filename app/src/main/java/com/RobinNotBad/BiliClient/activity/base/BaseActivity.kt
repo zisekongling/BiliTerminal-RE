@@ -591,6 +591,13 @@ open class BaseActivity : AppCompatActivity() {
                     clock?.let { clockView ->
                         val clockParams = newTopbarParams(clockView)
                         if (clockParams is RelativeLayout.LayoutParams) {
+                            clockParams.removeRule(RelativeLayout.START_OF)
+                            clockParams.removeRule(RelativeLayout.LEFT_OF)
+                            clockParams.removeRule(RelativeLayout.END_OF)
+                            clockParams.removeRule(RelativeLayout.RIGHT_OF)
+                            clockParams.removeRule(RelativeLayout.ALIGN_PARENT_END)
+                            clockParams.removeRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+                            clockParams.removeRule(RelativeLayout.CENTER_VERTICAL)
                             clockParams.addRule(RelativeLayout.CENTER_HORIZONTAL)
                             // 圆盘最顶上一行的弦宽只有 0：把时钟往下挪一点点，别让它的大字上半截
                             // 落在弧外。灵动岛开着时它自己还会按胶囊宽度再下沉一次（两处都只往下推）
@@ -646,7 +653,7 @@ open class BaseActivity : AppCompatActivity() {
                         for (i in 0 until bar.childCount) {
                             val child = bar.getChildAt(i)
                             if (child === pagename || child.id == R.id.topbarAction ||
-                                child.visibility != View.VISIBLE) continue
+                                child.id == R.id.refresh_btn || child.visibility != View.VISIBLE) continue
                             lowest = maxOf(lowest, child.bottom)
                         }
                         val share = bar.findViewById<View>(R.id.btn_share)
