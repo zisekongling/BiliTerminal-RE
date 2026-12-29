@@ -5,6 +5,7 @@
     android:id="@+id/filterBar"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:baselineAligned="false"
     android:paddingHorizontal="@dimen/activity_padding_horizontal"
     android:paddingVertical="0dp"
     android:orientation="horizontal"
@@ -26,8 +27,8 @@
         android:textColor="?android:attr/textColorSecondary"
         android:textSize="@dimen/text_body"
         app:autoSizeMaxTextSize="@dimen/text_body"
-        app:autoSizeMinTextSize="8sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_compact"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform" />
 
     <TextView
@@ -45,8 +46,8 @@
         android:textColor="?android:attr/textColorSecondary"
         android:textSize="@dimen/text_body"
         app:autoSizeMaxTextSize="@dimen/text_body"
-        app:autoSizeMinTextSize="8sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_compact"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform" />
 
     <!-- 「清除所有已看完」：只有「稍后再看」页会点亮（其它页面 findViewById 取到即为 gone）。
@@ -67,8 +68,8 @@
         android:textSize="@dimen/text_body"
         android:visibility="gone"
         app:autoSizeMaxTextSize="@dimen/text_body"
-        app:autoSizeMinTextSize="8sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_compact"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform"
         tools:visibility="visible" />
 

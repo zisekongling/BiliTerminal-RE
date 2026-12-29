@@ -124,7 +124,7 @@
             android:background="?attr/playerHintSurface"
             android:padding="12dp"
             android:textColor="?attr/playerOnSurface"
-            android:textSize="15sp"
+            android:textSize="@dimen/text_title"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -326,7 +326,7 @@
             <TextView
                 android:id="@+id/btn_live_refresh"
                 android:layout_width="wrap_content"
-                android:layout_height="24dp"
+                android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="2dp"
@@ -334,11 +334,12 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:minWidth="76dp"
+                android:minHeight="24dp"
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:text="@string/player_live_refresh"
                 android:textColor="?attr/playerOnSurface"
-                android:textSize="12sp"
+                android:textSize="@dimen/text_body"
                 android:visibility="gone"
                 tools:ignore="SmallSp" />
 

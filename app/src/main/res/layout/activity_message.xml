@@ -82,7 +82,7 @@
                             android:paddingStart="4dp"
                             android:text="@string/msg_author_unread_title"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11sp"
+                            android:textSize="@dimen/text_caption"
                             android:textStyle="bold" />
 
                         <HorizontalScrollView
