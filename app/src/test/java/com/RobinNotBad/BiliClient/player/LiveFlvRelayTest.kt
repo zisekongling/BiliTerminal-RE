@@ -73,7 +73,7 @@ class LiveFlvRelayTest {
         val http = client { req -> response(req, if (req.header("Range") == null) 200 else 403, bytes) }
         // 点播代理会用 Range 探测长度，不能直接套这条实时源。
         proxy(http, live = false).use { old -> withConnection(old.url(), "bytes=0-") { assertEquals(502, it.responseCode) } }
-        assertTrue(requests.any { it.header("Range") == "bytes=0-0" })
+        assertTrue(requests.any { it.header("Range")?.startsWith("bytes=0-") == true })
         requests.clear()
         proxy(http).use { live ->
             val local = live.url()

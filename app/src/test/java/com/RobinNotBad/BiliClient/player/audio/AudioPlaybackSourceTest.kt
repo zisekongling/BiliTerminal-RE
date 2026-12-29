@@ -36,7 +36,7 @@ class AudioPlaybackSourceTest {
             requests.add(req)
             val span = req.header("Range")!!.removePrefix("bytes=").split("-")
             val start = span[0].toInt()
-            val end = span[1].ifEmpty { media.lastIndex.toString() }.toInt()
+            val end = minOf(span[1].ifEmpty { media.lastIndex.toString() }.toLong(), media.lastIndex.toLong()).toInt()
             Response.Builder().protocol(Protocol.HTTP_1_1).request(req).code(status).message("fixture")
                 .header("Content-Range", "bytes $start-$end/${media.size}")
                 .body(ResponseBody.create(MediaType.parse("audio/mp4"), media.copyOfRange(start, end + 1)))

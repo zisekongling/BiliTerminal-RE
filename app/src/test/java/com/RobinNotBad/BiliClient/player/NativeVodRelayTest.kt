@@ -26,7 +26,7 @@ class NativeVodRelayTest {
             requests.add(request)
             val span = request.header("Range")!!.removePrefix("bytes=").split("-")
             val lo = span[0].toInt()
-            val hi = span[1].toInt()
+            val hi = minOf(span[1].toLong(), bytes.lastIndex.toLong()).toInt()
             val rejected = denied || request.url().host() == deniedHost
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
                 .message("fixture").code(if (rejected) 403 else 206)
