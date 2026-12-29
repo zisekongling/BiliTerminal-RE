@@ -129,7 +129,7 @@ class SendDynamicActivity : BaseActivity() {
         if (imagePickingAllowed) {
             @Suppress("DEPRECATION")
             val savedUris = savedInstanceState?.getParcelableArrayList<Uri>(STATE_IMAGE_URIS)
-            imageUris.addAll(savedUris.orEmpty().take(ImageApi.MAX_IMAGE_COUNT))
+            imageUris.addAll(savedUris.orEmpty().filterIsInstance<Uri>().take(ImageApi.MAX_IMAGE_COUNT))
         }
 
         asyncInflate(R.layout.activity_send_dynamic) { layoutView, resId ->
