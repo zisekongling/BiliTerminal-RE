@@ -647,14 +647,14 @@ class ReplyFragment : RefreshListFragment() {
                     detectedMode = mode
                     detectedHint = hint
                 }
-                var pageState: Pair<Int, String>
+                var pageState: android.util.Pair<Int, String>
                 // 短视频播放时预热过的评论首页：命中就直接渲染，省掉等待网络的首屏空白
                 val warmed = ShortVideoDetailWarm.takeReply(aid, workingType, workingSort, requestedSeek)
                 if (warmed != null) {
                     list = ArrayList(warmed.replies)
                     detectedMode = warmed.mode
                     detectedHint = warmed.hint
-                    pageState = Pair(warmed.pageState, warmed.cursor)
+                    pageState = android.util.Pair(warmed.pageState, warmed.cursor)
                 } else {
                     pageState = ReplyApi.getRepliesLazy(aid, requestedSeek, "", workingType, workingSort, list, reader)
                 }
