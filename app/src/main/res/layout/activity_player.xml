@@ -124,7 +124,7 @@
             android:background="?attr/playerHintSurface"
             android:padding="12dp"
             android:textColor="?attr/playerOnSurface"
-            android:textSize="15sp"
+            android:textSize="@dimen/text_title"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -339,7 +339,7 @@
                 android:paddingEnd="14dp"
                 android:text="@string/player_live_refresh"
                 android:textColor="?attr/playerOnSurface"
-                android:textSize="12sp"
+                android:textSize="@dimen/text_body"
                 android:visibility="gone"
                 tools:ignore="SmallSp" />
 

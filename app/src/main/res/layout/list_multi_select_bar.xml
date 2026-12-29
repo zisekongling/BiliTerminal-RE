@@ -30,8 +30,8 @@
         android:textSize="@dimen/action_bar_text"
         android:visibility="gone"
         app:autoSizeMaxTextSize="@dimen/action_bar_text"
-        app:autoSizeMinTextSize="9sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_bar"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform"
         tools:text="已选 3 项" />
 

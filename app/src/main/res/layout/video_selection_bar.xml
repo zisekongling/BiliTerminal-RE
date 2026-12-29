@@ -24,8 +24,8 @@
         android:textColor="?attr/colorPrimary"
         android:textSize="@dimen/action_bar_text"
         app:autoSizeMaxTextSize="@dimen/action_bar_text"
-        app:autoSizeMinTextSize="9sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_bar"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform" />
 
     <androidx.appcompat.widget.AppCompatTextView
@@ -43,8 +43,8 @@
         android:textColor="?attr/colorPrimary"
         android:textSize="@dimen/action_bar_text"
         app:autoSizeMaxTextSize="@dimen/action_bar_text"
-        app:autoSizeMinTextSize="9sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_bar"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform" />
 
     <androidx.appcompat.widget.AppCompatTextView
@@ -62,7 +62,7 @@
         android:textColor="?attr/colorPrimary"
         android:textSize="@dimen/action_bar_text"
         app:autoSizeMaxTextSize="@dimen/action_bar_text"
-        app:autoSizeMinTextSize="9sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_bar"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform" />
 </LinearLayout>

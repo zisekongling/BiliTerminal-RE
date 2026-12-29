@@ -24,6 +24,10 @@
     <dimen name="text_subtitle">13sp</dimen>
     <dimen name="text_body">12sp</dimen>
     <dimen name="text_caption">11sp</dimen>
+    <!-- 自动字号缩放（筛选/排序/多选/批量操作条共用，全平台统一不随宽屏放大） -->
+    <dimen name="auto_size_min_compact">8sp</dimen>
+    <dimen name="auto_size_min_bar">9sp</dimen>
+    <dimen name="auto_size_step">1sp</dimen>
 
     <!-- 触控：Material 最小可点尺寸（图标可点区域靠 minWidth/minHeight 撑开，
          视觉尺寸不变，不影响紧凑观感） -->

@@ -27,8 +27,8 @@
         android:textSize="@dimen/text_body"
         android:textColor="?android:attr/textColorSecondary"
         app:autoSizeMaxTextSize="@dimen/text_body"
-        app:autoSizeMinTextSize="8sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_compact"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform" />
 
     <TextView
@@ -46,8 +46,8 @@
         android:textSize="@dimen/text_body"
         android:textColor="?android:attr/textColorSecondary"
         app:autoSizeMaxTextSize="@dimen/text_body"
-        app:autoSizeMinTextSize="8sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_compact"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform" />
 
     <TextView
@@ -65,8 +65,8 @@
         android:textSize="@dimen/text_body"
         android:textColor="?android:attr/textColorSecondary"
         app:autoSizeMaxTextSize="@dimen/text_body"
-        app:autoSizeMinTextSize="8sp"
-        app:autoSizeStepGranularity="1sp"
+        app:autoSizeMinTextSize="@dimen/auto_size_min_compact"
+        app:autoSizeStepGranularity="@dimen/auto_size_step"
         app:autoSizeTextType="uniform" />
 
 </LinearLayout>

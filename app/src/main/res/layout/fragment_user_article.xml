@@ -57,7 +57,7 @@
                 android:minHeight="42dp"
                 android:paddingStart="38dp"
                 android:paddingEnd="8dp"
-                android:textSize="13sp"
+                android:textSize="@dimen/text_subtitle"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
