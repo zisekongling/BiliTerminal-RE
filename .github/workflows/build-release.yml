@@ -261,6 +261,24 @@ jobs:
           ref: ${{ needs.verify-version.outputs.checkout_ref }}
           persist-credentials: false
 
+      # 与 ci.yml 同一处修正。发版工作流此前**没有任何依赖缓存**：每次发版都现下
+      # 138 MB 的 wrapper 发行版 + 全量依赖，2026-11-18 就撞上 maven.aliyun.com/repository/google
+      # 对 flatbuffers-java / apache-23 这类中央仓库包连回 502 Bad Gateway，整条发版线红在单测步。
+      # 放在「注入可选私有功能源码」之前，确保 hashFiles 只覆盖公开仓库文件、与私有源码零耦合；
+      # 同时不缓存 build-cache-*，并使用独立前缀 gradle-release-，
+      # 防止私有/公开构建产物混用，也避免误恢复 ci.yml 缓存里的 build-cache-*。
+      - name: 缓存 Gradle 发行版与依赖缓存
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/jars-*
+            ~/.gradle/caches/transforms-*
+          key: gradle-release-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-release-${{ runner.os }}-
+
       # ── 可选私有功能源码注入 ────────────────────────────────────────────────
       # 扫码 / 视频二维码这类功能**不在本仓库**：源码在私有仓库，构建时才检出到根目录 private/
       # （private/ 已 gitignore）。app/build.gradle 检测到 private/src/main/java 才把
@@ -320,23 +338,6 @@ jobs:
 
       - name: 赋予 gradlew 可执行权限
         run: chmod +x gradlew
-
-      # 与 ci.yml 同一处修正。发版工作流此前**没有任何依赖缓存**：每次发版都现下
-      # 138 MB 的 wrapper 发行版 + 全量依赖，2026-11-18 就撞上 maven.aliyun.com/repository/google
-      # 对 flatbuffers-java / apache-23 这类中央仓库包连回 502 Bad Gateway，整条发版线红在单测步。
-      # 注意：发版构建可能注入私有源码，所以不缓存 build-cache-*，并使用独立前缀 gradle-release-，
-      # 防止私有/公开构建产物混用，也避免误恢复 ci.yml 缓存里的 build-cache-*。
-      - name: 缓存 Gradle 发行版与依赖缓存
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/wrapper/dists
-            ~/.gradle/caches/modules-2
-            ~/.gradle/caches/jars-*
-            ~/.gradle/caches/transforms-*
-          key: gradle-release-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-release-${{ runner.os }}-
 
       # 缓存未命中时仍要真下 138 MB，一次卡顿就整轮红（同 ci.yml:70-83）。
       - name: 预热 Gradle 发行版（失败重试）
@@ -444,17 +445,8 @@ jobs:
           echo "::error::依赖持续的镜像/网络失败：连续 3 次都没能把依赖拉下来"
           exit 1
 
-      # 单测失败时也要把报告传上来，避免发版单测挂了无法排障
-      - name: 上传单测报告
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-unit-test-report
-          path: |
-            app/build/reports/tests/
-            app/build/test-results/testStandardDebugUnitTest/TEST-*.xml
-          if-no-files-found: warn
-          retention-days: 7
+      # 单测报告可能包含可选私有源码的测试信息，不上传至公开 artifact；
+      # 排障请直接查看上方单测步骤的 --stacktrace 日志。
 
       # ── 私有功能的第三方凭证（BGM 数据代理 / 第三方弹幕）──────────────────────
       # 和 Kazumi 一样**只在构建期注入**：值只经 Secrets → 环境变量 → app/build.gradle →
