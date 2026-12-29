@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.util.view.WatchChrome
 import rikka.shizuku.Shizuku
 import java.lang.reflect.Method
 
@@ -91,6 +92,8 @@ object AllFilesAccessHelper {
         onGranted: () -> Unit
     ) {
         if (banner == null) return
+        // 横幅仅在缓存顶层页显示；紧屏/圆屏大字号下与页面其他文案一样封顶 1.25 倍，避免撑高挤占列表。
+        WatchChrome.capDescendants(banner)
         banner.setOnClickListener {
             showGrantDialog(activity) {
                 updateCacheBanner(banner, isFolderPage)
