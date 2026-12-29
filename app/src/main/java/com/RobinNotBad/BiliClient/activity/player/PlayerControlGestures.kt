@@ -72,11 +72,11 @@ internal fun PlayerActivity.setVideoGestures() {
             zoomDiagBranch = PlayerTouchBranch.DOUBLE_TAP
             val seekByZone = doubleTapSeekEnabled && ijkPlayer != null && isPrepared && !isLiveMode
             // 「双击快进」开着但当前播放器还不能快进：保持旧行为——这次双击不生效，
-            // 也别把随后的单击吞掉（gesture_click_disabled 不能置位）。
+            // 也别把随后的单击吞掉（gestureClickGate 不能置位）。
             if (doubleTapSeekEnabled && !seekByZone) return false
             // 双击正是缩放的起手式（第二次按下不抬手再上下拖），副作用必须晚一个双击超时
             // 再执行，这期间只要认出缩放就整段取消，见 [scheduleDoubleTapAction]。
-            gesture_click_disabled = true
+            gestureClickGate.suppressClick()
             scheduleDoubleTapAction(if (seekByZone) e.x else null)
             return true
         }
@@ -126,6 +126,10 @@ internal fun PlayerActivity.setVideoGestures() {
             videoMoveBy(dx, dy, trackGesture = false)
         }
         layout_control.setOnTouchListener { _, event ->
+            // Issue #186：新手指落下时先清上一轮可能因 ACTION_CANCEL / 越界抬手 / 提前 return true
+            // 而残留的点击抑制标记；必须早于 handlePlayerTouchExtras 与 doubleTapGestureDetector，
+            // 否则双击第 2 次 ACTION_DOWN 的 onDoubleTap 置位会被误清。
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) gestureClickGate.onActionDown()
             // 缩放诊断（反馈 #128 / #102）：开关打开时才收集现场；关掉时只多一次
             // SharedPreferences 读取和几个字段赋值，不拼字符串、不打日志。
             val zoomDiag = zoomDiagOn()
@@ -228,8 +232,8 @@ internal fun PlayerActivity.setVideoGestures() {
                 }
             }
 
-            if (!gesture_click_disabled && (gesture_moved || gesture_scaled)) {
-                gesture_click_disabled = true
+            if (!gestureClickGate.clickDisabled && (gesture_moved || gesture_scaled)) {
+                gestureClickGate.suppressClick()
                 // 新版：手势结束后的收起同样是用户主动行为，暂停时也要生效。
                 newPlayerUi?.requestManualHide()
                 hidecon.run()
@@ -244,6 +248,9 @@ internal fun PlayerActivity.setVideoGestures() {
         }
     } else {
         layout_control.setOnTouchListener { _, motionEvent ->
+            // Issue #186：新手指落下时先清上一轮残留的点击抑制标记；
+            // 必须早于 handlePlayerTouchExtras 与 doubleTapGestureDetector。
+            if (motionEvent.actionMasked == MotionEvent.ACTION_DOWN) gestureClickGate.onActionDown()
             // 缩放开关关着时手势层根本没建 ScaleGestureDetector，这里同样留一条现场，
             // 免得「设置里看着是开的、实际没生效」这种情况完全没证据。
             val zoomDiag = zoomDiagOn()
@@ -265,15 +272,14 @@ internal fun PlayerActivity.setVideoGestures() {
     }
 
     layout_control.setOnClickListener {
-        if (gesture_click_disabled) gesture_click_disabled = false
-        else clickUI()
+        if (!gestureClickGate.consumeClick()) clickUI()
     }
     layout_control.setOnLongClickListener {
         // 反馈 #231：音轨分离的缓存不能加速，长按加速一并关掉（否则声音会掉队）
         if (SharedPreferencesUtil.getBoolean("player_longclick", true) && ijkPlayer != null && isPlaying &&
             !isLiveMode && !externalAudioSpeedLocked && !speedLockState.active
         ) {
-            if (!onLongClick && !gesture_click_disabled) {
+            if (!onLongClick && !gestureClickGate.shouldSuppressLongClick()) {
                 hidecon.run()
                 // #61：倍率来自设置页，每次长按重读（改完即生效），默认 3.0 与改造前一致
                 val boostSpeed = longPressSpeed()
@@ -735,7 +741,7 @@ internal fun PlayerActivity.handleSwipeSeekTouch(event: MotionEvent): Boolean {
                     )
                 )
                 swipeSeekDamped = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SEEK_DAMPING, true)
-                gesture_click_disabled = true
+                gestureClickGate.suppressClick()
                 // 新版：滑动空降开始时收起控件也是用户主动行为，暂停时同样要收。
                 newPlayerUi?.requestManualHide()
                 hidecon.run()
@@ -946,7 +952,7 @@ private fun PlayerActivity.handleLongPressSwitchTouch(event: MotionEvent): Boole
             longPressSwitchConsumed = true
             // 先复位倍速，再切页：切页会重建播放器，留着长按态会污染新实例的 speed。
             endLongPressBoost()
-            gesture_click_disabled = true
+            gestureClickGate.suppressClick()
             // 没有连播队列时静默不切（savePlaySessionNow 等逻辑都不用知道这里发生过什么）。
             if (direction == LongPressSwitchPolicy.NEXT) playNextFromQueue()
             else playPreviousFromQueue()

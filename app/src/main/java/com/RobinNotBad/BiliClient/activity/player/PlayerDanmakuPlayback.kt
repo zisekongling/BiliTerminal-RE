@@ -811,7 +811,6 @@ internal fun PlayerActivity.handleDanmakuTimeJumpTap(event: MotionEvent): Boolea
             val hit = findTappedDanmaku(readVisibleDanmakus(view), event.x, event.y)
                 ?: return false
             val match = DanmakuTimestampPolicy.find(hit.text) ?: return false
-            gesture_click_disabled = true
             seekToPosition(match.timeMs)
             MsgUtil.showMsg(
                 UiText.of(getString(R.string.player_s_danmaku_jump_done, match.raw))

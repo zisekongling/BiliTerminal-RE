@@ -56,7 +56,7 @@ internal class PlayerLevelGesture(private val player: PlayerActivity) {
                 }
                 else -> {
                     swipeSeekArmed = false
-                    gesture_click_disabled = true
+                    gestureClickGate.suppressClick()
                     layout_control.cancelLongPress()
                 }
             }

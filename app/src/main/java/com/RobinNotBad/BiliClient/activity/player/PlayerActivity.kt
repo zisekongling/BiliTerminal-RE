@@ -859,7 +859,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     // 只表示「这一轮触摸里捏合过」，仅用于吞掉手势结束时的那次点击（ACTION_UP 一到就复位）。
     // 判断「画面现在是否仍缩放」一律走 isVideoZoomed()，别再用这个标志。
     internal var gesture_scaled: Boolean = false
-    internal var gesture_click_disabled: Boolean = false
+    internal val gestureClickGate = PlayerGestureClickGate()
     internal var video_origX: Float = 0f
     internal var video_origY: Float = 0f
     /**
