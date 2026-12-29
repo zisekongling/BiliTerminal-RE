@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.29 表冠滑动系统对标 `cyq114514/Re-BiliTerminal`（`6cf9b6e7`）完整还原（PR 分支）**：逐字节引入 `util/RotaryScrollHelper.java`（SHA256 `ab889eeb14d385d1120af7c1f9c50a4966087b8e61f1f72f7496692205860e63`），删除旧 `RotaryEncoderSupport` 滑动引擎与 `RotaryFraction`（仅保留转发壳 `crownStepDirection` 与 `CrownSourcePolicy` 兼容未改动的私有仓与听歌页），断开 `BaseActivity` / `PlayerActivity` / `ShortVideoPlayerActivity` / `Rotary*` 对 `dispatchOptionalMotion` 的表冠滑动接管；公开仓新增 `ui_rotatory_enable`（默认开）+ 详情/评论/通用三档 `10–150` 设置项与搜索索引（无震动），并移植 `RotaryScrollHelperTest` / `RotarySettingsTest`。**未验证（L2，交人工）**：真机不同品牌手表（OPPO / 华为 / 小米 / Wear OS）表冠滚动手感、即时跟手性、三档灵敏度与详情页分页隔离。
+
 - **26.12.29 主界面返回菜单（默认关闭，`9805a0795`）**。L1 已验证。Wear OS 5（API 34）用 `am instrument -w` 运行 `MainBackMenuDeviceTest` 和 `ShortVideoMenuReturnTest`，输出 `OK (4 tests)`，退出码 0。覆盖搜索开关、系统返回进菜单再退出、顶栏回原页、文件夹逐级返回、同页区分入口和默认短视频回退。
 
 - **26.12.29 播放器 3X 锁定胶囊移至顶部**。拖入和待松手时保持等宽，锁定后缩为「解锁」，沿用各状态原有透明度。上拖靠近胶囊时优先锁定，底部字幕无需再上移。未验证：手表上拖锁定、点击恢复原倍速、顶栏和多行字幕的实际显示。

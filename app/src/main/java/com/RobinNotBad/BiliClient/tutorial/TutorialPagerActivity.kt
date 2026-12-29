@@ -17,7 +17,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
-import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.google.android.material.button.MaterialButton
 import java.util.Locale
@@ -251,27 +250,40 @@ class TutorialPagerActivity : BaseActivity() {
     private fun setupRotaryPaging() {
         pager.setOnGenericMotionListener { _, event -> handleRotaryPaging(event) }
         window?.decorView?.setOnGenericMotionListener { _, event ->
-            handleRotaryPaging(event) ||
-                    RotaryEncoderSupport.handlePage(window.decorView, event)
+            if (handleRotaryPaging(event)) return@setOnGenericMotionListener true
+            if (!com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryScroll(event) ||
+                !com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryEnabled(this)
+            ) return@setOnGenericMotionListener false
+            val axis = com.RobinNotBad.BiliClient.util.RotaryScrollHelper.rotaryAxisValue(event)
+            val direction = if (axis > 0f) -1 else if (axis < 0f) 1 else return@setOnGenericMotionListener false
+            val target = com.RobinNotBad.BiliClient.util.RotaryScrollHelper.findScrollTarget(window.decorView, direction)
+                ?: return@setOnGenericMotionListener false
+            val multiple = com.RobinNotBad.BiliClient.util.RotaryScrollHelper.scrollMultiplier(
+                com.RobinNotBad.BiliClient.util.RotaryScrollHelper.RotaryPage.GENERAL
+            )
+            val dy = Math.round(
+                com.RobinNotBad.BiliClient.util.RotaryScrollHelper.rotaryDeltaPx(event, this, multiple)
+            )
+            if (dy != 0) com.RobinNotBad.BiliClient.util.RotaryScrollHelper.scrollBy(target, dy)
+            true
         }
     }
 
     /**
      * 处理一次表冠事件，命中则翻页并返回 true。
-     *
-     * 每次事件现读灵敏度（26.10.17）：旧写法在页面创建时判 > 0 才挂监听器，
-     * 用户在别的页面改完设置回到这里不会重新挂，等于改了不生效。
      */
     private fun handleRotaryPaging(event: MotionEvent): Boolean {
-        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
-        if (multiple <= 0f ||
-            event.action != MotionEvent.ACTION_SCROLL ||
-            event.source != InputDevice.SOURCE_ROTARY_ENCODER
+        if (!com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryEnabled(this) ||
+            !com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryScroll(event)
         ) {
             return false
         }
+        val multiple = com.RobinNotBad.BiliClient.util.RotaryScrollHelper.scrollMultiplier(
+            com.RobinNotBad.BiliClient.util.RotaryScrollHelper.RotaryPage.GENERAL
+        )
+        if (multiple <= 0f) return false
         // 与 RotaryScrollView 保持同向：向下滚 = 往后翻
-        rotaryAccumulated += -event.getAxisValue(MotionEvent.AXIS_SCROLL) * multiple
+        rotaryAccumulated += -com.RobinNotBad.BiliClient.util.RotaryScrollHelper.rotaryAxisValue(event) * multiple
         if (abs(rotaryAccumulated) >= ROTARY_STEP) {
             val target = tutorial
             val next = pager.currentItem + if (rotaryAccumulated > 0) 1 else -1

@@ -12,7 +12,7 @@ import com.RobinNotBad.BiliClient.activity.settings.UIPreviewActivity
 import com.RobinNotBad.BiliClient.adapter.ReplyAdapter
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
-import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
+import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import org.junit.Assert.assertEquals
@@ -28,8 +28,16 @@ class CommentRotaryReadingDeviceTest {
             arrayOf(MotionEvent.PointerProperties().apply { id = 0 }), arrayOf(coords),
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0)
         try {
-            if (pageFallback) RotaryEncoderSupport.handlePage(list.rootView, event)
-            else assertTrue(list.handleAppRotaryEvent(event, 1f))
+            if (pageFallback) {
+                val direction = if (axis > 0f) -1 else 1
+                val target = RotaryScrollHelper.findScrollTarget(list.rootView, direction)
+                val dy = Math.round(RotaryScrollHelper.rotaryDeltaPx(event, list.context, 1f))
+                if (target != null && dy != 0) RotaryScrollHelper.scrollBy(target, dy)
+            } else {
+                assertTrue(RotaryScrollHelper.isRotaryScroll(event))
+                val dy = Math.round(RotaryScrollHelper.rotaryDeltaPx(event, list.context, 1f))
+                if (dy != 0) RotaryScrollHelper.scrollBy(list, dy)
+            }
         } finally {
             event.recycle()
         }

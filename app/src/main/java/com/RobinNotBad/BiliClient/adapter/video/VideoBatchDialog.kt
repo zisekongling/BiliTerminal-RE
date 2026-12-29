@@ -8,17 +8,28 @@ import com.RobinNotBad.BiliClient.adapter.video.VideoBatch.Result
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.VideoBatchGateway
 import com.RobinNotBad.BiliClient.service.DownloadService
-import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
+import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** 弹窗有独立窗口，页面 DecorView 的表冠兜底收不到这里的事件。 */
+/** 弹窗有独立窗口，Activity 的 dispatchGenericMotionEvent 收不到这里的事件。 */
 internal fun Dialog.attachBatchRotary() {
     if (isShowing) window?.decorView?.setOnGenericMotionListener { root, event ->
-        RotaryEncoderSupport.handlePage(root, event)
+        if (!RotaryScrollHelper.isRotaryScroll(event) || !RotaryScrollHelper.isRotaryEnabled(context)) {
+            return@setOnGenericMotionListener false
+        }
+        val axis = RotaryScrollHelper.rotaryAxisValue(event)
+        val direction = if (axis > 0f) -1 else if (axis < 0f) 1 else return@setOnGenericMotionListener false
+        val target = RotaryScrollHelper.findScrollTarget(root, direction) ?: return@setOnGenericMotionListener false
+        val multiple = RotaryScrollHelper.scrollMultiplier(
+            RotaryScrollHelper.pageOfScrollTarget(target, RotaryScrollHelper.RotaryPage.GENERAL)
+        )
+        val dy = Math.round(RotaryScrollHelper.rotaryDeltaPx(event, context, multiple))
+        if (dy != 0) RotaryScrollHelper.scrollBy(target, dy)
+        true
     }
 }
 

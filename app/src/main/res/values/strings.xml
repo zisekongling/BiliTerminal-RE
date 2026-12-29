@@ -5235,4 +5235,13 @@
     <string name="fav_sort_chip_fmt">%1$s ▾</string>
     <string name="fav_search_short">搜索</string>
     <string name="fav_default_badge">默认</string>
+    <!-- 表冠滑动设置（对齐 cyq114514/Re-BiliTerminal） -->
+    <string name="rotary_section_title">表冠滑动</string>
+    <string name="rotary_enable_title">启用表冠适配</string>
+    <string name="rotary_enable_desc">默认开启。关闭后交回系统默认滚动处理。改完立即生效。</string>
+    <string name="rotary_sensitivity_detail_title">表冠灵敏度（详情）</string>
+    <string name="rotary_sensitivity_comment_title">表冠灵敏度（评论）</string>
+    <string name="rotary_sensitivity_general_title">表冠灵敏度（通用）</string>
+    <string name="rotary_sensitivity_desc">填 10–150 的整数百分比（默认 100），超限自动夹取。</string>
+    <string name="rotary_search_keywords">表冠 旋钮 滚动 灵敏度 详情 评论 通用</string>
 </resources>

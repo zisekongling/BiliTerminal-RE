@@ -45,9 +45,6 @@ import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.player.PlayerM3Palette
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
-import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
-import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
-import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -1591,25 +1588,26 @@ class ShortVideoNewUi(
      * 由兼容模式与既有兜底统一治理，这里不重造。返回 false 时事件走原分发链，老布局不受影响。
      */
     fun onRotaryEvent(event: MotionEvent): Boolean {
-        if (CrownSourcePolicy.kindOf(event.action, event.source) != CrownSourcePolicy.ENCODER) return false
-        // 兼容模式 = 整体回退最后一个正式版的口径，不在这条新路上接管。
-        if (RotaryEncoderSupport.isCompatMode()) return false
-        // 总开关关闭或灵敏度填 0 时 multipleOf 返回 0：尊重用户关闭，交回原链路。
-        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
+        if (!com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryScroll(event)) return false
+        val context = moreLayer.context
+        if (!com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryEnabled(context)) return false
+        val multiple = com.RobinNotBad.BiliClient.util.RotaryScrollHelper.scrollMultiplier(
+            com.RobinNotBad.BiliClient.util.RotaryScrollHelper.RotaryPage.GENERAL
+        )
         if (multiple <= 0f) return false
         // 「更多」是一页放完的整屏弹层，没有可滚内容：吞掉，免得背后的信息流被滚走。
         if (moreLayer.visibility == View.VISIBLE) return true
-        // 面板打开时表冠滚面板内容而不是换条。兜底 handlePage 的 DFS 会先命中信息流
-        // 的竖向 RecyclerView，盖不住面板，所以这里显式把事件交给面板的 ScrollView。
+        // 面板打开时表冠滚面板内容而不是换条。
         if (state.panelVisible) {
             val scroll = panelContent.parent as? ScrollView ?: return true
             if (!scroll.canScrollVertically(1) && !scroll.canScrollVertically(-1)) return true
-            return RotaryEncoderSupport.handle(scroll, event, multiple, false) { scroll.smoothScrollBy(0, it) }
+            val dy = Math.round(
+                com.RobinNotBad.BiliClient.util.RotaryScrollHelper.rotaryDeltaPx(event, context, multiple)
+            )
+            if (dy != 0) com.RobinNotBad.BiliClient.util.RotaryScrollHelper.scrollBy(scroll, dy)
+            return true
         }
-        val ratio = RotaryEventPolicy.rawScrollRatio(
-            event.getAxisValue(MotionEvent.AXIS_SCROLL),
-            event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        )
+        val ratio = com.RobinNotBad.BiliClient.util.RotaryScrollHelper.rotaryAxisValue(event)
         val (accumulated, steps) = ShortVideoRotaryPolicy.feed(rotaryAccumulated, ratio, multiple)
         rotaryAccumulated = accumulated
         if (steps != 0) host.switchVideo(steps)

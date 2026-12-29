@@ -94,6 +94,13 @@ class DynamicInfoActivity : BaseActivity() {
         pager?.currentItem = 1
     }
 
+    override fun rotaryScrollScope(): View? {
+        return selectedPagerRotaryScope(
+            pager ?: findViewById(R.id.viewPager),
+            findViewById(R.id.loading)
+        )
+    }
+
     override fun eventBusEnabled(): Boolean {
         return true
     }

@@ -1603,7 +1603,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 兜底该滚什么还滚什么（开关关着时 [rotaryZoom] 第一句就返回 false，等价于没写这段）。
      */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
         if (rotaryZoom(event)) return true
         return super.dispatchGenericMotionEvent(event)
     }

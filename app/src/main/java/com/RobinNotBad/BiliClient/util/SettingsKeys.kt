@@ -911,4 +911,16 @@ object SettingsKeys {
 
     /** 听歌模式常驻通知条（控制台反馈 #655），默认开。 */
     const val AUDIO_NOTIFICATION = "audio_notification"
+
+    /** 表冠滑动总开关（对齐上游 cyq114514/Re-BiliTerminal，默认 true）。 */
+    const val UI_ROTATORY_ENABLE = "ui_rotatory_enable"
+
+    /** 表冠灵敏度（详情，百分比整数 10~150，默认 100）。 */
+    const val UI_ROTATORY_SENSITIVITY_DETAIL = "ui_rotatory_sensitivity_detail"
+
+    /** 表冠灵敏度（评论，百分比整数 10~150，默认 100）。 */
+    const val UI_ROTATORY_SENSITIVITY_COMMENT = "ui_rotatory_sensitivity_comment"
+
+    /** 表冠灵敏度（通用，百分比整数 10~150，默认 100）。 */
+    const val UI_ROTATORY_SENSITIVITY_GENERAL = "ui_rotatory_sensitivity_general"
 }

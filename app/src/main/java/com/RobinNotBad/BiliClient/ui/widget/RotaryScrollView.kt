@@ -2,62 +2,72 @@ package com.RobinNotBad.BiliClient.ui.widget
 
 import android.content.Context
 import android.util.AttributeSet
-import android.view.MotionEvent
-
-import com.RobinNotBad.BiliClient.util.SettingsKeys
+import android.view.View
+import android.widget.EditText
+import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
 
 /**
  * 支持表冠滚动的 `ScrollView`。
- * 表冠判定与滚动逻辑见 [RotaryEncoderSupport]（三份重复实现已合并到那里）。
  *
- * 开关与灵敏度改为每次事件现读（26.10.17）：旧写法在 `onAttachedToWindow` 里判 `> 0` 才挂，
- * 用户在别的页面把灵敏度从 0 调上来后，已在返回栈里的页面永远不会再挂一次，
- * 表现就是「设置改了不生效」。
- *
- * 26.11.07.1 起覆写 `onGenericMotionEvent`：「系统优先、App 补位」需要先跑 `super`，
- * 再用 `scrollY` 的变化量量出框架滚了多少（详情见 [RotaryEncoderSupport.handleSystemFirst]）。
- * 26.11.09 起这个变化量还要用来抵扣补位距离（框架滚不够时补足差额，修反馈 #132）。
+ * 滚动逻辑与手感完全对齐 cyq114514/Re-BiliTerminal（即时 `scrollBy(0, dy)`、
+ * 焦点回落与 `EditText` 保护）；保留 [RoundScrollView] 基类与本仓独有的
+ * [centeredRows] / [rotaryStepHandler] 属性。
  */
 class RotaryScrollView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : RoundScrollView(context, attrs, defStyleAttr) {
+    private var scrollMultiple = 0f
+    private var rotaryEnabled = false
+
     internal var centeredRows = false
 
     /**
-     * 一格一档的接管（默认 null，行为与从前一致）。
+     * 一格一档的接管（默认 null，行为与上游一致）。
      *
-     * 设置后表冠事件不再换算成像素去 `smoothScrollBy`：每收到一格只问一次方向
-     * （`+1` 下一项 / `-1` 上一项），由持有方决定怎么切。菜单的「聚焦」样式靠它做到
-     * 表冠滚一格切一个按钮、焦点固定在中央（反馈 #651 二轮）。
+     * 设置后表冠事件不再换算成像素滚动：每收到一格只问一次方向
+     * （`+1` 下一项 / `-1` 上一项），由持有方决定怎么切。菜单的「聚焦」样式使用。
      */
     var rotaryStepHandler: ((direction: Int) -> Boolean)? = null
 
-    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
-        // 同 [RotaryRecyclerView]：ViewPager 离屏页里的控件不接这一格（反馈 #228），事件交回上层，
-        // 由 DecorView 兜底按当前页重新选目标。
-        if (RotaryEncoderSupport.isOffscreenPageWidget(this)) return false
-        val stepHandler = rotaryStepHandler
-        if (stepHandler != null) {
-            val direction = RotaryEncoderSupport.crownStepDirection(event)
-            if (direction != 0 && stepHandler(direction)) return true
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        initRotaryScroll()
+    }
+
+    private fun initRotaryScroll() {
+        rotaryEnabled = RotaryScrollHelper.isRotaryEnabled(context)
+        scrollMultiple = RotaryScrollHelper.scrollMultiplierForContext(context)
+
+        if (rotaryEnabled) {
+            setOnGenericMotionListener { _, ev ->
+                if (RotaryScrollHelper.isRotaryScroll(ev)) {
+                    val stepHandler = rotaryStepHandler
+                    if (stepHandler != null) {
+                        val axis = RotaryScrollHelper.rotaryAxisValue(ev)
+                        val direction = if (axis > 0f) -1 else if (axis < 0f) 1 else 0
+                        if (direction != 0 && stepHandler(direction)) return@setOnGenericMotionListener true
+                    }
+                    val dy = Math.round(
+                        RotaryScrollHelper.rotaryDeltaPx(ev, context, scrollMultiple)
+                    )
+                    if (dy != 0) scrollBy(0, dy)
+                    ensureRotaryFocus()
+                    return@setOnGenericMotionListener true
+                }
+                false
+            }
         }
-        if (RotaryEncoderSupport.isSystemFirstMode()) {
-            return RotaryEncoderSupport.handleSystemFirst(
-                this, event,
-                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
-                { scrollY },
-                { super.onGenericMotionEvent(event) }
-            ) { smoothScrollBy(0, it) }
-        }
-        if (RotaryEncoderSupport.handle(
-                this, event,
-                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
-                requestFocus = true
-            ) { smoothScrollBy(0, it) }
-        ) return true
-        return super.onGenericMotionEvent(event)
+    }
+
+    /**
+     * 表冠事件路由到持有焦点的视图，滚动时焦点要落在本容器上；但正在输入（EditText 持焦）
+     * 时不能抢——会把输入法顶掉、丢字。
+     */
+    private fun ensureRotaryFocus() {
+        val focused: View? = rootView?.findFocus()
+        if (focused === this || focused is EditText) return
+        requestFocus()
     }
 }

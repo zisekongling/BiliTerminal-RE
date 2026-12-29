@@ -118,6 +118,46 @@ open class RefreshListActivity : BaseActivity() {
         })
     }
 
+    override fun rotaryBoundaryTarget(root: View?, dy: Int): View? {
+        if (dy <= 0 || root == null || !canLoadAtRotaryEdge()) return null
+        var inScope = false
+        var v: View? = recyclerView
+        while (v != null) {
+            if (v === root) {
+                inScope = true
+                break
+            }
+            v = v.parent as? View
+        }
+        if (!inScope) return null
+        var focused: View? = root.findFocus()
+        while (focused != null && focused !== root) {
+            if (focused === recyclerView) break
+            if (focused is RecyclerView || focused is android.widget.ScrollView ||
+                focused is androidx.core.widget.NestedScrollView ||
+                focused is android.widget.AbsListView || focused is android.webkit.WebView
+            ) {
+                return null
+            }
+            focused = focused.parent as? View
+        }
+        return recyclerView
+    }
+
+    override fun onRotaryTargetScrolled(target: View, dy: Int) {
+        if (target === recyclerView && dy > 0 && canLoadAtRotaryEdge()) goOnLoad()
+    }
+
+    private fun canLoadAtRotaryEdge(): Boolean {
+        return listener != null && ::recyclerView.isInitialized && ::swipeRefreshLayout.isInitialized &&
+            !isFinishing && !isDestroyed && recyclerView.isAttachedToWindow &&
+            recyclerView.isShown && recyclerView.width > 0 && recyclerView.height > 0 &&
+            recyclerView.adapter != null && !recyclerView.isLayoutRequested &&
+            !recyclerView.hasPendingAdapterUpdates() &&
+            !swipeRefreshLayout.isRefreshing && !isLoading &&
+            !bottom && !recyclerView.canScrollVertically(1)
+    }
+
     /**
      * 让顶部若干条工具条在列表滚动时自动收回，滚回顶部或往反方向滚时展开。
      *

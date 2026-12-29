@@ -1,38 +1,137 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.os.SystemClock
 import android.util.AttributeSet
-import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
-
+import android.widget.EditText
 import com.RobinNotBad.BiliClient.util.PerformanceManager
-import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
 
 /**
  * 支持表冠滚动的 `RecyclerView`。
- * 表冠判定与滚动逻辑见 [RotaryEncoderSupport]（三份重复实现已合并到那里）。
  *
- * 开关与灵敏度每次事件现读（26.10.17），理由同 [RotaryScrollView]。
- *
- * 覆写 `onGenericMotionEvent` 而不是用 `setOnGenericMotionListener`（26.11.07.1）：总开关关闭时
- * 走「系统优先、App 补位」那条路，需要先跑 `super` 看框架滚没滚，而监听器拿不到 `super`。
- * 框架的 `RecyclerView.onGenericMotionEvent` 滚完**仍然 return false**（只认 `AXIS_SCROLL`），
- * 所以「滚了却说自己没处理」必须靠滚动位置判断，否则事件会冒泡到 DecorView 兜底再滚一遍。
+ * 滚动逻辑、即时 `scrollBy(0, dy)` 手感、`android:maxHeight` 支持与右侧 2dp 圆角滚动位置
+ * 指示器对齐 cyq114514/Re-BiliTerminal；保留 [RoundRecyclerView] 基类及本仓独有的
+ * [preserveReadingPositionOnRotary] / [requestPageReadingFocus] / [canLoadNext] /
+ * [onRotaryEnd] / [requestNextPage] 属性与方法。
  */
 class RotaryRecyclerView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : RoundRecyclerView(context, attrs, defStyleAttr) {
+    private var scrollMultiple = 0f
+    private var rotaryEnabled = false
+
+    // XML 的 android:maxHeight：RecyclerView 默认不解析该属性，构造时手动读取并在 onMeasure 收口
+    private var maxHeight = Int.MAX_VALUE
+
+    // 滚动位置指示器：长列表滑动时右侧出现 2dp 短条，900ms 常显、900~1400ms 线性淡出
+    private val indicatorPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val indicatorRect = RectF()
+    private var indicatorTouchedAt = 0L
+    private var indicatorWidthPx = 0
+    private var indicatorMinHeightPx = 0
+    private var indicatorMarginPx = 0
+
+    // 仅评论阅读列表开启；避免普通列表以外的评论阅读位置在自动补焦时被拉回。
+    internal var preserveReadingPositionOnRotary = false
+
+    internal var canLoadNext: () -> Boolean = { false }
+    internal var onRotaryEnd: (() -> Unit)? = null
 
     init {
         setItemViewCacheSize(PerformanceManager.getRecyclerViewCacheSize())
+        initMaxHeight(attrs)
+        initIndicator()
     }
 
-    // 长短评论混排时，默认的 FOCUS_AFTER_DESCENDANTS 会在每格表冠滚动后重新找子控件，
-    // RecyclerView 为了让新焦点可见发起另一段动画，可能把正在读的评论又拉回去。
-    // 仅评论阅读列表开启；普通列表及用户主动的焦点导航不改变。
-    internal var preserveReadingPositionOnRotary = false
+    private fun initIndicator() {
+        val density = resources.displayMetrics.density
+        indicatorWidthPx = Math.max(1, Math.round(2f * density))
+        indicatorMinHeightPx = Math.round(24f * density)
+        indicatorMarginPx = Math.round(3f * density)
+        indicatorPaint.color = 0x66EBE0E2
+        indicatorPaint.style = Paint.Style.FILL
+    }
+
+    private fun initMaxHeight(attrs: AttributeSet?) {
+        if (attrs == null) return
+        // 缺省给 -1：该属性缺省时 getDimensionPixelSize 会拿到 0，直接采用会把列表压成 0 高
+        val a = context.obtainStyledAttributes(attrs, intArrayOf(android.R.attr.maxHeight))
+        val xmlMax = a.getDimensionPixelSize(0, -1)
+        a.recycle()
+        if (xmlMax > 0) maxHeight = xmlMax
+    }
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        var resolvedHeightSpec = heightSpec
+        if (maxHeight != Int.MAX_VALUE) {
+            val hMode = MeasureSpec.getMode(heightSpec)
+            val hSize = MeasureSpec.getSize(heightSpec)
+            if (hMode == MeasureSpec.UNSPECIFIED) {
+                resolvedHeightSpec = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST)
+            } else if (hSize > maxHeight) {
+                resolvedHeightSpec = MeasureSpec.makeMeasureSpec(
+                    maxHeight,
+                    if (hMode == MeasureSpec.EXACTLY) MeasureSpec.EXACTLY else MeasureSpec.AT_MOST
+                )
+            }
+        }
+        super.onMeasure(widthSpec, resolvedHeightSpec)
+    }
+
+    override fun onScrolled(dx: Int, dy: Int) {
+        super.onScrolled(dx, dy)
+        indicatorTouchedAt = SystemClock.uptimeMillis()
+        invalidate()
+    }
+
+    override fun onScrollStateChanged(state: Int) {
+        super.onScrollStateChanged(state)
+        if (state == SCROLL_STATE_DRAGGING || state == SCROLL_STATE_SETTLING) {
+            indicatorTouchedAt = SystemClock.uptimeMillis()
+            invalidate()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val range = computeVerticalScrollRange()
+        val extent = computeVerticalScrollExtent()
+        if (range <= extent || extent <= 0) return
+
+        val idle = SystemClock.uptimeMillis() - indicatorTouchedAt
+        val alpha = when {
+            idle < 900 -> 0x66
+            idle < 1400 -> Math.round(0x66 * (1f - (idle - 900) / 500f))
+            else -> return
+        }
+        if (alpha <= 0) return
+
+        val height = height - paddingTop - paddingBottom
+        if (height <= 0) return
+        val thumbHeight = Math.max(
+            indicatorMinHeightPx.toFloat(),
+            height * extent.toFloat() / Math.max(1, range)
+        )
+        val offset = computeVerticalScrollOffset()
+        val travel = height - thumbHeight
+        val top = paddingTop + travel * offset / Math.max(1, range - extent)
+        val right = width - paddingRight - indicatorMarginPx
+        val left = right - indicatorWidthPx
+        indicatorRect.set(left.toFloat(), top, right.toFloat(), top + thumbHeight)
+        indicatorPaint.alpha = alpha
+        val radius = indicatorWidthPx / 2f
+        canvas.drawRoundRect(indicatorRect, radius, radius, indicatorPaint)
+        if (idle < 1400) postInvalidateDelayed(50)
+    }
 
     /** 自动接续页面表冠焦点时只选容器，不让某个列表子控件触发自动滚动。 */
     internal fun requestPageReadingFocus(): Boolean {
@@ -46,54 +145,49 @@ class RotaryRecyclerView @JvmOverloads constructor(
         }
     }
 
-    internal var canLoadNext: () -> Boolean = { false }
-    internal var onRotaryEnd: (() -> Unit)? = null
-
     /** 已经到底时再往下转没有 onScrolled 回调。只让当前、稳定、有数据的列表补发请求。 */
     internal fun requestNextPage(dy: Int): Boolean {
         val load = onRotaryEnd ?: return false
         if (dy <= 0 || !canLoadNext() || !isShown || !hasWindowFocus() || !isLaidOut || isComputingLayout ||
             hasPendingAdapterUpdates() || canScrollVertically(1) || (adapter?.itemCount ?: 0) == 0 ||
-            layoutManager?.canScrollVertically() != true || !getGlobalVisibleRect(android.graphics.Rect())) return false
+            layoutManager?.canScrollVertically() != true || !getGlobalVisibleRect(Rect())
+        ) return false
         load()
         return true
     }
 
-    // 长短评论交替时，滚动条按当前可见行的平均高度估算偏移，会把一格算成反向滚动。
-    // 只比较框架调用前后的差值，用实际消费的像素判断是否还需要补滚。
-    private var consumedPixels = 0
-
-    override fun onScrolled(dx: Int, dy: Int) {
-        super.onScrolled(dx, dy)
-        consumedPixels += dx + dy
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        initRotaryScroll()
     }
 
-    private fun dispatchFrameworkScroll(event: MotionEvent): Boolean {
-        val before = consumedPixels
-        return super.onGenericMotionEvent(event) || before != consumedPixels
-    }
+    private fun initRotaryScroll() {
+        rotaryEnabled = RotaryScrollHelper.isRotaryEnabled(context)
+        scrollMultiple = RotaryScrollHelper.scrollMultiplierForContext(context)
 
-    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
-        // 自己是 ViewPager 离屏页里的控件时不接这一格（反馈 #228）。焦点会留在切走的那一页上，
-        // 编码器事件顺着旧焦点路径先落到这里；拦不住的话下面的 `super`（RecyclerView 本身就认
-        // 表冠源）照样会滚，用户看到的是「当前页纹丝不动、看不见的那页在后台滚」。让路之后
-        // 事件冒泡到 DecorView 兜底，由它按当前页重新选目标（见 isOffscreenPageWidget 的注释）。
-        if (RotaryEncoderSupport.isOffscreenPageWidget(this)) return false
-        if (RotaryEncoderSupport.isSystemFirstMode()) {
-            return RotaryEncoderSupport.handleSystemFirst(
-                this, event,
-                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
-                { consumedPixels },
-                { dispatchFrameworkScroll(event) }
-            ) { smoothScrollBy(0, it) }
+        if (rotaryEnabled) {
+            setOnGenericMotionListener { _, ev ->
+                if (RotaryScrollHelper.isRotaryScroll(ev)) {
+                    val dy = Math.round(
+                        RotaryScrollHelper.rotaryDeltaPx(ev, context, scrollMultiple)
+                    )
+                    if (dy != 0) scrollBy(0, dy)
+                    ensureRotaryFocus()
+                    return@setOnGenericMotionListener true
+                }
+                false
+            }
         }
-        if (handleAppRotaryEvent(event, RotaryEncoderSupport.multipleOf(
-                com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this))) return true
-        return dispatchFrameworkScroll(event)
     }
 
-    internal fun handleAppRotaryEvent(event: MotionEvent, multiple: Float): Boolean =
-        RotaryEncoderSupport.handle(this, event, multiple,
-            requestFocus = !preserveReadingPositionOnRotary) { smoothScrollBy(0, it) }
+    /**
+     * 表冠事件路由到持有焦点的视图，所以滚动时焦点要落在本容器上。但正在输入（EditText 持焦）
+     * 或评论阅读保持位置时不能抢。
+     */
+    private fun ensureRotaryFocus() {
+        if (preserveReadingPositionOnRotary) return
+        val focused: View? = rootView?.findFocus()
+        if (focused === this || focused is EditText) return
+        requestFocus()
+    }
 }

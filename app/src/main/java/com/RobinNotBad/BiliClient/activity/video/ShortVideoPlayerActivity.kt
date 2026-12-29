@@ -365,7 +365,6 @@ class ShortVideoPlayerActivity : InstanceActivity() {
      * 用户关闭表冠时一律走 super，原分发链逐字节不变。
      */
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, ev, this)) return true
         if (::pager.isInitialized && currentShellPage() == 0) {
             val ui = (pager.adapter as? ShortVideoShellAdapter)?.activeFeedFragment?.activeNewUi()
             if (ui != null && ui.onRotaryEvent(ev)) return true
