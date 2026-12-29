@@ -66,6 +66,8 @@ object NonPlayerSettings {
             R.string.desc_block_right_swipe_back, false, "右划返回 右划退出 右滑退出 ROM 系统手势 侧滑返回"),
         Row("watch_back", SettingsKeys.BACK_DISABLE, R.string.settingtext_settingprefactivity_015,
             R.string.desc_back_disable, false),
+        Row("watch_back", SettingsKeys.BACK_TO_MENU, R.string.setting_back_to_menu,
+            R.string.desc_back_to_menu, false, "返回菜单 返回主菜单 首页返回"),
         Row("watch_back", SettingsKeys.BACK_DOUBLE_EXIT, R.string.setting_back_double_exit,
             R.string.desc_back_double_exit, false),
         Row("watch_back", SettingsKeys.EXIT_TO_BACKGROUND, R.string.setting_exit_to_background,

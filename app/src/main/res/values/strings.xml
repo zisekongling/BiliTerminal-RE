@@ -4677,11 +4677,13 @@
     <string name="btn_battery_ignore">忽略</string>
 
 
+    <string name="setting_back_to_menu">主界面返回菜单</string>
+    <string name="desc_back_to_menu">在任一主界面按返回打开菜单，在菜单按返回退出应用。点菜单顶栏可回到原页。</string>
     <!-- 26.12.09 主页面返回退出保护与退后台（反馈 #502） -->
     <string name="setting_back_double_exit">双击返回退出</string>
-    <string name="desc_back_double_exit">在主页面按返回时需 2 秒内连按两次才离开应用，减少误触退出。\n注：仅对返回键及模拟返回键的右滑生效，部分手表系统自带的窗口右滑返回可能不触发二次确认。</string>
+    <string name="desc_back_double_exit">在主界面需 2 秒内连按两次返回才离开应用。开启「主界面返回菜单」后，在菜单内双击返回退出。\n仅对返回键及模拟返回键的右滑生效，部分手表的系统右滑可能跳过确认。</string>
     <string name="setting_exit_to_background">退出到后台不关闭</string>
-    <string name="desc_exit_to_background">在主页面按返回时退回桌面并保留当前页面，下次打开不重置列表（被系统回收后推荐页仍可点「回到上一批」找回）。需要彻底关闭可在菜单中点「退出」。</string>
+    <string name="desc_exit_to_background">按返回退出时退回桌面并保留当前页面，下次打开不重置列表（被系统回收后推荐页仍可点「回到上一批」找回）。需要彻底关闭可在菜单中点「退出」。</string>
     <string name="msg_back_double_exit">再按一次返回退出应用</string>
     <string name="msg_back_double_to_background">再按一次返回退到后台</string>
 

@@ -147,6 +147,7 @@ class SettingPrefActivity : RefreshListActivity() {
                     R.string.desc_block_right_swipe_back else R.string.desc_block_right_swipe_legacy),
                 "false", SettingsAdapter.SwitchExtra { recreate() }))
             add(SettingSection("switch", "禁用返回键", SettingsKeys.BACK_DISABLE, getString(R.string.desc_back_disable), "false"))
+            add(NonPlayerSettings.row(SettingsKeys.BACK_TO_MENU).switch(this@SettingPrefActivity))
             add(SettingSection("switch", getString(R.string.setting_back_double_exit), SettingsKeys.BACK_DOUBLE_EXIT, getString(R.string.desc_back_double_exit), "false"))
             add(SettingSection("switch", getString(R.string.setting_exit_to_background), SettingsKeys.EXIT_TO_BACKGROUND, getString(R.string.desc_exit_to_background), "false"))
             // 默认值必须与消费方 OptionalFeatures.toySwipeBackDisabled() 一致（那边是 true）：

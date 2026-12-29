@@ -310,6 +310,10 @@ AppCompatActivity
 
 **两级页面的区别在于顶栏点击行为**：`BaseActivity.onStart()` 里 `if (this !is InstanceActivity) setTopbarExit()`——即非一级页点顶栏就 `finish()`；一级页由 `InstanceActivity.setMenuClick()` 改成打开菜单。
 
+**主界面返回菜单**由 `InstanceActivity` 和 `MenuActivity` 各自的 `MainBackHandler` 调用 `BackExitPolicy` 决定。开启 `BACK_TO_MENU` 时，栈底主页和从启动页或菜单打开的一级栏目复用 `menuClick`。非栈底栏目同时核对 `from` 与 `MenuActivity.btnNames` 中的注册类，避免把透传 `from` 的缓存文件夹或从「我的」进入的「稍后再看」当作主页。菜单收到返回时处理双击确认和退后台，正常退出用 `finishAffinity()` 一并关闭下层页面。菜单顶栏仍只关闭菜单。
+
+Android 13 及以上在页面恢复时按开关启用 AndroidX 返回回调。回调转给当前页的 `onBackPressed()`，让短视频面板、排序和多选优先处理。转发期间临时停用回调，避免子页调用 `super.onBackPressed()` 时递归分发。
+
 **`BaseActivity.onCreate()` 末尾装了表冠页面级兜底**（26.10.17，`installRotaryFallback()`）：把 `ui/widget/RotaryEncoderSupport.handlePage()` 挂在 **DecorView** 的 generic motion 监听器上，谁都没消费旋转事件时，找出本页第一个「可见且当前能上下滚」的竖直容器（`RecyclerView` / `NestedScrollView` / `ScrollView`）并滚它。原因：**旋转编码器事件只沿焦点路径分发**，列表页的 `RecyclerView` 默认不抢焦点，只把监听器挂在 `Rotary*` 控件自身上的旧写法在「页面上没有任何控件获焦」时永远收不到事件（表现为「设置页里能用、退出即失灵」）。两条约束，改之前先看：① **不要改回覆写 `Activity.dispatchGenericMotionEvent`**——generic motion 由 `ViewRootImpl` 直接派给 DecorView，不走那条路；② DecorView 的监听器只在所有子 View 都没处理后才被调用，所以不会与控件级监听器重复滚动，但**任何新的滚动容器都必须能被 `findScrollTarget` 认出来**，否则那一页的表冠仍然失效；③ 26.11.07.1 起这条兜底**不再受「表冠适配」总开关限制**（开关关闭时按中性默认倍数补位，开启时用私有侧提供的灵敏度倍数），「不叠加」的前提改由控件级保证——控件在系统优先模式下会把「框架已经滚过」的事件吞掉（见下条），事件到不了兜底。
 
 **评论列表阅读位置（26.12.29）**：`ReplyFragment` / `ReplyInfoActivity` 只对各自的 `RotaryRecyclerView` 启用阅读位置保持，不在 App 接管的每格滚动末尾重新请求焦点；`VideoInfoActivity` 当前评论页自动补焦时临时令容器优先获焦，随后恢复原 `descendantFocusability`。普通列表、用户主动的方向键/焦点导航以及系统优先的滚动差值策略保持原样。

@@ -42,6 +42,13 @@ class SettingsIndexCoverageTest {
     private val nodes = AppearanceTree.NODES
 
     @Test
+    fun `主界面返回菜单在返回与退出分组且默认关闭`() {
+        val row = NonPlayerSettings.rows.single { it.key == SettingsKeys.BACK_TO_MENU }
+        assertEquals("watch_back", row.group)
+        assertEquals(false, row.default)
+    }
+
+    @Test
     fun `圆屏适配二级页入口及内部细粒度开关均是独立搜索目标`() {
         val entry = AppearanceTree.node("round_adapt")!!
         assertEquals(AppearanceTree.GROUP_LAYOUT, entry.group)

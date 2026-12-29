@@ -328,6 +328,8 @@ object SettingsKeys {
     const val BACK_DISABLE = "back_disable"
     /** 仅阻止右滑退出，不禁用实体键、无障碍返回或顶栏按钮。 */
     const val BLOCK_RIGHT_SWIPE_BACK = "block_right_swipe_back"
+    /** 一级页面按返回打开菜单，再从菜单退出。默认关闭。 */
+    const val BACK_TO_MENU = "back_to_menu"
     /** 主页面双击返回退出（反馈 #502）：开启后在主页面需 2 秒内按两次返回才退出，默认关。 */
     const val BACK_DOUBLE_EXIT = "back_double_exit"
     /** 主页面按返回退到后台不关闭（反馈 #502）：开启后用 moveTaskToBack 保留页面与列表，默认关。 */
