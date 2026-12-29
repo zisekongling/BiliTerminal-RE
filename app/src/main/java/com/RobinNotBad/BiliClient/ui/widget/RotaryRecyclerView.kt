@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.ViewGroup
+import androidx.annotation.Keep
 
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -49,15 +50,26 @@ class RotaryRecyclerView @JvmOverloads constructor(
     internal var canLoadNext: () -> Boolean = { false }
     internal var onRotaryEnd: (() -> Unit)? = null
 
-    /** 已经到底时再往下转没有 onScrolled 回调。只让当前、稳定、有数据的列表补发请求。 */
-    internal fun requestNextPage(dy: Int): Boolean {
+    /** 分页是否可接续；外部输入策略可查询不满一屏、但还有下一页的列表。 */
+    @Keep
+    fun canRequestRotaryPage(): Boolean =
+        onRotaryEnd != null && canLoadNext() && isShown && hasWindowFocus() && isLaidOut &&
+            !isComputingLayout && !hasPendingAdapterUpdates() && !canScrollVertically(1) &&
+            (adapter?.itemCount ?: 0) > 0 && layoutManager?.canScrollVertically() == true &&
+            getGlobalVisibleRect(android.graphics.Rect())
+
+    /** 已经到底时再往下转没有 onScrolled 回调。只让当前、稳定、有数据的列表补发请求。
+     * 外部输入策略同样走这一入口，复用页面自己的分页防重/结束判断。
+     */
+    @Keep
+    fun requestRotaryPage(dy: Int): Boolean {
         val load = onRotaryEnd ?: return false
-        if (dy <= 0 || !canLoadNext() || !isShown || !hasWindowFocus() || !isLaidOut || isComputingLayout ||
-            hasPendingAdapterUpdates() || canScrollVertically(1) || (adapter?.itemCount ?: 0) == 0 ||
-            layoutManager?.canScrollVertically() != true || !getGlobalVisibleRect(android.graphics.Rect())) return false
+        if (dy <= 0 || !canRequestRotaryPage()) return false
         load()
         return true
     }
+
+    internal fun requestNextPage(dy: Int): Boolean = requestRotaryPage(dy)
 
     // 长短评论交替时，滚动条按当前可见行的平均高度估算偏移，会把一格算成反向滚动。
     // 只比较框架调用前后的差值，用实际消费的像素判断是否还需要补滚。
