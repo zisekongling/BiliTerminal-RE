@@ -13,6 +13,7 @@ import android.widget.ScrollView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.RoundListEffectMath
 
 /** 连同视图自身背景层（含液态玻璃面板）一并按视口渐隐，固定栏、下拉刷新指示器和窗口壁纸位于外层不参与合成。 */
 internal interface RoundEdgeHost {
@@ -60,6 +61,8 @@ class RoundEdges internal constructor(view: View, private val listEffect: Boolea
     private val mask = if (listEffect) RoundChoiceListOverlay.EdgeMask() else null
     private val viewport = RoundChoiceListOverlay.Viewport(view.paddingTop, view.paddingBottom)
     private var fullPage = false
+    private var clipCleared = false
+    private var lockedNoExpand = false
     private var topFade = 0
     private var bottomFade = 0
 
@@ -107,8 +110,16 @@ class RoundEdges internal constructor(view: View, private val listEffect: Boolea
         if (host !== view && host !== swipe && !pager && !listColumn) return
         // 固定页签、相册工具条等仍占用上方空间，只把下端延伸到可用边缘。
         val anchored = lp.rules[RelativeLayout.BELOW] == R.id.top || RoundChoiceListOverlay.isPromoted(host)
-        // 渐隐关闭时保留顶栏下方的约束，避免滚动文字和固定标题叠印。
-        val expand = listEffect && anchored && lp.topMargin == 0 && (offset == 0 || pager)
+        if (listColumn && offset > 0) lockedNoExpand = true
+        // 渐隐关闭或存在顶部筛选条时保留顶栏下方约束，避免滚动文字叠印或自动收放时震荡跳变。
+        val expand = RoundListEffectMath.shouldExpandBehindTitle(
+            listEffect = listEffect,
+            anchored = anchored,
+            topMargin = lp.topMargin,
+            isPager = pager,
+            offset = offset,
+            lockedNoExpand = lockedNoExpand
+        )
         RoundChoiceListOverlay.promoteToFullBleed(host, expand)
         if (expand) {
             if (root.indexOfChild(top) < root.indexOfChild(host)) top.bringToFront()
@@ -119,11 +130,12 @@ class RoundEdges internal constructor(view: View, private val listEffect: Boolea
         val clips = when {
             view is RecyclerView -> view.clipToPadding
             Build.VERSION.SDK_INT >= 21 -> view.clipToPadding
-            else -> !fullPage
+            else -> !clipCleared
         }
         if (clips) view.clipToPadding = false
+        clipCleared = true
         if (view.willNotDraw()) view.setWillNotDraw(false)
-        fullPage = true
+        fullPage = expand
         topFade = spec.topFade
         bottomFade = spec.bottomFade
         RoundChoiceListOverlay.syncRoundEdgeScrollbar(activity, view, root)

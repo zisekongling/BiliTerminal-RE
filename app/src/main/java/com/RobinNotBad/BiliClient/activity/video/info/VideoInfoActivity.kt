@@ -245,7 +245,7 @@ class VideoInfoActivity : BaseActivity() {
             val target = root?.findViewById<View>(targetId)
             if (target != null && target.isShown) {
                 target.isFocusableInTouchMode = true
-                val focused = if (page is ReplyFragment && target is RotaryRecyclerView) {
+                val focused = if ((page is ReplyFragment || page is VideoRcmdFragment) && target is RotaryRecyclerView) {
                     target.requestPageReadingFocus()
                 } else target.requestFocus()
                 if (focused) return

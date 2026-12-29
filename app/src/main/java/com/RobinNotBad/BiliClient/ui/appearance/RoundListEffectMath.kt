@@ -33,6 +33,36 @@ object RoundListEffectMath {
         )
     }
 
+    /**
+     * 判定列表底部是否存在真正的固定操作栏（而非会 2 秒后自动消失的 loadMoreTip）。
+     * 将临时提示条高度扣除，避免触底加载与提示消失时 fixedBottom 来回翻转引起 ~90px 留白跳变。
+     */
+    fun hasFixedBottomChrome(
+        bottomSpacePx: Int,
+        transientBottomTipPx: Int,
+        hasExplicitActionBar: Boolean,
+        thresholdPx: Int
+    ): Boolean {
+        if (hasExplicitActionBar) return true
+        val residual = (bottomSpacePx - transientBottomTipPx.coerceAtLeast(0)).coerceAtLeast(0)
+        return residual > thresholdPx
+    }
+
+    /**
+     * 判定整页滚动宿主是否应扩展到顶栏背后。
+     * 带顶部筛选条/横幅的列表一旦观测到 offset > 0 就锁定不再展开，
+     * 避免 BarAutoHideController 收放动画结束时 host 在 BELOW 与 MATCH_PARENT 间震荡导致 paddingTop 跳变。
+     */
+    fun shouldExpandBehindTitle(
+        listEffect: Boolean,
+        anchored: Boolean,
+        topMargin: Int,
+        isPager: Boolean,
+        offset: Int,
+        lockedNoExpand: Boolean
+    ): Boolean = listEffect && anchored && topMargin == 0 && (isPager || (offset == 0 && !lockedNoExpand))
+
+
     /** 缩放下限：屏缘条目缩到一半，曲率一眼可见但还能看清。 */
     const val MIN_SCALE = 0.50f
 

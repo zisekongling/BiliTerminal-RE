@@ -69,12 +69,15 @@ class DynamicInfoActivity : BaseActivity() {
                     AnimationUtils.crossFade(findViewById(R.id.loading), diFragment.view)
                     // 防御：Fragment 的视图由 FragmentPagerAdapter 的 commitNow 同步创建，正常都取得到，
                     // 但上面 :63 已经按可空处理过，这里不该反手用 !!（取不到时静默跳过聚焦即可）。
-                    view?.let { diView ->
-                        diView.post {
-                            val scrollView = diView.findViewById<View>(R.id.scrollView) ?: return@post
-                            scrollView.isFocusable = true
-                            scrollView.isFocusableInTouchMode = true
-                            scrollView.requestFocus()
+                    if (seek_reply == -1L) {
+                        view?.let { diView ->
+                            diView.post {
+                                if (viewPager.currentItem != 0) return@post
+                                val scrollView = diView.findViewById<View>(R.id.scrollView) ?: return@post
+                                scrollView.isFocusable = true
+                                scrollView.isFocusableInTouchMode = true
+                                scrollView.requestFocus()
+                            }
                         }
                     }
                 }.onFailure { e ->

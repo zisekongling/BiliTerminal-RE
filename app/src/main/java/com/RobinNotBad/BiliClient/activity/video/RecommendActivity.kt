@@ -426,7 +426,9 @@ class RecommendActivity : RefreshMainActivity() {
         val hadTopRow = adapter.isTopRowPosition(0)
         val lm = recyclerView.layoutManager as? LinearLayoutManager
         val firstPos = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
-        val topOffset = if (firstPos != RecyclerView.NO_POSITION) lm?.findViewByPosition(firstPos)?.top ?: 0 else 0
+        val topOffset = if (firstPos != RecyclerView.NO_POSITION) {
+            lm?.findViewByPosition(firstPos)?.let { lm.getDecoratedTop(it) - lm.paddingTop } ?: 0
+        } else 0
         syncRestoreRow()
         if (!hadTopRow && adapter.isTopRowPosition(0) && !scrollToTopOnNextBatch && firstPos != RecyclerView.NO_POSITION) {
             lm?.scrollToPositionWithOffset(firstPos + 1, topOffset)

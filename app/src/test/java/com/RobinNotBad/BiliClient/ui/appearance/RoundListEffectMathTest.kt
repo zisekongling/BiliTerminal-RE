@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,6 +22,83 @@ class RoundListEffectMathTest {
         assertEquals(160, RoundListEffectMath.edges(400, 390, 2f, false, true).topFade)
         val list = RoundListEffectMath.edges(400, 84, 2f, true, true)
         assertEquals(RoundListEffectMath.Edges(92, 20, 108, 0), list)
+    }
+
+    @Test fun 加载更多提示条显隐不翻转固定底栏判定且多选入口栏始终视为固定底栏() {
+        // 仅 loadMoreTip 可见（44px > 24px 阈值）时扣除提示条后仍为满圆无固定底栏
+        assertFalse(
+            RoundListEffectMath.hasFixedBottomChrome(
+                bottomSpacePx = 44,
+                transientBottomTipPx = 44,
+                hasExplicitActionBar = false,
+                thresholdPx = 24
+            )
+        )
+        // 同时存在提示条与真实操作栏（如 manageBar / multiEntryBar）时仍判定为固定底栏
+        assertTrue(
+            RoundListEffectMath.hasFixedBottomChrome(
+                bottomSpacePx = 112,
+                transientBottomTipPx = 44,
+                hasExplicitActionBar = false,
+                thresholdPx = 24
+            )
+        )
+        // 小字号 multiEntryBar 即使不足阈值也必须视作固定底栏
+        assertTrue(
+            RoundListEffectMath.hasFixedBottomChrome(
+                bottomSpacePx = 18,
+                transientBottomTipPx = 0,
+                hasExplicitActionBar = true,
+                thresholdPx = 24
+            )
+        )
+    }
+
+    @Test fun 顶部筛选条折叠后保持锁定不再切回顶栏背后() {
+        // 普通无筛选条列表：允许扩展到顶栏背后
+        assertTrue(
+            RoundListEffectMath.shouldExpandBehindTitle(
+                listEffect = true,
+                anchored = true,
+                topMargin = 0,
+                isPager = false,
+                offset = 0,
+                lockedNoExpand = false
+            )
+        )
+        // 筛选条可见时：不展开
+        assertFalse(
+            RoundListEffectMath.shouldExpandBehindTitle(
+                listEffect = true,
+                anchored = true,
+                topMargin = 0,
+                isPager = false,
+                offset = 64,
+                lockedNoExpand = true
+            )
+        )
+        // 筛选条动画收起至 GONE（offset=0）后：仍锁定不展开，避免震荡
+        assertFalse(
+            RoundListEffectMath.shouldExpandBehindTitle(
+                listEffect = true,
+                anchored = true,
+                topMargin = 0,
+                isPager = false,
+                offset = 0,
+                lockedNoExpand = true
+            )
+        )
+        // 翻页宿主不受 listColumn 偏移锁定影响
+        assertTrue(
+            RoundListEffectMath.shouldExpandBehindTitle(
+                listEffect = true,
+                anchored = true,
+                topMargin = 0,
+                isPager = true,
+                offset = 10,
+                lockedNoExpand = true
+            )
+        )
     }
 
     @Test fun 缩小后圆心两侧不同高度的卡片仍保持原始行距() {

@@ -760,8 +760,20 @@ object RoundChoiceListOverlay {
                 val bar = listColumn?.findViewById<View>(id)
                 return bar != null && bar.parent === listColumn && bar.visibility == View.VISIBLE && bar.height > 0
             }
-            val fixedBottom = hasActionBar(R.id.multiSelectBar) || hasActionBar(R.id.manageBar) ||
-                parent.height - bottom > ToolsUtil.dp2px(12f)
+            val loadMoreTipHeight = listColumn?.findViewById<View>(R.id.loadMoreTip)
+                ?.takeIf { it.parent === listColumn && it.visibility == View.VISIBLE }
+                ?.let { tip ->
+                    val margin = tip.layoutParams as? ViewGroup.MarginLayoutParams
+                    tip.height + (margin?.topMargin ?: 0) + (margin?.bottomMargin ?: 0)
+                } ?: 0
+            val fixedBottom = RoundListEffectMath.hasFixedBottomChrome(
+                bottomSpacePx = parent.height - bottom,
+                transientBottomTipPx = loadMoreTipHeight,
+                hasExplicitActionBar = hasActionBar(R.id.multiSelectBar) ||
+                    hasActionBar(R.id.manageBar) ||
+                    hasActionBar(R.id.multiEntryBar),
+                thresholdPx = ToolsUtil.dp2px(12f)
+            )
             val inset = (activity as? BaseActivity)?.prepareRoundViewport(parent, top, fixedBottom) ?: 0
             val edges = RoundListEffectMath.edges(
                 parent.height, title, view.resources.displayMetrics.density, fixedBottom, view is RecyclerView

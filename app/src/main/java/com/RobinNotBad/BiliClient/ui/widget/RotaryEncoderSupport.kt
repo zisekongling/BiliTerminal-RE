@@ -240,7 +240,7 @@ internal object RotaryEncoderSupport {
             return false
         }
         dispatchScroll(scrollTarget, dy, if (scrollTarget === view) smoothScrollBy else null, event.eventTime)
-        if (requestFocus) view.requestFocus()
+        if (requestFocus && scrollTarget === view) view.requestFocus()
         return true
     }
 
