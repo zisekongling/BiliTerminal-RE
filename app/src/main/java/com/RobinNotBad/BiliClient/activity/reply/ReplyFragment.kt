@@ -647,7 +647,7 @@ class ReplyFragment : RefreshListFragment() {
                     detectedHint = hint
                 }
                 var pageState = ReplyApi.getRepliesLazy(aid, requestedSeek, "", workingType, workingSort, list, reader)
-                if (host != null && detectedMode != ReplySectionMode.UNKNOWN) {
+                if (host != null && requestedSeek <= 0 && detectedMode != ReplySectionMode.UNKNOWN) {
                     runOnUiThread {
                         if (generation == loadGeneration && this.aid == aid && activity === host) {
                             host.updateCommentMode(aid, detectedMode)
