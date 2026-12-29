@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.util;
 
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.os.Build;
 import android.text.Layout;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -103,15 +104,30 @@ public final class RotaryScrollHelper {
         try {
             String key = page.prefKey();
             if (SharedPreferencesUtil.isSet(key)) {
-                return clampSensitivity(SharedPreferencesUtil.getInt(key, page.defaultPercent));
+                int saved = SharedPreferencesUtil.getInt(key, page.defaultPercent);
+                return saved == 0 ? 0 : clampSensitivity(saved);
+            }
+            // 旧版的三个场景是浮点倍率，0 代表在该场景关闭。保留旧档上限，不在读设置时回写。
+            String oldKey = "ui_rotatory_" + page.id;
+            if (SharedPreferencesUtil.isSet(oldKey)) {
+                float saved = SharedPreferencesUtil.getFloat(oldKey, 1f);
+                if (!Float.isNaN(saved) && !Float.isInfinite(saved)) {
+                    return saved <= 0f ? 0 : Math.round(Math.max(.2f, Math.min(8f, saved)) * 100f);
+                }
             }
             //升级兼容：旧全局键 / 旧倍率键只作兜底，用户一旦单独设置过该档位就以新键为准
             if (SharedPreferencesUtil.isSet(SharedPreferencesUtil.ROTARY_SENSITIVITY)) {
                 return clampLegacySensitivity(SharedPreferencesUtil.getInt(
                         SharedPreferencesUtil.ROTARY_SENSITIVITY, page.defaultPercent));
             }
-            float legacy = SharedPreferencesUtil.getFloat("ui_rotatory_recycler", 0f);
-            if (legacy <= 0f) legacy = SharedPreferencesUtil.getFloat("ui_rotatory_scroll", 0f);
+            String list = "ui_rotatory_recycler", scroll = "ui_rotatory_scroll";
+            String preferred = page == RotaryPage.DETAIL ? scroll : list;
+            String other = page == RotaryPage.DETAIL ? list : scroll;
+            float legacy = SharedPreferencesUtil.getFloat(preferred, 0f);
+            if (legacy <= 0f) legacy = SharedPreferencesUtil.getFloat(other, 0f);
+            if (legacy == 0f && (SharedPreferencesUtil.isSet(preferred) || SharedPreferencesUtil.isSet(other))) {
+                return 0;
+            }
             if (legacy > 0f && !Float.isNaN(legacy) && !Float.isInfinite(legacy)) {
                 return clampLegacySensitivity(Math.round(legacy * 100f));
             }
@@ -199,20 +215,32 @@ public final class RotaryScrollHelper {
         int source = ev.getSource();
         boolean fromMouse = ev.isFromSource(InputDevice.SOURCE_MOUSE);
         boolean fromTouch = ev.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);
-        // Standard encoders and positively identified crowns may carry vendor-specific axes.
-        if ((source & InputDevice.SOURCE_ROTARY_ENCODER) != 0) {
+        if (ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             return rotaryAxisValue(ev) != 0f;
         }
-        if (isCrownDevice(ev.getDevice())) {
-            float anyAxis = rotaryAxisValue(ev);
-            return isRotaryEventSource(source, anyAxis, fromMouse, fromTouch)
-                    || isMouseStyleRotaryEvent(source, anyAxis, ev.getPointerCount(), fromTouch);
+        if (fromTouch || ev.getPointerCount() != 1 || ev.getButtonState() != 0) return false;
+        if (fromMouse || ev.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) {
+            // #943：有的固件把内置表冠报成鼠标。必须有设备证据，选择预设不能扩大拦截范围。
+            InputDevice dev = ev.getDevice();
+            if (dev == null || dev.isVirtual()) return false;
+            boolean external = Build.VERSION.SDK_INT >= 29 && dev.isExternal();
+            if (!isCrownWheel(dev.getName(), dev.getSources(), external, Build.VERSION.SDK_INT >= 29,
+                    Build.BRAND, Build.MODEL)) return false;
+            return rotaryAxisValue(ev) != 0f;
         }
-        // Keep the old non-mouse AXIS_SCROLL fallback. Watch-shaped hardware alone cannot
-        // tell a physical Bluetooth mouse from a crown that reports SOURCE_MOUSE.
         float axis = ev.getAxisValue(MotionEvent.AXIS_SCROLL);
         return !Float.isNaN(axis) && !Float.isInfinite(axis)
                 && isRotaryEventSource(source, axis, fromMouse, fromTouch);
+    }
+
+    /** 旧系统不可查询外接状态，只接受编码器能力或明确的旋钮设备名。 */
+    public static boolean isCrownWheel(String name, int deviceSources, boolean external,
+                                       boolean connectionKnown, String brand, String model) {
+        if (external) return false;
+        if (crownName(name) || (deviceSources & InputDevice.SOURCE_ROTARY_ENCODER) != 0) return true;
+        // 仅放行有滚轮日志的具体内置设备，不能扩展到整个品牌或海外版。
+        return connectionKnown && "OPPO".equalsIgnoreCase(brand) && "OWW211".equalsIgnoreCase(model)
+                && (deviceSources & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE;
     }
 
     /** 输入设备名是否明确是表冠（OPPO 为 {@code oplus_crown}，Wear OS 常见 rotary/bezel） */
@@ -249,6 +277,12 @@ public final class RotaryScrollHelper {
      */
     public static float rotaryAxisValue(MotionEvent ev) {
         if (ev == null) return 0f;
+        if (!ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
+                && (ev.isFromSource(InputDevice.SOURCE_MOUSE) || ev.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE))) {
+            float wheel = ev.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            if (wheel == 0f) wheel = ev.getAxisValue(MotionEvent.AXIS_SCROLL);
+            return Float.isNaN(wheel) || Float.isInfinite(wheel) ? 0f : wheel;
+        }
         for (int axis : CROWN_AXES) {
             float value = ev.getAxisValue(axis);
             if (value != 0f && !Float.isNaN(value) && !Float.isInfinite(value)) return value;
@@ -288,8 +322,8 @@ public final class RotaryScrollHelper {
     public static boolean isRotaryEnabled(Context context) {
         if (context == null) return false;
         try {
-            return !SharedPreferencesUtil.isSet("ui_rotatory_enable")
-                    || SharedPreferencesUtil.getBoolean("ui_rotatory_enable", true);
+            return SharedPreferencesUtil.getBoolean("ui_rotatory_enable",
+                    SharedPreferencesUtil.getBoolean("ui_rotatory_auto_enable", true));
         } catch (Throwable t) {
             return true;
         }
@@ -354,7 +388,8 @@ public final class RotaryScrollHelper {
                                               boolean fromMouse, boolean fromTouchscreen) {
         if ((source & InputDevice.SOURCE_ROTARY_ENCODER) != 0) return true;
         return !fromMouse && !fromTouchscreen && axisScroll != 0f
-                && ((source & InputDevice.SOURCE_CLASS_POINTER) != 0 || source == 0);
+                && !Float.isInfinite(axisScroll) && !Float.isNaN(axisScroll)
+                && (source == InputDevice.SOURCE_CLASS_POINTER || source == 0);
     }
 
     /** 普通竖向滚动使用系统滚动因子；播放器档位独立保留表冠原始刻度。 */
