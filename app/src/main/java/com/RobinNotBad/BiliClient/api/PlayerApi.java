@@ -1734,6 +1734,8 @@ public class PlayerApi {
         if (body == null) return "无法获取播放地址（响应为空，请稍后重试）";
         int code = body.optInt("code", 0);
         String message = body.optString("message", "");
+        // 87008：充电专属视频，未给 UP 主充电不给播放地址；优先于服务端 message 直接说清原因
+        if (code == 87008) return "该视频为充电专属，未充电无法播放";
         if (code != 0 && !message.isEmpty()) return "无法获取播放地址（" + message + "）";
         if (code != 0) return "无法获取播放地址（接口返回 " + code + "）";
         return "无法获取播放地址（该视频可能为付费/充电专属、地区限制或需要登录）";

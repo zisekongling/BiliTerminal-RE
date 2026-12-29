@@ -82,6 +82,19 @@ class PlayerApiPlayUrlTest {
     }
 
     @Test
+    fun code87008_meansNotChargedForExclusiveVideo() {
+        // 87008 是充电专属视频未充电的取流码，不要露出裸码或含糊的「充电专属/付费」猜测
+        assertEquals(
+            "该视频为充电专属，未充电无法播放",
+            PlayerApi.describePlayUrlFailure(JSONObject("""{"code":87008,"message":"","ttl":1}"""))
+        )
+        assertEquals(
+            "该视频为充电专属，未充电无法播放",
+            PlayerApi.describePlayUrlFailure(JSONObject("""{"code":87008,"message":"充电专属","ttl":1}"""))
+        )
+    }
+
+    @Test
     fun successButNoDurl_isGenericReason() {
         // 典型形态：code=0，data 里没有 durl（付费/充电专属、地区限制、需登录……）
         val body = JSONObject("""{"code":0,"message":"0","data":{}}""")
