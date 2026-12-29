@@ -72,6 +72,7 @@ class BrowserLoginActivity : BaseActivity() {
         btnZoomIn.setOnClickListener { zoomIn() }
         btnZoomOut.setOnClickListener { zoomOut() }
         btnZoomReset.setOnClickListener { resetZoom() }
+        CaptchaWebViewActivity.adaptZoomToolbarForRound(this)
     }
 
     private fun zoomIn() {

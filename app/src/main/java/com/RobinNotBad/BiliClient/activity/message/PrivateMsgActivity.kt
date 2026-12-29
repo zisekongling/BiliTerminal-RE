@@ -3,6 +3,9 @@ package com.RobinNotBad.BiliClient.activity.message
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.View
+import android.widget.RelativeLayout
+import android.widget.TextView
 
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,9 +19,12 @@ import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 
 import java.util.ArrayList
 
@@ -117,10 +123,79 @@ class PrivateMsgActivity : BaseActivity(),
         // 标题在这里设一次就够（前面的 setPageName 会与监听器里的重复设置打架）
         setPageName(mainTitle)
 
-        findViewById<android.view.View>(R.id.refresh_btn).setOnClickListener {
+        val refreshBtn = findViewById<View>(R.id.refresh_btn)
+        refreshBtn.setOnClickListener {
             // 手动刷新只在消息页第 0 页有意义
             if (viewPager.currentItem == 0) chatFragment?.let { refreshViaHost(it) }
         }
+        adaptRoundTopbar(refreshBtn)
+    }
+
+    /**
+     * 圆屏下顶栏右上角落在圆外，将刷新按钮下沉到时钟下一行右侧弦内，标题同排靠左并限宽避让。
+     */
+    private fun adaptRoundTopbar(refreshBtn: View) {
+        if (!RoundScreenCompat.isTopbarRoundEnabled(this)) return
+        val top = findViewById<View>(R.id.top) ?: return
+        val clock = top.findViewById<View>(R.id.timeText) ?: return
+        val title = top.findViewById<TextView>(R.id.pageName) ?: return
+
+        val btnLp = refreshBtn.layoutParams as? RelativeLayout.LayoutParams ?: return
+        btnLp.removeRule(RelativeLayout.CENTER_VERTICAL)
+        btnLp.removeRule(RelativeLayout.START_OF)
+        btnLp.removeRule(RelativeLayout.LEFT_OF)
+        btnLp.removeRule(RelativeLayout.BELOW)
+        btnLp.addRule(RelativeLayout.BELOW, R.id.timeText)
+        btnLp.addRule(RelativeLayout.ALIGN_PARENT_END)
+        btnLp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+        val gap = ToolsUtil.dp2px(2f)
+        btnLp.topMargin = gap
+        val minSide = ToolsUtil.dp2px(4f)
+        refreshBtn.layoutParams = btnLp
+
+        val titleLp = title.layoutParams as? RelativeLayout.LayoutParams ?: return
+        titleLp.removeRule(RelativeLayout.START_OF)
+        titleLp.removeRule(RelativeLayout.LEFT_OF)
+        titleLp.removeRule(RelativeLayout.CENTER_HORIZONTAL)
+        titleLp.addRule(RelativeLayout.ALIGN_PARENT_START)
+        titleLp.addRule(RelativeLayout.ALIGN_PARENT_LEFT)
+        titleLp.marginEnd = 0
+        title.layoutParams = titleLp
+
+        fun syncChord() {
+            if (screen_width <= 0 || screen_height <= 0 || top.height <= 0) return
+            val rowTop = (clock.bottom + gap).coerceAtLeast(ToolsUtil.dp2px(19f)).toFloat()
+            val chord = RoundGeometry.ellipseChordWidthPx(screen_width, screen_height, rowTop)
+            val side = if (chord > 0) maxOf(minSide, (screen_width - chord) / 2) else minSide
+            val bLp = refreshBtn.layoutParams as? RelativeLayout.LayoutParams ?: return
+            var changed = false
+            if (bLp.marginEnd != side || bLp.rightMargin != side) {
+                bLp.marginEnd = side
+                bLp.rightMargin = side
+                refreshBtn.layoutParams = bLp
+                changed = true
+            }
+            val tLp = title.layoutParams as? RelativeLayout.LayoutParams ?: return
+            if (tLp.marginStart != side || tLp.leftMargin != side) {
+                tLp.marginStart = side
+                tLp.leftMargin = side
+                title.layoutParams = tLp
+                changed = true
+            }
+            val wantedTop = clock.bottom + ToolsUtil.dp2px(3f)
+            if (tLp.topMargin != wantedTop && clock.bottom > 0) {
+                tLp.topMargin = wantedTop
+                title.layoutParams = tLp
+                changed = true
+            }
+            val available = (refreshBtn.left - ToolsUtil.dp2px(4f) - title.left).coerceAtLeast(0)
+            if (available > 0 && title.maxWidth != available) {
+                title.maxWidth = available
+            }
+            if (changed) top.post { top.requestLayout() }
+        }
+        top.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncChord() }
+        top.post { syncChord() }
     }
 
     /** 手动刷新：借 Fragment 的公开方法重拉（含空会话 / 提示）。 */

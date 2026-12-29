@@ -35,6 +35,7 @@ import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.DragSelectTouch
 import com.RobinNotBad.BiliClient.util.view.RoundBottomBarPolicy
 import com.RobinNotBad.BiliClient.util.view.RoundDownloadGauge
@@ -201,24 +202,19 @@ class DownloadListActivity : RefreshListActivity() {
      * 第一版把矩形底栏收进圆的内接正方形——虽然一定不会被裁，但两端离弧边很远，看着像一块
      * 「浮在圆里的板子」，用户直接否了，要求照图重做。
      *
-     * <h3>弧为什么既贴得住表盘、又不会出界</h3>
-     * 弧的圆心落在「视图底边往上一个半径」处，半径由视图高度反推（见 [RoundGaugeGeometry]），
-     * 于是弧的最低点正压在视图底边上；视图本身横向铺满、底边就是底栏底边，看上去正好是表盘
-     * 下沿那一段。半径再被 `宽/2 − EDGE_MARGIN` 封顶，弧两端到左右屏幕边各留 6px 余量。
+     * <h3>弧为什么与表盘严格同心、不裁切不出界</h3>
+     * 参考 `RoundChoiceListOverlay.ArcScrollbarOverlayView`：以窗口 `rootView` 短边为直径、
+     * 窗口正中为圆心，描边 3dp、外缘距表盘物理边缘 3dp（中心线内缩 `3dp + 1.5dp = 4.5dp`），
+     * 扫角 112°（34°~146°，与听歌模式 `AudioArcProgressView` 一致）。底栏四向 padding 归零，
+     * 避免 XML 里左右 12dp 把弧半径压小、底部 6dp 把弧抬离下沿。
      *
      * <h3>三处数据竖排在弧的碗底</h3>
-     * 参考图只有弧、没有文字，但进度信息（已完成/总数、速度、预计剩余）不能丢。第一版把它们
-     * 摆在弧的上方（两行横排），用户看后要求「列起来放到圆弧的最底端」——于是改成竖排三行、
-     * 整块压在弧内侧的碗底：底栏只剩弧那么高，圆屏上列表又能多出一截。
-     *
-     * 三行顺序按「碗越往下越窄」定：百分比最长放最上，预计剩余最短放最下（宽度由
-     * [RoundGaugeGeometry.bowlHalfWidthPx] 给出）。每行都套单行自动缩字（下限
-     * [MIN_AUTO_TEXT_SP]），三行居中，不折行、也碰不到弧线。
+     * 三行顺序按「碗越往下越窄」定：百分比（第 2 行，最长）→ 速度（第 1 行）→ 预计剩余（第 0 行，最短）。
+     * 每行宽度取 [RoundGaugeGeometry.textLineWidthPx]（弧内缘再内缩 3dp 的同心圆弦宽）并套单行自动缩字
+     * （下限 [MIN_AUTO_TEXT_SP]），四角不碰弧线、不折行。
      *
      * <h3>底部一个黑底也不留</h3>
-     * 底栏 XML 自带一块主题底色（?android:attr/colorBackground），铺满整条底栏；圆屏下底栏高
-     * 0.34×直径，那块黑会连弧上方、弧左右两侧一起盖住，列表被压掉一大片。圆屏分支把底栏自身与
-     * 三行文字的背景全部撤成透明：弧两侧与文字下方都直接透出列表，文字叠在列表上显示。
+     * 圆屏分支把底栏自身与三行文字的背景全部撤成透明：弧两侧与文字下方都直接透出列表，文字叠在列表上显示。
      *
      * <h3>底栏得从布局里拿出来，浮在列表上</h3>
      * 光把底色撤掉还不够：底栏原本是列表根布局（竖排 LinearLayout）里的最后一个兄弟，列表在它
@@ -249,8 +245,11 @@ class DownloadListActivity : RefreshListActivity() {
             lp.bottomMargin = 0
             bar.layoutParams = lp
         }
-        // XML 里那 6dp 底部内边距要先让掉，否则弧会被抬离底边、看着像「浮」在表盘上
-        bar.setPadding(bar.paddingLeft, bar.paddingTop, bar.paddingRight, 0)
+        // 圆屏下底栏铺满表盘底部，四向内边距全部归零：
+        // - 左右保留 XML 的 12dp 会把弧半径硬压小，导致两端离开表圈；
+        // - 底部保留 6dp 会把弧抬离下沿；
+        // - 顶部空间由 gaugeHeight 自己兜住，不额外垫高底栏。
+        bar.setPadding(0, 0, 0, 0)
 
         // 三处数据从原来那一行里整体取出来，那一行自己也不要了（圆屏上不放弧外面的文字）
         val infoRow = percent.parent as? LinearLayout ?: return
@@ -260,12 +259,22 @@ class DownloadListActivity : RefreshListActivity() {
         bar.removeView(infoRow)
 
         // 底栏自身那块主题底色要撤掉：它会铺满整条底栏（弧上方 + 弧左右两侧），把列表压黑一片。
-        // 弧本身不该有底——只在三行文字后面留一块，见下面 textStack 的背景。
         bar.background = null
         // 没有背景就没有轮廓，elevation 的投影也不该再出现（否则会在黑底位置留一圈灰影）
         ViewCompat.setElevation(bar, 0f)
 
-        val gaugeHeight = RoundGaugeGeometry.viewHeightPx(diameter)
+        val insetPx = ToolsUtil.dp2px(RoundGaugeGeometry.INSET_DP).toFloat()
+        val strokePx = ToolsUtil.dp2px(RoundGaugeGeometry.STROKE_DP).toFloat()
+        val gapPx = ToolsUtil.dp2px(RoundGaugeGeometry.TEXT_INNER_GAP_DP).toFloat()
+        val textBottomInset = ToolsUtil.dp2px(RoundGaugeGeometry.TEXT_BOTTOM_INSET_DP)
+        val textLineHeight = ToolsUtil.dp2px(RoundGaugeGeometry.TEXT_LINE_HEIGHT_DP)
+        val gaugeHeight = RoundGaugeGeometry.viewHeightPx(
+            diameterPx = diameter,
+            insetPx = insetPx,
+            strokeWidthPx = strokePx,
+            textBottomInsetPx = textBottomInset,
+            textLineHeightPx = textLineHeight
+        )
         // 弧和文字叠在同一块里：弧铺满整块，文字三行竖排、整体贴着碗底居中
         val gaugeBox = FrameLayout(this)
         val gauge = RoundDownloadGauge(this)
@@ -280,14 +289,24 @@ class DownloadListActivity : RefreshListActivity() {
         val textStack = LinearLayout(this)
         textStack.orientation = LinearLayout.VERTICAL
         textStack.gravity = Gravity.CENTER_HORIZONTAL
-        // 文字也不铺底色：弧两侧与文字下方全部透出列表，文字直接叠在列表上
-        // 从上到下：百分比（最长，碗最宽处）→ 速度 → 预计剩余（最短，压在最窄处）
-        for (line in listOf(percent, speed, eta)) {
+        // 文字也不铺底色：弧两侧与文字下方全部透出列表，文字直接叠在列表上。
+        // 从上到下：百分比（第 2 行，碗最宽处）→ 速度（第 1 行）→ 预计剩余（第 0 行，碗最窄处）。
+        // 每行宽度按弧内缘再内缩 gap 的弦宽收紧，确保自动缩字后四角都不碰弧线。
+        val linesFromTop = listOf(percent to 2, speed to 1, eta to 0)
+        for ((line, lineFromBottom) in linesFromTop) {
             line.gravity = Gravity.CENTER_HORIZONTAL
+            val lineBottom = RoundGaugeGeometry.textLineBottomPx(textBottomInset, textLineHeight, lineFromBottom)
+            val safeWidth = RoundGaugeGeometry.textLineWidthPx(
+                diameterPx = diameter.toFloat(),
+                insetPx = insetPx,
+                strokeWidthPx = strokePx,
+                gapPx = gapPx,
+                lineBottomAboveBottomPx = lineBottom.toFloat()
+            )
             textStack.addView(
                 line,
                 LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    if (safeWidth > 0) safeWidth else LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
             )
@@ -298,7 +317,7 @@ class DownloadListActivity : RefreshListActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply { bottomMargin = RoundGaugeGeometry.textBlockBottomInsetPx(gaugeHeight) }
+            ).apply { bottomMargin = textBottomInset }
         )
 
         bar.addView(

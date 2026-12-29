@@ -13,11 +13,16 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.constraintlayout.utils.widget.ImageFilterView
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.constraintlayout.widget.ConstraintSet
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.ToolsUtil
+import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.google.android.material.button.MaterialButton
 import java.util.Locale
 import kotlin.math.abs
@@ -123,12 +128,88 @@ class TutorialPagerActivity : BaseActivity() {
             goNext()
         }
         actionBtn.setOnClickListener { openAction() }
+        adaptRoundLayout()
 
         if (queue.isEmpty()) {
             finish()
             return
         }
         showTutorial(startIndex)
+    }
+
+    /**
+     * 教程页无 R.id.top 顶栏：圆屏下右上角页码与全宽底栏按钮都会贴弧被切。
+     * 顶栏开启时把页码挪到标题下方居中并按弦宽收窄标题；通用圆屏开启时按弦宽内缩底部按钮。
+     */
+    private fun adaptRoundLayout() {
+        val topRound = RoundScreenCompat.isTopbarRoundEnabled(this)
+        val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
+        if (!topRound && !roundMode) return
+
+        val root = pager.parent as? ConstraintLayout
+        if (topRound && root != null) {
+            val set = ConstraintSet()
+            set.clone(root)
+            val titleTop = ToolsUtil.dp2px(12f)
+            set.clear(R.id.text_title, ConstraintSet.END)
+            set.connect(R.id.text_title, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
+            set.connect(R.id.text_title, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+            set.setMargin(R.id.text_title, ConstraintSet.TOP, titleTop)
+
+            set.clear(R.id.text_progress, ConstraintSet.BOTTOM)
+            set.connect(R.id.text_progress, ConstraintSet.TOP, R.id.text_title, ConstraintSet.BOTTOM, ToolsUtil.dp2px(2f))
+            set.connect(R.id.text_progress, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
+            set.connect(R.id.text_progress, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+            set.setMargin(R.id.text_progress, ConstraintSet.END, 0)
+
+            set.connect(R.id.tutorial_pager, ConstraintSet.TOP, R.id.text_progress, ConstraintSet.BOTTOM, ToolsUtil.dp2px(4f))
+            set.applyTo(root)
+
+            fun syncTitleChord() {
+                if (screen_width <= 0 || screen_height <= 0 || titleView.height <= 0) return
+                val midY = titleTop + titleView.height / 2f
+                val chord = RoundGeometry.ellipseChordWidthPx(screen_width, screen_height, midY)
+                val side = if (chord > 0) maxOf(ToolsUtil.dp2px(12f), (screen_width - chord) / 2) else ToolsUtil.dp2px(12f)
+                val lp = titleView.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+                if (lp.marginStart != side || lp.marginEnd != side) {
+                    lp.marginStart = side
+                    lp.marginEnd = side
+                    lp.leftMargin = side
+                    lp.rightMargin = side
+                    titleView.layoutParams = lp
+                    titleView.post { titleView.requestLayout() }
+                }
+            }
+            titleView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncTitleChord() }
+            titleView.post { syncTitleChord() }
+        }
+
+        if (roundMode) {
+            val baseSides = HashMap<Int, Int>(2)
+            fun syncButtonChord(btn: MaterialButton) {
+                if (btn.visibility != View.VISIBLE || btn.height <= 0) return
+                if (screen_width <= 0 || screen_height <= 0) return
+                val loc = IntArray(2)
+                btn.getLocationOnScreen(loc)
+                val midFromBottom = (screen_height - (loc[1] + btn.height / 2f)).coerceAtLeast(0f)
+                val chord = RoundGeometry.ellipseChordWidthPx(screen_width, screen_height, midFromBottom)
+                val lp = btn.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+                val baseSide = baseSides.getOrPut(btn.id) { lp.marginStart }
+                val targetSide = if (chord > 0) maxOf(baseSide, (screen_width - chord) / 2) else baseSide
+                if (lp.marginStart != targetSide || lp.marginEnd != targetSide) {
+                    lp.marginStart = targetSide
+                    lp.marginEnd = targetSide
+                    lp.leftMargin = targetSide
+                    lp.rightMargin = targetSide
+                    btn.layoutParams = lp
+                    btn.post { btn.requestLayout() }
+                }
+            }
+            listOf(closeBtn, actionBtn).forEach { btn ->
+                btn.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncButtonChord(btn) }
+                btn.post { syncButtonChord(btn) }
+            }
+        }
     }
 
     /** 切换到队列里的第 [index] 篇教程（同一个 Activity 内切换，不叠栈）。 */

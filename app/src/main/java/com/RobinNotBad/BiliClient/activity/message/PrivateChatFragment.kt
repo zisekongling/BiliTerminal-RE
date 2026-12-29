@@ -12,6 +12,7 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.RecyclerView
 
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgAdapter
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
@@ -19,7 +20,10 @@ import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.ToolsUtil
+import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -74,7 +78,33 @@ class PrivateChatFragment : Fragment() {
         msgView = view.findViewById(R.id.msg_view)
         writeMsgBtn = view.findViewById(R.id.write_msg_btn)
 
+        val lp0 = writeMsgBtn.layoutParams as? ViewGroup.MarginLayoutParams
+        val baseSideMargin = lp0?.marginStart ?: ToolsUtil.dp2px(6f)
+        val baseBottomMargin = lp0?.bottomMargin ?: ToolsUtil.dp2px(4f)
+        val roundMode = RoundScreenCompat.isRoundModeEnabled(requireContext())
+
         fun syncBottomPadding() {
+            if (roundMode && writeMsgBtn.visibility == View.VISIBLE && writeMsgBtn.height > 0) {
+                val base = activity as? BaseActivity
+                val screenW = base?.screen_width ?: 0
+                val screenH = base?.screen_height ?: 0
+                val lp = writeMsgBtn.layoutParams as? ViewGroup.MarginLayoutParams
+                if (screenW > 0 && screenH > 0 && lp != null) {
+                    val targetBottom = maxOf(baseBottomMargin, ToolsUtil.dp2px(6f))
+                    val midFromBottom = targetBottom + writeMsgBtn.height / 2f
+                    val chord = RoundGeometry.ellipseChordWidthPx(screenW, screenH, midFromBottom)
+                    val targetSide = if (chord > 0) maxOf(baseSideMargin, (screenW - chord) / 2) else baseSideMargin
+                    if (lp.marginStart != targetSide || lp.marginEnd != targetSide || lp.bottomMargin != targetBottom) {
+                        lp.marginStart = targetSide
+                        lp.marginEnd = targetSide
+                        lp.leftMargin = targetSide
+                        lp.rightMargin = targetSide
+                        lp.bottomMargin = targetBottom
+                        writeMsgBtn.layoutParams = lp
+                        writeMsgBtn.post { writeMsgBtn.requestLayout() }
+                    }
+                }
+            }
             val lp = writeMsgBtn.layoutParams as? ViewGroup.MarginLayoutParams
             val needed = if (writeMsgBtn.visibility == View.VISIBLE) {
                 writeMsgBtn.height + (lp?.bottomMargin ?: 0)
