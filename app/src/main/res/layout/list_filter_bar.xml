@@ -5,6 +5,7 @@
     android:id="@+id/filterBar"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:baselineAligned="false"
     android:paddingHorizontal="@dimen/activity_padding_horizontal"
     android:paddingVertical="0dp"
     android:orientation="horizontal"
