@@ -103,6 +103,7 @@ class DeviceVideoListActivity : BaseActivity() {
         pickBtn.setOnClickListener { openSystemPicker() }
         // TextButton 状态列表里的 ?attr 在 API 21/22 解析不了（会退成框架哨兵红），在这里统一兜住
         TextButtonColors.apply(pickBtn)
+        com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar.inset(this, pickBtn)
 
         // Android 13 起本应用只列得到自己保存的视频：这条口径在页内明示，不能只在列表为空时说
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) hintText.visibility = View.VISIBLE

@@ -84,7 +84,8 @@ class BackgroundImagesActivity : BaseActivity() {
         recyclerView.layoutManager = CustomGridManager(this, SPAN_COUNT)
         recyclerView.adapter = adapter
 
-        findViewById<View>(R.id.btn_add).setOnClickListener {
+        val addBtn = findViewById<View>(R.id.btn_add)
+        addBtn.setOnClickListener {
             try {
                 pickerLauncher.launch(ImagePickerActivity.intentMulti(this))
             } catch (e: Throwable) {
@@ -92,6 +93,7 @@ class BackgroundImagesActivity : BaseActivity() {
                 MsgUtil.showMsg(getString(R.string.appearance_background_no_picker))
             }
         }
+        com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar.inset(this, addBtn)
 
         refresh()
     }
