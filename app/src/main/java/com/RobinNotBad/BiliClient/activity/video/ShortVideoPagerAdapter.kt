@@ -387,6 +387,9 @@ class ShortVideoPagerAdapter(
         private var isSeeking = false
         private var isActive = false         // 当前页面是否为活跃状态
         private var isLoadingDanmaku = false // 是否正在加载弹幕
+        // 首帧之后的弹幕延迟加载任务与已调度条目：避免 DFM 建线程/解析/绘制缓存紧挨着起播抢 CPU。
+        private var pendingDanmakuLoad: Runnable? = null
+        private var danmakuLoadAid = -1L
         // 弹幕数量保护（见 player/DanmakuLoadPolicy）：与长视频共用同一个开关与同一个阈值。
         // 策略按条目换新：holder 会被复用到别的视频，上一条的手动强制加载不能带到这一条。
         private var danmakuLoadPolicy: DanmakuLoadPolicy? = null
@@ -452,6 +455,53 @@ class ShortVideoPagerAdapter(
         private var gestureDetector: GestureDetector? = null
         private var scaleGestureDetector: ScaleGestureDetector? = null
 
+        /**
+         * 确保这一页的 TextureView 已经建好并挂进 [videoContainer]。
+         *
+         * bind 时先建一次，SurfaceTexture 就能在取流与 prepare 之前随页面首次绘制创建，
+         * [initPlayer] 直接消费已就绪的 Surface；滑走/回收后 [textureView] 置空，下次重新建。
+         */
+        private fun ensureTextureView(): TextureView {
+            textureView?.let { existing ->
+                if (existing.parent !== videoContainer) {
+                    (existing.parent as? ViewGroup)?.removeView(existing)
+                    videoContainer.addView(existing)
+                }
+                return existing
+            }
+            val view = TextureView(activity).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                isOpaque = true
+
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(
+                        st: SurfaceTexture, w: Int, h: Int
+                    ) {
+                        bindTextureSurface(st)
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                        // 先让播放器松手，再放掉我们自己包出来的 Surface
+                        playerBridge.setSurface(null)
+                        needsRepaint = true
+                        releaseTextureSurface()
+                        return true
+                    }
+
+                    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                }
+            }
+            textureView = view
+            videoContainer.removeAllViews()
+            videoContainer.addView(view)
+            adjustVideoSize()
+            return view
+        }
+
         fun bind(item: ShortVideoItem, position: Int) {
             // bind 只保留与条目数据相关的内容：监听器、手势检测器已在 init 里随 holder 只建一次
             // holder 被复用到另一条视频时，把上一条的缩放 / 位移一起还原（反馈 #129）
@@ -465,6 +515,10 @@ class ShortVideoPagerAdapter(
             }
             boundItem = item
             currentItem = item
+
+            // 提前把 TextureView 挂好：SurfaceTexture 要等 View 首次绘制才创建，
+            // 起播时才 addView 会让 surface 晚于 prepare 就绪，首帧阶段多一次无画面起播 + seek 补帧。
+            ensureTextureView()
 
             if (item.cover.isNotEmpty()) {
                 coverImage.visibility = View.VISIBLE
@@ -1430,10 +1484,13 @@ class ShortVideoPagerAdapter(
             sourceRefreshPending = false
             stateJob?.cancel()
             stateJob = null
+            cancelPendingDanmakuLoad()
+            isLoadingDanmaku = false
             try { danmakuManager?.release() } catch (_: Exception) {}
             danmakuManager = null
             danmakuView = null
             playerBridge.release(reset = !nativePrepareFailed)
+            textureView?.surfaceTextureListener = null
             releaseTextureSurface()
             videoContainer.removeAllViews()
             textureView = null
@@ -1517,34 +1574,13 @@ class ShortVideoPagerAdapter(
                     return
                 }
 
-                textureView = TextureView(activity).apply {
-                    layoutParams = FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT
-                    )
-                    isOpaque = true
-
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(
-                            st: SurfaceTexture, w: Int, h: Int
-                        ) {
-                            bindTextureSurface(st)
-                        }
-
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                            // 先让播放器松手，再放掉我们自己包出来的 Surface
-                            playerBridge.setSurface(null)
-                            needsRepaint = true
-                            releaseTextureSurface()
-                            return true
-                        }
-
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-                    }
+                val view = ensureTextureView()
+                // bind 时提前建好的 TextureView 可能在播放器创建之前就已经拿到 Surface，
+                // 当时 playerBridge 还没有播放器，setSurface 是空操作；这里补挂一次。
+                val existingSurface = textureSurface
+                if (existingSurface != null && textureSurfaceToken === view.surfaceTexture) {
+                    playerBridge.setSurface(existingSurface)
                 }
-                videoContainer.removeAllViews()
-                videoContainer.addView(textureView)
 
                 // 初始化弹幕视图
                 danmakuView = itemView.findViewById(R.id.danmakuView)
@@ -1571,6 +1607,9 @@ class ShortVideoPagerAdapter(
                 playerBridge.setOnFirstFrame {
                     renderedFrame = true
                     if (isActive && boundPosition >= 0) onPlaybackFirstFrame?.invoke(boundPosition)
+                    // 弹幕等首帧之后再过一会儿加载：DFM 建线程、解析分段、建绘制缓存和首屏绘制
+                    // 都要吃 CPU/GPU，紧挨着起播会和视频首帧解码抢资源，弱性能手表上会明显掉帧。
+                    scheduleDanmakuLoad(item)
                 }
                 playerBridge.setOnPrepared {
                     isPrepared = true
@@ -1647,8 +1686,6 @@ class ShortVideoPagerAdapter(
                     // 出帧即通知信息流收加载层；播放态同步进新版状态机（否则中心键/静置计时都按旧态走）
                     onFirstFrame?.invoke()
                     newUi?.syncPlayback()
-                    // 异步加载弹幕
-                    loadDanmaku(item)
                 }
 
                 playerBridge.setOnCompletion {
@@ -1754,11 +1791,15 @@ class ShortVideoPagerAdapter(
             if (!isPrepared) return
             // 以播放器真实位置为准，拿不到时才退回最近一次采样值
             val target = playerBridge.currentPosition.takeIf { it > 0L } ?: videoNow.toLong()
-            try {
-                playerBridge.seekTo(target)
-                danmakuManager?.seekTo(target)
-            } catch (e: Exception) {
-                Logu.e("ShortVideo", "重挂 surface 后强制出帧失败: ${e.message}")
+            // 刚 prepare 完还没出过任何一帧（surface 比 prepare 晚到）：不要 seek(0)，
+            // 起播瞬间的 seek 会清解码器、多等一个关键帧，反而卡一下；直接挂上 surface 起播即可。
+            if (target > 0L || renderedFrame) {
+                try {
+                    playerBridge.seekTo(target)
+                    danmakuManager?.seekTo(target)
+                } catch (e: Exception) {
+                    Logu.e("ShortVideo", "重挂 surface 后强制出帧失败: ${e.message}")
+                }
             }
             if (startAfter) play()
         }
@@ -1772,6 +1813,27 @@ class ShortVideoPagerAdapter(
             }
             textureSurface = null
             textureSurfaceToken = null
+        }
+
+        /**
+         * 首帧后延迟加载弹幕。延迟期间换条/回收会取消；同一条只调度一次。
+         */
+        private fun scheduleDanmakuLoad(item: ShortVideoItem) {
+            if (isLoadingDanmaku || danmakuLoadAid == item.aid) return
+            danmakuLoadAid = item.aid
+            val task = Runnable {
+                pendingDanmakuLoad = null
+                if (currentItem?.aid != item.aid || !playerReady || !isPrepared) return@Runnable
+                loadDanmaku(item)
+            }
+            pendingDanmakuLoad = task
+            mainHandler.postDelayed(task, DANMAKU_LOAD_DELAY_MS)
+        }
+
+        private fun cancelPendingDanmakuLoad() {
+            pendingDanmakuLoad?.let { mainHandler.removeCallbacks(it) }
+            pendingDanmakuLoad = null
+            danmakuLoadAid = -1L
         }
 
         /**
@@ -1807,14 +1869,19 @@ class ShortVideoPagerAdapter(
                         item.aid, item.cid, if (durationSec > 0) durationSec else 600
                     )
                     if (segments.isNotEmpty()) {
-                        mainHandler.post { danmakuManager?.loadFromProtobufSegments(segments) }
+                        mainHandler.post {
+                            // 后台请求回来时 holder 可能已经换条：只给发起请求的那条装载
+                            if (currentItem?.aid == item.aid && currentItem?.cid == item.cid) {
+                                danmakuManager?.loadFromProtobufSegments(segments)
+                            }
+                        }
                         return@run
                     }
-                    loadDanmakuFromXml(item.danmakuUrl)
+                    loadDanmakuFromXml(item)
                 } catch (e: Exception) {
                     Logu.e("ShortVideo", "弹幕分段加载失败，回退旧版: ${e.message}")
                     try {
-                        loadDanmakuFromXml(item.danmakuUrl)
+                        loadDanmakuFromXml(item)
                     } catch (e2: Exception) {
                         Logu.e("ShortVideo", "弹幕加载失败: ${e2.message}")
                     }
@@ -1888,7 +1955,8 @@ class ShortVideoPagerAdapter(
         }
 
         /** 旧版 XML 弹幕回退路径。 */
-        private fun loadDanmakuFromXml(danmakuUrl: String) {
+        private fun loadDanmakuFromXml(item: ShortVideoItem) {
+            val danmakuUrl = item.danmakuUrl
             if (danmakuUrl.isEmpty()) return
             // 统一走 DanmakuFileFetcher：非 2xx / 空正文直接抛 IOException，由上层 catch 记日志；
             // 旧实现不判状态码，404/412 的 HTML 错误页会被解压后喂给解析器（调研清单第 1 条）
@@ -1898,7 +1966,9 @@ class ShortVideoPagerAdapter(
             // BiliDanmakuLoader（dataSource 是它的实例字段），并发调用会互相覆盖；
             // 真正的 XML 解析是懒执行的，在 DanmakuView 自己的渲染线程上做，不在这里
             mainHandler.post {
-                danmakuManager?.loadFromXmlInput(inputStream)
+                if (currentItem?.aid == item.aid && currentItem?.cid == item.cid) {
+                    danmakuManager?.loadFromXmlInput(inputStream)
+                }
             }
         }
 
@@ -2176,6 +2246,8 @@ class ShortVideoPagerAdapter(
             sourceLoading = false
             sourceRefreshPending = false
             startFailed = false
+            cancelPendingDanmakuLoad()
+            isLoadingDanmaku = false
             startupRecovery.reset()
             attemptedUrls = emptyList()
             renderedFrame = false
@@ -2199,6 +2271,7 @@ class ShortVideoPagerAdapter(
                 Logu.e("ShortVideo", "释放播放器异常: ${e.message}")
             }
             playerReady = false
+            textureView?.surfaceTextureListener = null
             releaseTextureSurface()
             needsRepaint = false
             textureView = null
@@ -2236,5 +2309,8 @@ class ShortVideoPagerAdapter(
 
     companion object {
         private const val TAG = "ShortVideoAdapter"
+
+        /** 首帧出后再等这么久才加载弹幕，错开起播最吃 CPU/带宽的那一段。 */
+        private const val DANMAKU_LOAD_DELAY_MS = 600L
     }
 }
