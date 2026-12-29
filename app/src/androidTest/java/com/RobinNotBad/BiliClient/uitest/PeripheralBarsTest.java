@@ -122,12 +122,28 @@ public final class PeripheralBarsTest {
             AtomicBoolean ready = new AtomicBoolean();
             scene.onActivity(a -> {
                 View view = a.findViewById(id);
-                ready.set(view != null && view.isLaidOut() && !view.isLayoutRequested());
+                TextView title = a.findViewById(R.id.pageName);
+                TextView clock = a.findViewById(R.id.timeText);
+                boolean targetReady = view != null && view.isShown()
+                        && view.isLaidOut() && !view.isLayoutRequested()
+                        && view.getWidth() > 0 && view.getHeight() > 0
+                        && (!(view instanceof TextView) || isTextReady((TextView) view));
+                ready.set(targetReady && isTextReady(title) && isTextReady(clock));
             });
             if (ready.get()) return;
             SystemClock.sleep(40);
         }
         throw new IllegalStateException("实际页面夹具没进入目标状态：" + id);
+    }
+
+    private static boolean isTextReady(TextView view) {
+        return view != null
+                && view.isShown()
+                && view.isLaidOut()
+                && !view.isLayoutRequested()
+                && view.getText().length() > 0
+                && view.getLayout() != null
+                && view.getLayout().getLineCount() > 0;
     }
 
     private static void checkAction(Activity a, Bundle args, boolean adapted, int id, String label, List<String> errors) {
