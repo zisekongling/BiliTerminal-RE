@@ -154,10 +154,30 @@ object TopbarActions {
             params.removeRule(RelativeLayout.CENTER_VERTICAL)
             params.addRule(RelativeLayout.BELOW, target)
             params.addRule(RelativeLayout.ALIGN_PARENT_END)
-            params.topMargin = ToolsUtil.dp2px(3f)
-            // 46dp 时分享的右缘仍在圆弦外（233dp 屏上可见区右缘只有约 187dp），
-            // 收到 56dp 让文字笔画整段落在圆内；标题的可用宽度仍足够放常规页名。
-            params.marginEnd = ToolsUtil.dp2px(56f)
+            val topGapPx = ToolsUtil.dp2px(3f)
+            params.topMargin = topGapPx
+            // 按物理圆屏在该行实际纵坐标求弦宽内缩，替代原先硬编码的 56dp（低密度圆屏下仍会越出圆弧）。
+            val screenSize = physicalScreenSizePx(activity)
+            val screenW = screenSize[0]
+            val screenH = screenSize[1]
+            val bar = activity.findViewById<View>(R.id.top)
+            val targetView = activity.findViewById<View>(target)
+            val barLoc = IntArray(2)
+            bar?.getLocationOnScreen(barLoc)
+            val rowTopInBar = when {
+                share.top > 0 -> share.top
+                targetView != null && targetView.bottom > 0 -> targetView.bottom + topGapPx
+                else -> ToolsUtil.dp2px(19f)
+            }
+            val fallbackPx = ToolsUtil.dp2px(56f)
+            params.marginEnd = if (screenW > 0 && screenH > 0) {
+                RoundGeometry.relativeSideInsetPx(
+                    screenW, screenH, (barLoc[1] + rowTopInBar).toFloat(),
+                    barLoc[0], bar?.width ?: 0, isEnd = true
+                )
+            } else {
+                fallbackPx
+            }
         } else {
             params.addRule(RelativeLayout.START_OF, target)
             params.addRule(RelativeLayout.LEFT_OF, target)

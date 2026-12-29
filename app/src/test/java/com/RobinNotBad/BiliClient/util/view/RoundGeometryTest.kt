@@ -89,5 +89,31 @@ class RoundGeometryTest {
         assertEquals(0, RoundGeometry.ellipseChordWidthPx(0, 496, 50f))
         assertEquals(0, RoundGeometry.ellipseChordWidthPx(378, 0, 50f))
         assertEquals(0, RoundGeometry.ellipseChordWidthPx(-1, -1, 50f))
+        assertEquals(0, RoundGeometry.sideInsetPx(0, 466, 33f))
+        assertEquals(0, RoundGeometry.sideInsetPx(466, 0, 33f))
+    }
+
+    @Test
+    fun `顶栏单侧弦宽内缩覆盖低密度与标准密度圆屏`() {
+        // round-466-320 (2.0x)：22dp = 44px → chord ≈ 272px → 单侧 97px（48.5dp）
+        assertEquals(97, RoundGeometry.sideInsetPx(466, 466, 44f))
+        // round-466-240 (1.5x)：22dp = 33px → chord ≈ 239px → 单侧 114px（76dp），旧硬编码 46dp/56dp 会裁切
+        assertEquals(114, RoundGeometry.sideInsetPx(466, 466, 33f))
+        // 过圆心（233px）时不需要内缩
+        assertEquals(0, RoundGeometry.sideInsetPx(466, 466, 233f))
+    }
+
+    @Test
+    fun `相对父容器计算单侧内缩不重复叠加已有边距`() {
+        // 父容器铺满全屏时与绝对内缩一致
+        assertEquals(114, RoundGeometry.relativeSideInsetPx(466, 466, 33f, 0, 466, isEnd = false))
+        assertEquals(114, RoundGeometry.relativeSideInsetPx(466, 466, 33f, 0, 466, isEnd = true))
+        // 父容器已各自留了 40px 边距时只需再补 74px
+        assertEquals(74, RoundGeometry.relativeSideInsetPx(466, 466, 33f, 40, 386, isEnd = false))
+        assertEquals(74, RoundGeometry.relativeSideInsetPx(466, 466, 33f, 40, 386, isEnd = true))
+        // 父容器边距已超过弦宽内缩时归零，不产生负 margin
+        assertEquals(0, RoundGeometry.relativeSideInsetPx(466, 466, 33f, 130, 206, isEnd = false))
+        // 未布局（宽度为 0）时回退为绝对内缩
+        assertEquals(114, RoundGeometry.relativeSideInsetPx(466, 466, 33f, 0, 0, isEnd = true))
     }
 }

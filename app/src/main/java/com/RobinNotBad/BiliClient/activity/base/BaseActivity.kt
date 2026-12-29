@@ -625,7 +625,13 @@ open class BaseActivity : AppCompatActivity() {
                     }
                     pnParams.width = ViewGroup.LayoutParams.WRAP_CONTENT
                     pnParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    pnParams.marginStart = if (shareVisible) ToolsUtil.dp2px(46f) else 0
+                    val screenW = if (screen_width > 0) screen_width else window_width
+                    val screenH = if (screen_height > 0) screen_height else screenW
+                    pnParams.marginStart = if (shareVisible) {
+                        RoundGeometry.sideInsetPx(screenW, screenH, titleTopPx.toFloat())
+                    } else {
+                        0
+                    }
                     pnParams.marginEnd = 0
                     pnParams.topMargin = titleTopPx
                     pnParams.bottomMargin = 0
@@ -652,15 +658,43 @@ open class BaseActivity : AppCompatActivity() {
                         val share = bar.findViewById<View>(R.id.btn_share)
                         val shareRow = shareVisible && share != null && share.visibility == View.VISIBLE
                         if (shareRow) {
-                            // 分享与标题同一行：下边只以时钟为准，右边界留给分享按钮。
-                            val want = maxOf(lp.topMargin,
-                                clockView.bottom + ToolsUtil.dp2px(ROUND_TITLE_GAP_DP))
+                            // 分享与标题同一行：下边只以时钟为准，左右内缩均按该行在物理屏上的实际
+                            // 纵坐标求弦宽，避免 round-466-240 等低密度大 dp 圆屏下硬编码 46dp/56dp 裁切。
+                            val gap = ToolsUtil.dp2px(ROUND_TITLE_GAP_DP)
+                            val want = maxOf(lp.topMargin, clockView.bottom + gap)
+                            val barLoc = IntArray(2)
+                            bar.getLocationOnScreen(barLoc)
+                            val titleInset = RoundGeometry.relativeSideInsetPx(
+                                screenW, screenH, (barLoc[1] + want).toFloat(),
+                                barLoc[0], bar.width, isEnd = false
+                            )
+                            val shareTopInBar = if (share.top > 0) share.top else clockView.bottom + gap
+                            val shareInset = RoundGeometry.relativeSideInsetPx(
+                                screenW, screenH, (barLoc[1] + shareTopInBar).toFloat(),
+                                barLoc[0], bar.width, isEnd = true
+                            )
+                            var lpChanged = false
                             if (want > lp.topMargin) {
                                 lp.topMargin = want
+                                lpChanged = true
+                            }
+                            if (lp.marginStart != titleInset) {
+                                lp.marginStart = titleInset
+                                lpChanged = true
+                            }
+                            if (lpChanged) {
                                 pagename.layoutParams = lp
                             }
-                            val gap = ToolsUtil.dp2px(ROUND_TITLE_GAP_DP)
-                            val available = (share.left - gap - pagename.left).coerceAtLeast(0)
+                            val shareLp = share.layoutParams as? RelativeLayout.LayoutParams
+                            if (shareLp != null && shareLp.marginEnd != shareInset) {
+                                shareLp.marginEnd = shareInset
+                                share.layoutParams = shareLp
+                            }
+                            val available = if (bar.width > 0) {
+                                (bar.width - shareInset - share.width - gap - titleInset).coerceAtLeast(0)
+                            } else {
+                                (share.left - gap - pagename.left).coerceAtLeast(0)
+                            }
                             if (available > 0 && pagename.maxWidth != available) {
                                 pagename.maxWidth = available
                             }

@@ -71,4 +71,38 @@ object RoundGeometry {
         if (diameterPx <= 0 || wantedPx <= 0) return max(0, wantedPx)
         return minOf(wantedPx, chordWidthPx(diameterPx, topPx))
     }
+
+    /**
+     * 椭圆/圆形表盘在屏幕绝对纵坐标 [topPx] 处，单侧（左或右）需要内缩多少像素，
+     * 才能保证该行内容落在圆弧内：`ceil((widthPx - chordAtTop) / 2)`。
+     *
+     * 尺寸未知（<= 0）时返回 0，由调用方兜底；超过半屏高度时按屏宽（0 内缩）算。
+     */
+    fun sideInsetPx(widthPx: Int, heightPx: Int, topPx: Float): Int {
+        if (widthPx <= 0 || heightPx <= 0) return 0
+        val chord = ellipseChordWidthPx(widthPx, heightPx, topPx)
+        return ((widthPx - chord + 1) / 2).coerceAtLeast(0)
+    }
+
+    /**
+     * 相对父容器 `[barLeftPx, barLeftPx + barWidthPx]` 计算单侧 margin，
+     * 避免与父容器已有的横向边距叠算。[barWidthPx] <= 0 时返回相对物理屏边的绝对内缩。
+     */
+    fun relativeSideInsetPx(
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        topOnScreenPx: Float,
+        barLeftPx: Int,
+        barWidthPx: Int,
+        isEnd: Boolean
+    ): Int {
+        val absoluteInset = sideInsetPx(screenWidthPx, screenHeightPx, topOnScreenPx)
+        if (barWidthPx <= 0) return absoluteInset
+        val alreadyInset = if (isEnd) {
+            (screenWidthPx - barLeftPx - barWidthPx).coerceAtLeast(0)
+        } else {
+            barLeftPx.coerceAtLeast(0)
+        }
+        return (absoluteInset - alreadyInset).coerceAtLeast(0)
+    }
 }

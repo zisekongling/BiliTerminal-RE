@@ -197,8 +197,48 @@ class RoundReadingDeviceTest {
                 val visH = rect.height()
                 val center = (visTop + visH / 2f).toInt()
                 assertTrue(center in listXY[1] until listXY[1]+list.height)
-                val band = p.band(maxOf(listXY[1], visTop.toInt()), minOf(listXY[1]+list.height, (visTop + visH).toInt()))
-                assertTrue("whole visible row inside band", visLeft >= band.left-1 && visLeft+visW <= p.width-band.right+1)
+                if (p.shape == ScreenProfile.Shape.CIRCLE) {
+                    // 26.12.26 满圆滚动（RoundChoiceListOverlay）去掉了整页 14.64% 内接方框留白，
+                    // 卡片铺到 6dp 边距并按中心距离平滑缩放（100%→72%），外框下角会按设计略探出弧线；
+                    // 这里校验末项实际文字行框（经 row.matrix 变换）完整落在圆弧安全带内。
+                    val label = checkNotNull(row.findViewById<TextView>(R.id.text))
+                    val layout = checkNotNull(label.layout)
+                    var lx = 0f
+                    var ly = 0f
+                    var cur: View = label
+                    while (cur !== row && cur.parent is View) {
+                        lx += cur.left
+                        ly += cur.top
+                        cur = cur.parent as View
+                    }
+                    val lastLine = layout.lineCount - 1
+                    val textRect = android.graphics.RectF(
+                        lx + label.totalPaddingLeft - label.scrollX + layout.getLineLeft(0),
+                        ly + label.totalPaddingTop - label.scrollY + layout.getLineTop(0),
+                        lx + label.totalPaddingLeft - label.scrollX + ceil(layout.getLineRight(lastLine).toDouble()).toFloat(),
+                        ly + label.totalPaddingTop - label.scrollY + layout.getLineBottom(lastLine)
+                    )
+                    row.matrix.mapRect(textRect)
+                    val screenTextLeft = listXY[0] + row.left + textRect.left
+                    val screenTextRight = listXY[0] + row.left + textRect.right
+                    val screenTextTop = listXY[1] + row.top + textRect.top
+                    val screenTextBottom = listXY[1] + row.top + textRect.bottom
+                    assertTrue(
+                        "last choice text inside viewport: $screenTextTop..$screenTextBottom",
+                        screenTextTop >= listXY[1] && screenTextBottom <= listXY[1] + list.height
+                    )
+                    val textBand = p.band(
+                        maxOf(listXY[1], screenTextTop.toInt()),
+                        minOf(listXY[1] + list.height, ceil(screenTextBottom.toDouble()).toInt())
+                    )
+                    assertTrue(
+                        "last choice text inside band: left=$screenTextLeft right=$screenTextRight band=$textBand",
+                        screenTextLeft >= textBand.left - 1 && screenTextRight <= p.width - textBand.right + 1
+                    )
+                } else {
+                    val band = p.band(maxOf(listXY[1], visTop.toInt()), minOf(listXY[1]+list.height, (visTop + visH).toInt()))
+                    assertTrue("whole visible row inside band", visLeft >= band.left-1 && visLeft+visW <= p.width-band.right+1)
+                }
                 val x = visLeft + visW/2f - listXY[0]; val y = center.toFloat() - listXY[1]
                 val now = SystemClock.uptimeMillis()
                 for (action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)) {

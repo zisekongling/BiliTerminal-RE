@@ -81,6 +81,11 @@ public class WatchBarsTest {
         File media = null;
         try {
             if ("cache".equals(page)) {
+                // 测试夹具只授基础存储权限而不授 MANAGE_EXTERNAL_STORAGE，
+                // 置已关闭标记隔离缓存顶层权限横幅，避免其挤占视频卡视口（不弱化权限检测本身）。
+                if (!prefs.edit().putBoolean(SettingsKeys.CACHE_ALL_FILES_BANNER_DISMISSED, true).commit()) {
+                    throw new IllegalStateException("测试设置写入失败：cache_all_files_banner_dismissed");
+                }
                 File root = FileUtil.resolveVideoDownloadDir(inst.getTargetContext());
                 if (root == null || !root.isDirectory()) throw new IOException("测试缓存目录不可用");
                 seed = new File(root, "WatchUiFixture-" + java.util.UUID.randomUUID());
@@ -125,7 +130,12 @@ public class WatchBarsTest {
             }
         } finally {
             SharedPreferences.Editor restore = prefs.edit();
-            for (String key : new String[]{SettingsKeys.UI_ROUND, SettingsKeys.FONT_SIZE_SCALE, SettingsKeys.TOPBAR_ISLAND}) {
+            for (String key : new String[]{
+                    SettingsKeys.UI_ROUND,
+                    SettingsKeys.FONT_SIZE_SCALE,
+                    SettingsKeys.TOPBAR_ISLAND,
+                    SettingsKeys.CACHE_ALL_FILES_BANNER_DISMISSED
+            }) {
                 Object previous = old.get(key);
                 if (previous instanceof Boolean) restore.putBoolean(key, (Boolean) previous);
                 else if (previous instanceof Float) restore.putFloat(key, (Float) previous);

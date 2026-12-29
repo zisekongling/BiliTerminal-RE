@@ -36,8 +36,10 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.view.DragSelectTouch
+import com.RobinNotBad.BiliClient.util.view.RoundBottomBarPolicy
 import com.RobinNotBad.BiliClient.util.view.RoundDownloadGauge
 import com.RobinNotBad.BiliClient.util.view.RoundGaugeGeometry
+import com.RobinNotBad.BiliClient.util.view.WatchChrome
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
 import java.lang.ref.WeakReference
 import com.RobinNotBad.BiliClient.service.download.SerialPageQueue
@@ -538,6 +540,16 @@ class DownloadListActivity : RefreshListActivity() {
             else getString(R.string.uitext_favoritevideolistactivity_017, selectedIds.size)
         manageDelete?.alpha = if (selectedIds.isEmpty()) 0.5f else 1f
         manageDelete?.setTextColor(if (selectedIds.isEmpty()) unselectedColor else ColorScheme.PRIMARY)
+        if (WatchChrome.isTight(this) || RoundBottomBar.isRound(this)) {
+            listOf(manageToggle, manageSelectAll, manageDelete).forEach { button ->
+                val lp = button?.layoutParams as? LinearLayout.LayoutParams ?: return@forEach
+                val targetWeight = RoundBottomBarPolicy.selectionBarWeight(button.text)
+                if (lp.weight != targetWeight) {
+                    lp.weight = targetWeight
+                    button.layoutParams = lp
+                }
+            }
+        }
     }
 
     /**
