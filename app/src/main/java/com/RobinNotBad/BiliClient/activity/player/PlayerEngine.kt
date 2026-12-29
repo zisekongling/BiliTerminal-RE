@@ -20,6 +20,7 @@ import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
 import com.RobinNotBad.BiliClient.player.MuxedRoute
 import com.RobinNotBad.BiliClient.player.muxedRoute
+import com.RobinNotBad.BiliClient.player.canRelayLiveFlv
 import com.RobinNotBad.BiliClient.player.secureVodOrigin
 import com.RobinNotBad.BiliClient.player.DashAudioFollower
 import com.RobinNotBad.BiliClient.player.DashCodecSelector
@@ -433,6 +434,22 @@ private fun PlayerActivity.setOnlineSource(mp: IjkMediaPlayer, url: String) {
 }
 
 private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: String) {
+    // 反馈 #893/#904：直播不走 nativeVod，旧版 IJK HTTPS 直连因此绕开应用层 TLS。
+    // 官方 FLV 通过独立的实时转发模式，不复用点播 Range/长度逻辑；HLS 暂保留原直连。
+    if (isLiveMode && canRelayLiveFlv(url)) {
+        try {
+            val proxy = DashPlaybackProxy(listOf(url), emptyList(), 0,
+                SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), liveFlv = true)
+            vodRouting.proxy = proxy
+            mp.setDataSource(proxy.url())
+            Logu.i("播放", "直播 FLV>回环代理")
+            return
+        } catch (e: Exception) {
+            vodRouting.proxy?.close()
+            vodRouting.proxy = null
+            Logu.w("播放", "直播 FLV>回环启动失败：${e.javaClass.simpleName}，使用原直连")
+        }
+    }
     val route = muxedRoute(nativeVod(), isAudioOnlyMode, vodRouting.bypassRelayFor == url)
     if (route != MuxedRoute.DIRECT) {
         try {
