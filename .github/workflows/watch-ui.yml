@@ -3,8 +3,14 @@ name: 手表 UI 回归
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   workflow_dispatch:
 
 permissions:
@@ -45,6 +51,46 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  changes:
+    name: 检测实验包触发范围
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      short_experiment: ${{ steps.filter.outputs.short_experiment }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "short_experiment=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=""
+          if [[ "$EVENT_NAME" == "pull_request" ]] && git rev-parse --verify --quiet HEAD^1 >/dev/null; then
+            changed="$(git diff --name-only HEAD^1 HEAD)"
+          elif [[ "$EVENT_NAME" == "push" && -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            if git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE_SHA" 2>/dev/null; then
+              changed="$(git diff --name-only "$BEFORE_SHA" HEAD)"
+            fi
+          fi
+          if [[ -z "$changed" ]]; then
+            # 无法获取可靠基准或差异为空时保守放行，避免漏跑实验回归。
+            echo "short_experiment=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if printf '%s\n' "$changed" | grep -Eq '(^|/)(player|shortvideo)/|ShortVideo|short_video|short_experiment|PlayerUiSwitch|^scripts/watch-ui/|^\.github/workflows/watch-ui\.yml$'; then
+            echo "short_experiment=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "short_experiment=false" >> "$GITHUB_OUTPUT"
+          fi
+
   instrument:
     name: 实际 View 测试 (${{ matrix.shape }} / ${{ matrix.shard }})
     needs: build
@@ -53,19 +99,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shape: [round, square]
-        shard: [0, 1, 2]
+        include:
+          - { shape: round, shard: 0, shard_count: 5 }
+          - { shape: round, shard: 1, shard_count: 5 }
+          - { shape: round, shard: 2, shard_count: 5 }
+          - { shape: round, shard: 3, shard_count: 5 }
+          - { shape: round, shard: 4, shard_count: 5 }
+          - { shape: square, shard: 0, shard_count: 2 }
+          - { shape: square, shard: 1, shard_count: 2 }
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - name: 获取 Android SDK 路径
+        id: android-sdk
+        run: echo "path=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_OUTPUT"
+      - name: 缓存 Android 模拟器和 Wear 系统镜像
+        id: android-image-cache
+        uses: actions/cache@v4
         with:
-          distribution: temurin
-          java-version: '17'
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/android-34/android-wear/x86_64
+          key: android-wear-sysimg-34-x86_64-${{ runner.os }}-v1
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools emulator system-images;android-34;android-wear;x86_64'
+          packages: ${{ steps.android-image-cache.outputs.cache-hit == 'true' && 'platform-tools' || 'platform-tools emulator system-images;android-34;android-wear;x86_64' }}
       - uses: actions/download-artifact@v4
         with:
           name: watch-ui-test-apks
@@ -78,6 +137,7 @@ jobs:
         env:
           WATCH_SHAPE: ${{ matrix.shape }}
           WATCH_SHARD: ${{ matrix.shard }}
+          WATCH_SHARD_COUNT: ${{ matrix.shard_count }}
         run: bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-ui reports/watch-ui "$WATCH_SHARD"
       - name: 上传断言日志与覆盖结果
         if: always()
@@ -90,6 +150,8 @@ jobs:
 
   build-short-experiment:
     name: 构建新版短视频实验测试包
+    needs: changes
+    if: needs.changes.outputs.short_experiment == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -115,7 +177,8 @@ jobs:
 
   short-experiment:
     name: 新版短视频实验验证 (${{ matrix.shape }})
-    needs: build-short-experiment
+    needs: [build-short-experiment]
+    if: needs.build-short-experiment.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -126,13 +189,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - name: 获取 Android SDK 路径
+        id: android-sdk
+        run: echo "path=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_OUTPUT"
+      - name: 缓存 Android 模拟器和 Wear 系统镜像
+        id: android-image-cache
+        uses: actions/cache@v4
         with:
-          distribution: temurin
-          java-version: '17'
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/android-34/android-wear/x86_64
+          key: android-wear-sysimg-34-x86_64-${{ runner.os }}-v1
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools emulator system-images;android-34;android-wear;x86_64'
+          packages: ${{ steps.android-image-cache.outputs.cache-hit == 'true' && 'platform-tools' || 'platform-tools emulator system-images;android-34;android-wear;x86_64' }}
       - uses: actions/download-artifact@v4
         with:
           name: watch-short-experiment-apks
@@ -172,7 +242,8 @@ jobs:
       - name: 检查测试脚本与字号规则
         run: |
           python3 -m unittest discover -s scripts/watch-ui -v
-          git fetch --no-tags --depth 1 https://github.com/zisekongling/BiliTerminal-RE.git b8d7219816a8a9cddb54ca29f4daeb8d5b761fd6
+          git fetch --no-tags --depth 1 origin b8d7219816a8a9cddb54ca29f4daeb8d5b761fd6 || \
+            git fetch --no-tags --depth 1 https://github.com/zisekongling/BiliTerminal-RE.git b8d7219816a8a9cddb54ca29f4daeb8d5b761fd6
           python3 scripts/watch-ui/font_gate.py --baseline-ref b8d7219816a8a9cddb54ca29f4daeb8d5b761fd6
       - name: 页面清单覆盖检查（未测试不是 UI 断言失败）
         if: always()

@@ -54,6 +54,15 @@ class PageInventoryTest(unittest.TestCase):
         self.source("HistoryActivity", "class HistoryActivity : RefreshListActivity() { val bar = R.id.manageBar }")
         self.assertEqual({"HistoryActivity": ["activity_simple_refresh"]}, discover(self.root))
 
+    def test_shared_layout_expands_viewstub_and_ignores_footerless_shared_layout(self):
+        self.xml("activity_simple_refresh", HEADER + '<ViewStub android:id="@+id/manageBarStub" android:layout="@layout/list_manage_bar"/>')
+        self.xml("list_manage_bar", '<LinearLayout android:id="@+id/manageBar"/>')
+        self.xml("activity_simple_main_refresh", HEADER)
+        self.source("RefreshListActivity", "open class RefreshListActivity : Base() { val x = R.layout.activity_simple_refresh }")
+        self.source("EmptyRefreshActivity", "class EmptyRefreshActivity : Base() { val x = R.layout.activity_simple_main_refresh }")
+        self.source("ManageActivity", "class ManageActivity : RefreshListActivity() { val bar = R.id.manageBar }")
+        self.assertEqual({"ManageActivity": ["activity_simple_refresh"]}, discover(self.root))
+
     def test_code_created_footer_cannot_escape_review_by_renaming_view(self):
         self.source("FloatingActivity", """
             class FloatingActivity : Base() {
