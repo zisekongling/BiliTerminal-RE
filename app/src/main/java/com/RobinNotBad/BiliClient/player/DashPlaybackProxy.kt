@@ -493,24 +493,41 @@ class DashPlaybackProxy(
         val start = requested.start
         val endReq = requested.end
         var total = track.length
-        var whole: OpenResult? = null
-        if (total <= 0) {
-            // FFmpeg normally opens with bytes=0- (sometimes no Range). Some media nodes
-            // return 403 for both. Learn the size with the same 1-byte probe as the downloader.
-            val probe = openWithRace("bytes=0-0", track, started)
+        var reused: OpenResult? = null
+        if (total <= 0 && readAhead != null && track === video) {
+            // 磁盘预读要独占生产者连接，仍先探 1 字节拿总长。探测只走单线（1 字节不值得多线竞速），
+            // 读完那 1 字节再关，让 OkHttp 把连接放回池里给后续拉流复用，不再重新握手。
+            val probe = openSequential("bytes=0-0", track, started)
             if (probe == null) {
                 write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
                 return
             }
             total = probe.total
             track.length = total
-            if (probe.response.code() == 200) whole = probe else probe.close()
+            if (probe.response.code() == 200) reused = probe else {
+                runCatching { probe.response.body()?.byteStream()?.read() }
+                probe.close()
+            }
+        } else if (total <= 0) {
+            // 未知总长时首个请求直接用客户端起点和有界终点打开上游：206 的 Content-Range 同时给出总长，
+            // 响应体就是要发给播放器的正式数据，直接接着读即可，
+            // 不再「1 字节探测 → 关连接 → 重新握手」白等一轮 RTT。
+            val spanEnd = endReq ?: (if (start > Long.MAX_VALUE - FIRST_FETCH_SPAN) Long.MAX_VALUE
+            else start + FIRST_FETCH_SPAN - 1)
+            val opened = openWithRace("bytes=$start-$spanEnd", track, started)
+            if (opened == null) {
+                write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+                return
+            }
+            total = opened.total
+            track.length = total
+            reused = opened
         }
         try {
             if (total <= 0) {
                 // Origin ignores ranges and streams without a length. A normal 200 is readable
                 // sequentially; don't fabricate a 206 or a Content-Length for a seek.
-                val response = whole?.response ?: return
+                val response = reused?.response ?: return
                 write(out, "HTTP/1.1 200 OK\r\nConnection: close\r\nAccept-Ranges: none\r\n\r\n")
                 response.body()?.byteStream()?.let { copyPlain(it, out) }
                 return
@@ -524,13 +541,15 @@ class DashPlaybackProxy(
             val prefixEnd = minOf(end + 1, prefix?.size?.toLong() ?: 0)
             val upstreamStart = maxOf(start, prefixEnd)
             // 首字节探测也可能来自 IJK，等它真正开始读媒体再启动后台预读。
-            val cache = readAhead?.takeIf { track === video && whole == null && upstreamStart < end }
-            val first = if (upstreamStart <= end && cache == null) {
-                whole ?: openWithRace("bytes=$upstreamStart-$end", track, started) ?: run {
+            val cache = readAhead?.takeIf { track === video && reused == null && upstreamStart < end }
+            val first = when {
+                reused != null -> reused
+                upstreamStart > end || cache != null -> null
+                else -> openWithRace("bytes=$upstreamStart-$end", track, started) ?: run {
                     write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
                     return
                 }
-            } else null
+            }
             try {
                 if (first != null && first.total > 0 && first.total != total) {
                     write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
@@ -553,10 +572,10 @@ class DashPlaybackProxy(
                 }
                 out.flush()
             } finally {
-                if (first !== whole) first?.close()
+                if (first !== reused) first?.close()
             }
         } finally {
-            whole?.close()
+            reused?.close()
         }
     }
 
@@ -763,6 +782,12 @@ class DashPlaybackProxy(
 
         private val blacklist = ConcurrentHashMap<String, Long>()
         private const val MAX_BLACKLIST = 64
+
+        /**
+         * 未知总长时首次请求一次向上游要的字节上限：常见短视频整条落在这一段内，
+         * 一次请求就播完；更长的文件在这段送完后由 streamRange 续传剩余部分。
+         */
+        private const val FIRST_FETCH_SPAN = 4 * 1024 * 1024L
 
         /** PCDN 节点（B 站 backup_url 里常见 *.mcdn.bilivideo.cn）：排到普通 CDN 后面。 */
         fun isPcdn(host: String): Boolean =

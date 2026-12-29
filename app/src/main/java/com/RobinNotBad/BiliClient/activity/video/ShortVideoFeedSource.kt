@@ -9,11 +9,11 @@ import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.model.VideoCard
-import com.RobinNotBad.BiliClient.player.DashPreloadTrigger
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoAuthorPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.VideoPreloadManager
+import com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoPreloadGate
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -47,6 +47,9 @@ interface ShortVideoFeedSource {
     fun loadRelated(anchorAid: Long)
     fun onSwipeToIndex(index: Int)
     fun preloadVideoUrl(index: Int)
+
+    /** 当前这条真正出帧（首帧渲染）之后回调：信息流据此再预取下一条的播放地址。 */
+    fun onPlaybackStarted()
 
     /**
      * 把条目补成「可播放」：返回非 null 即 [ShortVideoItem.videoUrl] 非空。
@@ -94,6 +97,7 @@ class RecommendFeedSource(private val manager: VideoPreloadManager) : ShortVideo
     override fun loadRelated(anchorAid: Long) = manager.loadRelated(anchorAid)
     override fun onSwipeToIndex(index: Int) = manager.onSwipeToIndex(index)
     override fun preloadVideoUrl(index: Int) = manager.preloadVideoUrl(index)
+    override fun onPlaybackStarted() = manager.onPlaybackStarted()
 
     override fun resolvePlayable(item: ShortVideoItem, qn: Int): ShortVideoItem? {
         // 与旧 setupPlayer 完全同语义：fetchVideoUrl 内部已捕获异常并填可变字段
@@ -142,6 +146,7 @@ class AuthorFeedSource(
     private var currentIndex = 0
     private var trimHighWater = 0
     private val preloadCount = shortPreloadCount()
+    private val preloadGate = ShortVideoPreloadGate()
 
     // 与 VideoPreloadManager 同款：newKeySet 是 API 24，minSdk 21 用 newSetFromMap
     private val inFlightPreloads =
@@ -180,7 +185,7 @@ class AuthorFeedSource(
                         if (released) return@post
                         allItems.addAll(items)
                         onItemsLoaded?.invoke(items)
-                        preloadNext()
+                        if (preloadGate.canPreloadOnLoad()) preloadNext()
                     }
                 }
             } catch (e: Exception) {
@@ -223,9 +228,12 @@ class AuthorFeedSource(
     override fun onSwipeToIndex(index: Int) {
         currentIndex = index
         trimPlayedWindow()
-        preloadNext()
-        DashPreloadTrigger.onSwipeStopped(allItems, index)
+        preloadGate.onSwipeToIndex()
         if (index >= allItems.size - 3) loadMore()
+    }
+
+    override fun onPlaybackStarted() {
+        if (preloadGate.onPlaybackStarted()) preloadNext()
     }
 
     override fun preloadVideoUrl(index: Int) {

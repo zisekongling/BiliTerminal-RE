@@ -5,8 +5,7 @@ import android.os.Looper
 import com.RobinNotBad.BiliClient.api.ShortVideoFeedApi
 import com.RobinNotBad.BiliClient.api.StoryFeedPager
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
-import com.RobinNotBad.BiliClient.player.DashPreloadTrigger
-import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoPreloadGate
 
 class VideoPreloadManager(private val preloadCount: Int = 2) {
 
@@ -23,6 +22,7 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentIndex = 0
+    private val preloadGate = ShortVideoPreloadGate()
 
     // 已瘦身的最高下标（高水位）：trimPlayedWindow 只处理它之后的新增已播条目
     private var trimHighWater = 0
@@ -67,7 +67,7 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
                         if (released) return@post
                         allItems.addAll(items)
                         onItemsLoaded?.invoke(items)
-                        preloadNext()
+                        if (preloadGate.canPreloadOnLoad()) preloadNext()
                     }
                 } else {
                     mainHandler.post { onLoadError?.invoke(UiText.of("获取视频列表失败")) }
@@ -95,6 +95,8 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
                         if (released) return@post
                         allItems.addAll(items)
                         onItemsLoaded?.invoke(items)
+                        // 起播后的续页到达时补一次预取；还在等首帧就不抢带宽
+                        if (preloadGate.canPreloadOnLoad()) preloadNext()
                     }
                 }
             } finally {
@@ -191,13 +193,17 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
     fun onSwipeToIndex(index: Int) {
         currentIndex = index
         trimPlayedWindow()
-        preloadNext()
-        // 滚动停顿后预热 DASH 轨道（用户 26.12.16 要求，延迟与开关走 DashSettings）
-        DashPreloadTrigger.onSwipeStopped(allItems, index)
-
+        // 下一条的播放地址改到当前条真正出帧后再取（onPlaybackStarted），
+        // 不再在滑停瞬间和起播抢带宽；DASH 预热对 muxed 短视频已无意义，一并去掉。
+        preloadGate.onSwipeToIndex()
         if (index >= allItems.size - 3) {
             loadMore()
         }
+    }
+
+    /** 当前条出帧后放行一次「预取下一条播放地址」。 */
+    fun onPlaybackStarted() {
+        if (preloadGate.onPlaybackStarted()) preloadNext()
     }
 
     /**

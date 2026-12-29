@@ -485,5 +485,11 @@ class ShortVideoFeedFragment : Fragment() {
                 firstFrameOut = true
                 renderLoadingOverlay()
             }
+            adapter.onPlaybackFirstFrame = { position ->
+                // 当前条真的出帧了才放行下一条的取流预取，避免和起播抢带宽
+                if (source === feedSource && isAdded && position == currentPageIndex) {
+                    source.onPlaybackStarted()
+                }
+            }
         }
 }
