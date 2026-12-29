@@ -20,4 +20,41 @@ object RoundBottomBarPolicy {
         if (!wrapContent || minHeightPx <= 0) return minHeightPx
         return 0
     }
+
+    /**
+     * 圆屏底栏求弦宽时采用的垂直边界来源。
+     *
+     * 自动缩字（`autoSize`）按钮的文字行高会随可用宽度变化：如果按 `lineTop/lineBottom`
+     * 反推左右 `padding`，会出现「窄 → 字小 → 行框离开底边 → 弦变宽 → 字大 → 行框贴近底边
+     * → 弦变窄」的反馈振荡死循环（例如更新页 `44dp` 固定高度 `MaterialButton` 叠加
+     * `WatchChrome.fitSingleLine`）。按按钮自身或栏内容盒求弦即可彻底打破闭环。
+     */
+    enum class VerticalBoundsMode {
+        /** 取整条栏的内容盒上下沿（紧凑行或横向基线对齐容器最稳）。 */
+        BAR_CONTENT_BOX,
+
+        /** 取子按钮自身上下沿（固定高度自动缩字按钮不随文字行高跳动）。 */
+        VIEW_BOUNDS,
+
+        /** 取文字实际行框上下沿（普通静态字号 TextView，贴合文字最精确）。 */
+        LINE_BOX,
+    }
+
+    /**
+     * 选择求圆弦宽时的垂直边界策略。
+     *
+     * @param fixedLineBox 是否已被 `compactTextButtons` 固定为紧凑单行
+     * @param autoSized 是否启用了平台/Compat 自动缩字
+     * @param horizontalBaselineAligned 父容器是否是启用了 `baselineAligned` 的横向 `LinearLayout`
+     */
+    fun verticalBoundsMode(
+        fixedLineBox: Boolean,
+        autoSized: Boolean,
+        horizontalBaselineAligned: Boolean = false
+    ): VerticalBoundsMode = when {
+        fixedLineBox -> VerticalBoundsMode.BAR_CONTENT_BOX
+        autoSized && horizontalBaselineAligned -> VerticalBoundsMode.BAR_CONTENT_BOX
+        autoSized -> VerticalBoundsMode.VIEW_BOUNDS
+        else -> VerticalBoundsMode.LINE_BOX
+    }
 }

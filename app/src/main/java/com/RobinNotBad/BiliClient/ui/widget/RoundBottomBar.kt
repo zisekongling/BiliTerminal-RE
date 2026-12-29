@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
@@ -173,34 +174,59 @@ object RoundBottomBar {
             bar.getLocationOnScreen(loc)
             var textLines = 0
             val group = bar as? ViewGroup ?: return@compute
+            val horizontalBaselineAligned =
+                (group as? LinearLayout)?.let {
+                    it.orientation == LinearLayout.HORIZONTAL && it.isBaselineAligned
+                } == true
             for (i in 0 until group.childCount) {
                 val c = group.getChildAt(i)
                 if (c.visibility != View.VISIBLE || c !is TextView) continue
-                if (fixedLineBox[c] == true) {
-                    // 紧凑行的求弦只依赖栏身位置；即使上轮把所有按钮压成零宽，也能重新恢复。
-                    // 自动缩字的行框会随可用宽度变高变矮：padding 一变，行框跟着变，
-                    // 再算出的安全 padding 又反向变回去（实测在 136/138px 之间每帧振荡）。
-                    // 这类按钮已被 trimCompactHeight 定成「封顶字号」的单行高度；
-                    // 栏又是按最高子项 + 上下 padding 的 wrap_content，所以直接取整栏的
-                    // 内容盒上下沿最稳。不能取子 View 的 top/bottom：横向 LinearLayout 按
-                    // baseline 对齐，字号一缩 top 就在 4px/7px 间跳（实测），反馈环仍在；
-                    // 也不能用 totalPadding*（居中会让它随当前字号反向变化）。
-                    val boxTop = loc[1] + bar.paddingTop
-                    val boxBottom = loc[1] + bar.height - bar.paddingBottom
-                    minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, boxTop.toFloat()),
-                        halfWidthAtY(screenW, screenH, boxBottom.toFloat()))
-                    textLines++
-                } else {
-                    if (c.width <= 0 || c.height <= 0) continue
-                    val layout = c.layout ?: continue
-                    if (layout.lineCount <= 0) continue
-                    val top = loc[1] + c.top + c.totalPaddingTop - c.scrollY
-                    for (line in 0 until layout.lineCount) {
-                        val lineTop = top + layout.getLineTop(line)
-                        val lineBottom = top + layout.getLineBottom(line)
-                        minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, lineTop.toFloat()),
-                            halfWidthAtY(screenW, screenH, lineBottom.toFloat()))
+                val autoSized =
+                    TextViewCompat.getAutoSizeTextType(c) != TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE
+                when (
+                    RoundBottomBarPolicy.verticalBoundsMode(
+                        fixedLineBox = fixedLineBox[c] == true,
+                        autoSized = autoSized,
+                        horizontalBaselineAligned = horizontalBaselineAligned
+                    )
+                ) {
+                    RoundBottomBarPolicy.VerticalBoundsMode.BAR_CONTENT_BOX -> {
+                        // 紧凑行的求弦只依赖栏身位置；即使上轮把所有按钮压成零宽，也能重新恢复。
+                        // 自动缩字的行框会随可用宽度变高变矮：padding 一变，行框跟着变，
+                        // 再算出的安全 padding 又反向变回去（实测在 136/138px 之间每帧振荡）。
+                        // 这类按钮已被 trimCompactHeight 定成「封顶字号」的单行高度；
+                        // 栏又是按最高子项 + 上下 padding 的 wrap_content，所以直接取整栏的
+                        // 内容盒上下沿最稳。不能取子 View 的 top/bottom：横向 LinearLayout 按
+                        // baseline 对齐，字号一缩 top 就在 4px/7px 间跳（实测），反馈环仍在；
+                        // 也不能用 totalPadding*（居中会让它随当前字号反向变化）。
+                        val boxTop = loc[1] + bar.paddingTop
+                        val boxBottom = loc[1] + bar.height - bar.paddingBottom
+                        minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, boxTop.toFloat()),
+                            halfWidthAtY(screenW, screenH, boxBottom.toFloat()))
                         textLines++
+                    }
+                    RoundBottomBarPolicy.VerticalBoundsMode.VIEW_BOUNDS -> {
+                        // 固定高度自动缩字按钮（如更新页 44dp MaterialButton）：
+                        // 其自身 top/bottom 不受缩字影响，避免动态 lineTop/lineBottom 引发振荡。
+                        if (c.height <= 0) continue
+                        val viewTop = loc[1] + c.top
+                        val viewBottom = loc[1] + c.bottom
+                        minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, viewTop.toFloat()),
+                            halfWidthAtY(screenW, screenH, viewBottom.toFloat()))
+                        textLines++
+                    }
+                    RoundBottomBarPolicy.VerticalBoundsMode.LINE_BOX -> {
+                        if (c.width <= 0 || c.height <= 0) continue
+                        val layout = c.layout ?: continue
+                        if (layout.lineCount <= 0) continue
+                        val top = loc[1] + c.top + c.totalPaddingTop - c.scrollY
+                        for (line in 0 until layout.lineCount) {
+                            val lineTop = top + layout.getLineTop(line)
+                            val lineBottom = top + layout.getLineBottom(line)
+                            minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, lineTop.toFloat()),
+                                halfWidthAtY(screenW, screenH, lineBottom.toFloat()))
+                            textLines++
+                        }
                     }
                 }
             }
