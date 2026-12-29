@@ -150,6 +150,7 @@ internal fun PlayerActivity.findview() {
     left_control = findViewById(R.id.left_control)
 
     text_subtitle = findViewById(R.id.text_subtitle)
+    PlayerSubtitleClearance.bind(text_subtitle, findViewById(R.id.speed_lock_hint))
     text_audio_title = findViewById(R.id.audio_title)
     text_audio_subtitle = findViewById(R.id.audio_subtitle)
 

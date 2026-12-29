@@ -6,6 +6,7 @@ import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity
 import com.RobinNotBad.BiliClient.activity.player.PlayerLockPolicy
+import com.RobinNotBad.BiliClient.activity.player.PlayerSubtitleClearance
 import com.RobinNotBad.BiliClient.activity.player.applySpeed
 import com.RobinNotBad.BiliClient.activity.player.autohideReset
 import com.RobinNotBad.BiliClient.activity.player.endLongPressBoost
@@ -220,6 +221,7 @@ internal fun PlayerActivity.updateSpeedLockHint() {
     if (mode == PlayerSpeedLockPolicy.CapsuleMode.HIDDEN) {
         if (hint.visibility != View.GONE) hint.visibility = View.GONE
         if (hint.alpha != mode.hintAlpha) hint.alpha = mode.hintAlpha
+        if (hasBound_text_subtitle) PlayerSubtitleClearance.refresh(text_subtitle, hint)
         return
     }
     val textRes = when (mode) {
@@ -232,4 +234,5 @@ internal fun PlayerActivity.updateSpeedLockHint() {
     hint.setText(textRes)
     hint.contentDescription = getString(textRes)
     hint.alpha = mode.hintAlpha
+    if (hasBound_text_subtitle) PlayerSubtitleClearance.refresh(text_subtitle, hint)
 }
