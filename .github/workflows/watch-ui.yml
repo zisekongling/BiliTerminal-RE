@@ -114,9 +114,9 @@ jobs:
       - name: 获取 Android SDK 路径
         id: android-sdk
         run: echo "path=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_OUTPUT"
-      - name: 缓存 Android 模拟器和 Wear 系统镜像
+      - name: 恢复 Android 模拟器和 Wear 系统镜像缓存
         id: android-image-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ steps.android-sdk.outputs.path }}/emulator
@@ -125,6 +125,15 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: ${{ steps.android-image-cache.outputs.cache-hit == 'true' && 'platform-tools' || 'platform-tools emulator system-images;android-34;android-wear;x86_64' }}
+      - name: 保存 Android 模拟器和 Wear 系统镜像缓存
+        if: steps.android-image-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/android-34/android-wear/x86_64
+          key: android-wear-sysimg-34-x86_64-${{ runner.os }}-v1
       - uses: actions/download-artifact@v4
         with:
           name: watch-ui-test-apks
@@ -192,9 +201,9 @@ jobs:
       - name: 获取 Android SDK 路径
         id: android-sdk
         run: echo "path=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_OUTPUT"
-      - name: 缓存 Android 模拟器和 Wear 系统镜像
+      - name: 恢复 Android 模拟器和 Wear 系统镜像缓存
         id: android-image-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ steps.android-sdk.outputs.path }}/emulator
@@ -203,6 +212,15 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: ${{ steps.android-image-cache.outputs.cache-hit == 'true' && 'platform-tools' || 'platform-tools emulator system-images;android-34;android-wear;x86_64' }}
+      - name: 保存 Android 模拟器和 Wear 系统镜像缓存
+        if: steps.android-image-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/android-34/android-wear/x86_64
+          key: android-wear-sysimg-34-x86_64-${{ runner.os }}-v1
       - uses: actions/download-artifact@v4
         with:
           name: watch-short-experiment-apks
