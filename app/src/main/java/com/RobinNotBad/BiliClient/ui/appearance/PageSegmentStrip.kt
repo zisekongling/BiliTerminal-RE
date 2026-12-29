@@ -14,7 +14,13 @@ import com.RobinNotBad.BiliClient.R
 internal class PageSegmentStrip(private val track: LinearLayout) {
     fun bind(labels: List<String>, onSelect: (Int) -> Unit) {
         track.removeAllViews()
-        val height = track.resources.getDimensionPixelSize(R.dimen.segmented_bar_min)
+        val rawHeight = track.resources.getDimensionPixelSize(R.dimen.segmented_bar_min)
+        val height = if (UiStyle.isStrict()) {
+            val cap = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 34f, track.resources.displayMetrics
+            ).toInt()
+            minOf(rawHeight, cap)
+        } else rawHeight
         labels.forEachIndexed { index, label ->
             val item = AppCompatTextView(track.context).apply {
                 text = label

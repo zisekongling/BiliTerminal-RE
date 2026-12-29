@@ -57,9 +57,12 @@ class FavoriteFolderEditActivity : BaseActivity() {
     private lateinit var radioPublic: RadioButton
     private lateinit var radioPrivate: RadioButton
     private lateinit var btnSave: MaterialCardView
+    private lateinit var btnSaveTitle: MaterialCardView
     private lateinit var btnDelete: MaterialCardView
     private lateinit var groupInfo: LinearLayout
+    private lateinit var groupExtraInfo: LinearLayout
     private lateinit var groupDanger: LinearLayout
+    private lateinit var badgeDefault: TextView
     private lateinit var hintDefault: TextView
     private lateinit var btnBatchDelete: MaterialCardView
     private lateinit var btnCleanInvalid: MaterialCardView
@@ -81,9 +84,12 @@ class FavoriteFolderEditActivity : BaseActivity() {
         radioPublic = findViewById(R.id.radioPublic)
         radioPrivate = findViewById(R.id.radioPrivate)
         btnSave = findViewById(R.id.btnSave)
+        btnSaveTitle = findViewById(R.id.btnSaveTitle)
         btnDelete = findViewById(R.id.btnDelete)
         groupInfo = findViewById(R.id.groupInfo)
+        groupExtraInfo = findViewById(R.id.groupExtraInfo)
         groupDanger = findViewById(R.id.groupDanger)
+        badgeDefault = findViewById(R.id.badgeDefault)
         hintDefault = findViewById(R.id.hintDefault)
         btnBatchDelete = findViewById(R.id.btnBatchDelete)
         btnCleanInvalid = findViewById(R.id.btnCleanInvalid)
@@ -252,14 +258,25 @@ class FavoriteFolderEditActivity : BaseActivity() {
      */
     private fun lockAsDefaultFolder() {
         isDefault = true
-        editTitle.isEnabled = false
         editIntro.isEnabled = false
         radioPublic.isEnabled = false
         radioPrivate.isEnabled = false
         setSaveEnabled(false)
-        groupInfo.visibility = View.GONE
+        groupExtraInfo.visibility = View.GONE
         groupDanger.visibility = View.GONE
+        editTitle.isEnabled = false
+        btnSaveTitle.visibility = View.GONE
+        badgeDefault.visibility = View.VISIBLE
+        hintDefault.text = getString(R.string.text_activityfavoritefolderedit_14)
         hintDefault.visibility = View.VISIBLE
+        groupInfo.visibility = View.VISIBLE
+        OptionalFeatures.attachFavoriteFolderRenameEditor(
+            this,
+            mediaId,
+            editTitle,
+            btnSaveTitle,
+            Runnable { setResult(RESULT_OK) }
+        )
     }
 
     private fun setSaveEnabled(enabled: Boolean) {

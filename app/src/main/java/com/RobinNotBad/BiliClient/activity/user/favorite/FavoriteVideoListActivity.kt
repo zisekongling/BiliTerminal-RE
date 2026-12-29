@@ -104,9 +104,7 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
     /** 当前排序（x/v3/fav/resource/list 的 order 参数） */
     private var sortOrder: String = FavoriteApi.ORDER_FAV_TIME
 
-    private var sortFavTime: TextView? = null
-    private var sortView: TextView? = null
-    private var sortPubtime: TextView? = null
+    private var sortButton: TextView? = null
 
     /**
      * 长按菜单里的一项。
@@ -140,7 +138,6 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
         findViewById<ViewStub>(R.id.multiEntryBarStub).inflate()
         if (!aggregateMode) {
             findViewById<ViewStub>(R.id.filterBarStub).inflate()
-            findViewById<ViewStub>(R.id.sortBarStub).inflate()
         }
         setupMultiEntryBar()
         // 多选（全选整夹 / 批量删除 / 移动 / 加队列 / 下载）是可选私有功能，是否接入由门面决定
@@ -151,7 +148,6 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
         if (aggregateMode) {
             loadAggregate()
         } else {
-            setupSortBar()
             setupTopbarAction()
             setupSearchBar()
             setOnLoadMoreListener { page -> continueLoading(page) }
@@ -261,24 +257,33 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
         OptionalFeatures.attachFavoriteFolderTopbarAction(this, mediaId, readOnly)
     }
 
-    private fun setupSortBar() {
-        val sortBar = findViewById<ViewGroup>(R.id.sortBar)
-        sortBar.visibility = View.VISIBLE
-        // 玻璃轨道：三格排序项框成一组，选中那格浮一块主色胶囊（设计稿 E 方案）
-        SegmentedBarStyle.applyTrack(sortBar)
-        // 整条可以按住横向拖动切换排序（扫到哪格就选哪格）
-        SegmentedBarStyle.installDrag(sortBar)
-        // 列表一滚动就把排序行收回去（手表屏小，收起来多露出一行视频）。
-        // 多选条（manageBar）故意不在这里：用户正勾着视频呢，条自己收走就没法点删除了。
-        setupAutoHideBars(findViewById(R.id.sortBar))
-        sortFavTime = findViewById(R.id.sortFavTime)
-        sortView = findViewById(R.id.sortView)
-        sortPubtime = findViewById(R.id.sortPubtime)
+    private fun currentSortLabel(): String = when (sortOrder) {
+        FavoriteApi.ORDER_VIEW -> getString(R.string.text_activitycreativecenter_08)
+        FavoriteApi.ORDER_PUBTIME -> getString(R.string.text_activitysimplerefresh_02)
+        else -> getString(R.string.text_activitysimplerefresh_03)
+    }
 
-        sortFavTime?.setOnClickListener { switchSort(FavoriteApi.ORDER_FAV_TIME) }
-        sortView?.setOnClickListener { switchSort(FavoriteApi.ORDER_VIEW) }
-        sortPubtime?.setOnClickListener { switchSort(FavoriteApi.ORDER_PUBTIME) }
-        updateSortColors()
+    private fun showSortMenu() {
+        val orders = listOf(
+            FavoriteApi.ORDER_FAV_TIME,
+            FavoriteApi.ORDER_VIEW,
+            FavoriteApi.ORDER_PUBTIME
+        )
+        val labels = listOf(
+            getString(R.string.text_activitysimplerefresh_03),
+            getString(R.string.text_activitycreativecenter_08),
+            getString(R.string.text_activitysimplerefresh_02)
+        )
+        val checked = orders.indexOf(sortOrder).coerceAtLeast(0)
+        TerminalDialog.singleChoice(
+            context = this,
+            title = getString(R.string.fav_sort_dialog_title),
+            items = labels,
+            checked = checked
+        ) { sheet, which ->
+            sheet.dialog.dismiss()
+            orders.getOrNull(which)?.let { switchSort(it) }
+        }.show()
     }
 
     private fun switchSort(order: String) {
@@ -287,22 +292,18 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
         updateSortColors()
         // 排序是服务端参数，必须从第一页重拉；重拉前先退出多选，避免勾选状态指向旧列表
         OptionalFeatures.favoriteSelectionOnListReset(this)
-        // 列表马上要回到第一页，用户已经滚不回去了，排序行必须回到位
+        // 列表马上要回到第一页，用户已经滚不回去了，紧凑工具行必须回到位
         expandAutoHideBars()
         page = 1
         bottom = false
         // 这里既不 clear 也不 notify：整份内容由 loadFirstPage 回包时换成**新的** list + 新的 adapter。
-        // 原地 clear 有两个坑：①「切排序时还在飞的那一页」回来时会把旧排序的结果追加进新列表，
-        // 而它握的是同一个 list 实例，代数守卫拦不住；② clear 与 notifyDataSetChanged 之间
-        // getItemCount() 会短暂变 0，stable id 的 holder 正好在这时候对表就崩 Inconsistency。
         loadFirstPage()
     }
 
     private fun updateSortColors() {
-        // 选中 = 玻璃胶囊 + 主色竖条 + 亮文字；未选中 = 次级灰文字（外观全交给 SegmentedBarStyle）
-        sortFavTime?.let { SegmentedBarStyle.applyItem(it, sortOrder == FavoriteApi.ORDER_FAV_TIME) }
-        sortView?.let { SegmentedBarStyle.applyItem(it, sortOrder == FavoriteApi.ORDER_VIEW) }
-        sortPubtime?.let { SegmentedBarStyle.applyItem(it, sortOrder == FavoriteApi.ORDER_PUBTIME) }
+        val btn = sortButton ?: return
+        btn.text = getString(R.string.fav_sort_chip_fmt, currentSortLabel())
+        SegmentedBarStyle.applyItem(btn, true)
     }
 
     override fun onDestroy() {
@@ -336,6 +337,17 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
     private fun setupMultiEntryBar() {
         // 「听全部」与同排的「多选」由 XML 共用尺寸、ripple 和文字色角色；这里只挂载行为。
         // 旧实现临时 new TextView 并单独染成主题粉，正是反馈 #595 里一灰一粉的来源。
+        val entryBar = findViewById<View>(R.id.multiEntryBar)
+        if (entryBar != null && entryBar.background == null) {
+            val bg = if (com.RobinNotBad.BiliClient.ui.appearance.UiStyle.isLiquid()) {
+                androidx.appcompat.content.res.AppCompatResources
+                    .getColorStateList(this, R.color.liquid_container).defaultColor
+            } else {
+                com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
+                    .color(this, com.google.android.material.R.attr.colorSurfaceContainer)
+            }
+            entryBar.setBackgroundColor(bg)
+        }
         val listenBtn = findViewById<TextView>(R.id.multiEntryListenAll) ?: return
         // 一键进入手表听歌页并按收藏夹独立断点续听（支持后台续拉分页）
         listenBtn.setOnClickListener { listenFavoriteCollection(startPosition = 0, tryResume = true) }
@@ -918,48 +930,71 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
     private fun setupSearchBar() {
         val filterBar = findViewById<LinearLayout>(R.id.filterBar) ?: return
         filterBar.visibility = View.VISIBLE
-        // 这一行只有「搜索收藏夹」一个格子，铺上同一套玻璃轨道，看起来就是一条整行的玻璃搜索框
+        // 方案 A：搜索与排序合成一行紧凑胶囊，省下独立 sortBar 的一整行表盘高度
         SegmentedBarStyle.applyTrack(filterBar)
         // filterBar 自带三项是「稍后再看」的筛选项，收藏夹页没有对应的数据含义，必须藏掉
         findViewById<View>(R.id.filterAll)?.visibility = View.GONE
         findViewById<View>(R.id.filterUnfinished)?.visibility = View.GONE
         findViewById<View>(R.id.clearWatched)?.visibility = View.GONE
 
-        val bar = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        val density = resources.displayMetrics.density
+        val padV = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4f, resources.displayMetrics).toInt()
+        val padH = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 6f, resources.displayMetrics).toInt()
+        val gapPx = (4f * density).toInt()
+        val barMinH = (32f * density).toInt()
+
+        val searchBtn = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply {
+                marginEnd = gapPx
+            }
             gravity = Gravity.CENTER
-            minHeight = resources.getDimensionPixelSize(R.dimen.touch_min)
-            val padV = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4f, resources.displayMetrics).toInt()
-            setPadding(0, padV, 0, padV)
-            // 和排序条同一套格子外观（会随「有没有关键词」在选中/未选中之间切）
+            minHeight = barMinH
+            setPadding(padH, padV, padH, padV)
+            ellipsize = android.text.TextUtils.TruncateAt.END
             background = SegmentedBarStyle.itemBackground(context, false)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             isSingleLine = true
             setOnClickListener { promptSearch() }
         }
-        searchBar = bar
-        filterBar.addView(bar)
-        // 搜索行与排序行一起参与「列表一滚动就收起」
-        setupAutoHideBars(findViewById(R.id.filterBar), findViewById(R.id.sortBar))
+        val sortBtn = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.CENTER
+            minHeight = barMinH
+            setPadding(padH, padV, padH, padV)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            background = SegmentedBarStyle.itemBackground(context, true)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            isSingleLine = true
+            setOnClickListener { showSortMenu() }
+        }
+        searchBar = searchBtn
+        sortButton = sortBtn
+        filterBar.addView(searchBtn)
+        filterBar.addView(sortBtn)
+        // 单行紧凑工具条参与「列表一滚动就收起」
+        setupAutoHideBars(filterBar)
         updateSearchBar()
+        updateSortColors()
         if (com.RobinNotBad.BiliClient.util.view.WatchChrome.isTight(this)) {
-            bar.minHeight = 0
-            bar.minimumHeight = 0
-            bar.includeFontPadding = false
-            bar.setLineSpacing(0f, 1f)
-            val compactPadV = (2f * resources.displayMetrics.density).toInt()
-            bar.setPadding(0, compactPadV, 0, compactPadV)
-            com.RobinNotBad.BiliClient.util.view.WatchChrome.fitSingleLine(bar)
-            com.RobinNotBad.BiliClient.util.view.WatchChrome.trimCompactHeight(bar)
+            val compactPadV = (2f * density).toInt()
+            listOf(searchBtn, sortBtn).forEach {
+                it.minHeight = 0
+                it.minimumHeight = 0
+                it.includeFontPadding = false
+                it.setLineSpacing(0f, 1f)
+                it.setPadding(padH, compactPadV, padH, compactPadV)
+                com.RobinNotBad.BiliClient.util.view.WatchChrome.fitSingleLine(it)
+                com.RobinNotBad.BiliClient.util.view.WatchChrome.trimCompactHeight(it)
+            }
         }
     }
 
     private fun updateSearchBar() {
         val bar = searchBar ?: return
         bar.text =
-            if (searchKeyword.isEmpty()) getString(R.string.fav_port_search_entry)
+            if (searchKeyword.isEmpty()) getString(R.string.fav_search_short)
             else getString(R.string.fav_port_search_active, searchKeyword)
-        // 有关键词 = 正在生效的筛选，按选中格子的样子画（胶囊 + 亮文字）
+        // 有关键词 = 正在生效的筛选，按选中胶囊的样子画；无关键词 = 次级透明按钮
         SegmentedBarStyle.applyItem(bar, searchKeyword.isNotEmpty())
     }
 
