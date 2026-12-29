@@ -205,7 +205,7 @@ class LiveInfoActivity : BaseActivity() {
                             try {
                                 // 取流候选由纯函数摊平（util/live/LiveStreamSelector，带 JVM 单测）：
                                 // 首选仍是"用户选中的那条 FLV 线路"，同时把完整候选表交给播放器
-                                // （FLV 各线路在前、HLS 在后），弱网或线路故障时播放器可以直接换。
+                                // （保证自动重试预算内能尝试等价 HLS），弱网或线路故障时播放器可以直接换。
                                 val routes = LiveStreamSelector.routeCandidates(snapshot)
                                 val primary = routes.getOrNull(route)
                                     ?: LiveStreamSelector.first(snapshot)

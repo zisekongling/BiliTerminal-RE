@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.util.live
 
 import com.RobinNotBad.BiliClient.model.LivePlayInfo
+import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -286,12 +287,12 @@ class LiveStreamSelectorTest {
         val ordered = LiveStreamSelector.orderedForFailover(p, 1)
         assertEquals(4, ordered.size)
         assertEquals("https://cdn-b.example.com/live-bvc/123/base.m3u8?extraB", ordered[0].url)
-        // 其余三条仍在（顺序保持原样）
+        // 前两次自动重试内须试到等价 HLS；其余 CDN 保留，路线列表下标不变。
         assertEquals(
             listOf(
                 "https://cdn-a.example.com/live-bvc/123/base.m3u8?extraA",
-                "https://cdn-c.example.com/live-bvc/123/base.m3u8?extraC",
-                "https://hls-a.example.com/live-bvc/123/hls.m3u8?extraH"
+                "https://hls-a.example.com/live-bvc/123/hls.m3u8?extraH",
+                "https://cdn-c.example.com/live-bvc/123/base.m3u8?extraC"
             ),
             ordered.drop(1).map { it.url }
         )
@@ -301,6 +302,18 @@ class LiveStreamSelectorTest {
             LiveStreamSelector.orderedForFailover(p, 99)[0].url
         )
         assertEquals(emptyList<LiveStreamSelector.Candidate>(), LiveStreamSelector.orderedForFailover(null, 0))
+    }
+
+    @Test
+    fun `三个 FLV 失败时不让自动重试预算耗尽而漏过 HLS`() {
+        val p = realWorldPlayInfo()
+        val ordered = LiveStreamSelector.orderedForFailover(p, 0)
+        val autoAttempts = ordered.take(1 + PlayerErrorPolicy.MAX_AUTO_RETRY)
+        assertEquals(listOf(false, false, true), autoAttempts.map { it.isHls })
+        assertEquals(LiveStreamSelector.candidates(p).toSet(), ordered.toSet())
+        // 刷新地址后仍要满足预算，不能再回到连续尝试三个 FLV 的旧行为。
+        val refreshed = LiveStreamSelector.refreshed(p, ordered.first().profile, true)
+        assertEquals(listOf(false, false, true), refreshed.take(1 + PlayerErrorPolicy.MAX_AUTO_RETRY).map { it.isHls })
     }
 
     @Test
