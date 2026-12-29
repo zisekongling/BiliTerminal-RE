@@ -18,19 +18,15 @@
 
 ## 1. 当前版本状态
 
-- **26.12.29 圆屏滚动跳变/向后滚与误抢焦修复（L0 已验，L2 待真机人工）**：① `RoundListEffectMath.shouldExpandBehindTitle` + `RoundEdges`：带顶部筛选条/横幅的 `listColumn` 一旦观测到 `offset > 0` 即锁定 `lockedNoExpand = true`，防止 `BarAutoHideController` 折叠/展开结束时宿主在 `BELOW @id/top` 与 `MATCH_PARENT` 间反复切换、`paddingTop` 在 `4dp` 与顶栏高度间震荡（并将 `fullPage` 与 `expand` 对齐，保留 API 19 `clipCleared`）；② `RoundListEffectMath.hasFixedBottomChrome` + `RoundChoiceListOverlay.Viewport`：判定 `fixedBottom` 前扣除可见 `@id/loadMoreTip` 占位高度，并补入 `R.id.multiEntryBar`，消除触底提示出现及 2 秒后消失引起的 `edges.end` / `content.paddingBottom` 约 90px 跳变；③ `RecommendActivity.applyColdLoadedBatch`：`topOffset` 改用 `lm.getDecoratedTop(it) - lm.paddingTop`，修复圆屏补插顶部恢复行时多推一个顶栏高度；④ `RotaryEncoderSupport.handle`：仅 `scrollTarget === view` 时调用 `view.requestFocus()`，避免委派外层滚动时反手聚焦内层子容器引发回拉；⑤ `DynamicInfoActivity` 仅 `seek_reply == -1L` 且回调时仍在第 0 页才异步聚焦正文；⑥ `VideoInfoActivity.pageFocusTask` 对 `VideoRcmdFragment` 的 `RotaryRecyclerView` 也走 `requestPageReadingFocus()`。**L0**：变基前基于 `b3b2c55` 运行 `testStandardDebugUnitTest` / `testCoexistDebugUnitTest` 各 663 套件 / 6,645 项通过（0 失败、0 错误、0 跳过），`assembleStandardDebug` / `assembleCoexistDebug` 通过。**未验证（L2，交人工）**：圆表开启「圆屏适配 + 圆屏列表」验证稍后再看/关注/收藏筛选条收放无跳变、任意长列表触底提示显隐无回弹、推荐页冷启补插恢复行不跳滚、动态直达评论页与视频详情切推荐页无回拉。
+- **26.12.29 表冠滑动系统对标 `cyq114514/Re-BiliTerminal`（`6cf9b6e7`）完整还原（PR #223，已保留 `dispatchOptionalMotion` 与 PR #225）**：逐字节引入 `util/RotaryScrollHelper.java`（SHA256 `ab889eeb14d385d1120af7c1f9c50a4966087b8e61f1f72f7496692205860e63`），删除旧 `RotaryEncoderSupport` 滑动引擎与 `RotaryFraction`（仅保留转发壳 `crownStepDirection` 与 `CrownSourcePolicy`）；同时按合并决策保留 `BaseActivity` / `PlayerActivity` / `ShortVideoPlayerActivity` / `Rotary*` 对 `OptionalFeatures.dispatchOptionalMotion` 的挂点及 PR #225 暴露的 `canRequestRotaryPage` / `requestRotaryPage`（`@Keep`）。公开仓新增 `ui_rotatory_enable`（默认开）+ 详情/评论/通用三档 `10–150` 设置项与搜索索引（无震动），并移植 `RotaryScrollHelperTest` / `RotarySettingsTest`。**未验证（L2，交人工）**：真机不同品牌手表（OPPO / 华为 / 小米 / Wear OS）表冠滚动手感、即时跟手性、三档灵敏度与详情页分页隔离。
+
+- **26.12.29 圆屏滚动跳变/向后滚与误抢焦修复（L0 已验，L2 待真机人工）**：① `RoundListEffectMath.shouldExpandBehindTitle` + `RoundEdges`：带顶部筛选条/横幅的 `listColumn` 一旦观测到 `offset > 0` 即锁定 `lockedNoExpand = true`，防止 `BarAutoHideController` 折叠/展开结束时宿主在 `BELOW @id/top` 与 `MATCH_PARENT` 间反复切换、`paddingTop` 在 `4dp` 与顶栏高度间震荡（并将 `fullPage` 与 `expand` 对齐，保留 API 19 `clipCleared`）；② `RoundListEffectMath.hasFixedBottomChrome` + `RoundChoiceListOverlay.Viewport`：判定 `fixedBottom` 前扣除可见 `@id/loadMoreTip` 占位高度，并补入 `R.id.multiEntryBar`，消除触底提示出现及 2 秒后消失引起的 `edges.end` / `content.paddingBottom` 约 90px 跳变；③ `RecommendActivity.applyColdLoadedBatch`：`topOffset` 改用 `lm.getDecoratedTop(it) - lm.paddingTop`，修复圆屏补插顶部恢复行时多推一个顶栏高度；④ `RotaryEncoderSupport.handle`：仅 `scrollTarget === view` 时调用 `view.requestFocus()`，避免委派外层滚动时反手聚焦内层子容器引发回拉（PR #223 已替换该旧引擎）；⑤ `DynamicInfoActivity` 仅 `seek_reply == -1L` 且回调时仍在第 0 页才异步聚焦正文；⑥ `VideoInfoActivity.pageFocusTask` 对 `VideoRcmdFragment` 的 `RotaryRecyclerView` 也走 `requestPageReadingFocus()`。**L0**：变基前基于 `b3b2c55` 运行 `testStandardDebugUnitTest` / `testCoexistDebugUnitTest` 各 663 套件 / 6,645 项通过（0 失败、0 错误、0 跳过），`assembleStandardDebug` / `assembleCoexistDebug` 通过。**未验证（L2，交人工）**：圆表开启「圆屏适配 + 圆屏列表」验证稍后再看/关注/收藏筛选条收放无跳变、任意长列表触底提示显隐无回弹、推荐页冷启补插恢复行不跳滚、动态直达评论页与视频详情切推荐页无回拉。
 
 - **26.12.29 弱网加载自动优化（零新增设置项，不动默认画质）**。新增统一弱网感知与纯策略（`WeakNetworkPolicy` / `WeakNetworkMonitor`，结合连通性、蜂窝特征及滑动窗口 RTT/连续失败率自动判定 `GOOD`/`SLOW`/`OFFLINE`），并落地四块改造：① **网络层与连接复用**：`DnsCache`（60s 正缓存 + 5s 短负缓存 + 10min stale-if-error + LRU 上限 64）接入 `NetWorkUtil.Inet4Selector`，新增不受 `HTTP_TRACE` 开关影响的 `NetworkTelemetryInterceptor` 上报全量 RTT 与非取消 IO 失败；`executeWithDoctypeRetry` 区分 DOCTYPE 与纯 IO/超时重试（`GOOD` 最多 2 次、`SLOW`/`OFFLINE` 最多 1 次，配合 capped 指数退避，排除主动取消/TLS/DNS/NoRoute）；`DashPreloadManager` 与 `DashPlaybackProxy` 共享同一媒体 `OkHttpClient` 连接池与 Dispatcher；② **预加载节流**：`VideoPreloadManager` 与 `DashPreloadTrigger` 在 `SLOW`/`OFFLINE` 时暂停预取，蜂窝良好时短视频预取限 1 条、DASH 首片预热限 128 KB；③ **图片弱网降档**：`GlideUtil` 仅对 `LIST`/`DETAIL`（不动 `ZOOM`）在弱网降档至 ≤240w/40q 与 ≤480w/60q 并跳过 300ms 交叉淡入，`CustomGlideModule` 保留双层 `sessionFilter` 与无 `pingInterval`，配置 `ConnectionPool(5, 2min)`、超时收敛为 6s/12s 并上报真实网络跳 RTT；④ **首屏短缓存兜底**：纯 `org.json` + SHA-256 文件名 + 严格账号隔离（`guest` / `mid_<id>`，有登录无 `mid` 拒写）的 `FeedDiskCache`（2min 新鲜 / 6h 弱网兜底、40 条/2MB/20 文件上限、原子写入、坏档自清）接入 `PopularActivity`（存原始列表、读时再过滤屏蔽词）、`PreciousActivity`、`RankingActivity`，刷新失败保留旧列表不清屏。**L0**：`testStandardDebugUnitTest` **6,693/6,693** 通过（0 失败/错误/跳过，含 `WeakNetworkPolicyTest` 10、`DnsCacheTest` 8、`NetWorkRetryTest` 7、`PreloadThrottleTest` 5、`GlideWeakNetworkTest` 10、`FeedDiskCacheTest` 10、`Java8ApiGuardTest` 2、`ConventionGuardTest` 11、`SecurityRedLineTest` 5），双 flavor `:app:assembleDebug` 通过。**未验证（L2，交人工）**：真实弱网/限速/断网/切网场景下的首屏秒开与离线兜底体验、图片清晰度与淡入感受、蜂窝/弱网刷短视频预加载流畅度、以及切换账号后首屏缓存互不串号。
 
-
-
 - **26.12.29 主界面返回菜单（默认关闭，`9805a0795`）**。L1 已验证。Wear OS 5（API 34）用 `am instrument -w` 运行 `MainBackMenuDeviceTest` 和 `ShortVideoMenuReturnTest`，输出 `OK (4 tests)`，退出码 0。覆盖搜索开关、系统返回进菜单再退出、顶栏回原页、文件夹逐级返回、同页区分入口和默认短视频回退。
 
-
-
 - **26.12.29 播放器 3X 锁定胶囊移至顶部**。拖入和待松手时保持等宽，锁定后缩为「解锁」，沿用各状态原有透明度。上拖靠近胶囊时优先锁定，底部字幕无需再上移。未验证：手表上拖锁定、点击恢复原倍速、顶栏和多行字幕的实际显示。
-
-
 
 - **26.12.28 评论区关闭禁用评论按钮**：`ReplyAdapter` 在 `sectionMode.isClosed()`（UP 主关闭 12061 / 当前视频评论功能关闭 12002）时把顶部「写评论」按钮和每条评论的「回复」按钮置灰禁用（`isEnabled=false`、`alpha=0.5`），点击不再进入写评论页；恢复普通状态后重新可用。**L0**：`assembleStandardDebug` 通过；`ReplySectionModeTest`（9）、`ReplyApiTest`（29）、`ConventionGuardTest`（11）、`LayoutAccessibilityTest`（4）全部通过；`compileStandardDebugAndroidTestKotlin` 通过（含新增 `ReplyTargetSwitchTest.closedSectionDisablesWriteAndReplyButtons`）。**L1 未跑**（无模拟器/真机）。**未验证（L2，交人工）**：打开 UP 主关闭评论区视频（如 `BV1cihYzdETK`）或当前视频评论功能关闭视频，确认评论页「写评论」按钮与评论「回复」按钮置灰、点击无反应；恢复普通视频后按钮可用。
 
@@ -38,11 +34,7 @@
 
 - **26.12.28 播放器「更多」展开条单侧限宽至屏宽 70%（L0 已验，L2 待真机人工）**：收回 `9fa32a85` 单侧展开占满两列间余宽的做法，改为单侧展开时靠内一侧边缘停在自本侧起算屏宽的 70% 处，并保留坐标换算与防撞保护。`PlayerSideStripPolicy.maxStripWidthPx` 按单侧实际占用（`occupiedPx`）计算 `width * 70 / 100 - occupiedPx` 并与两列间可用空位（`width - occupiedPx - oppositeOccupiedPx - gapPx`）取小，双侧同时展开时各自退回屏幕 50% 中线以内并在中线两侧各退半个间隙；`PlayerControlLayout.updateSideGroupStripMaxWidths` 按左右列实测边界独立赋值，超出部分继续由 `MaxWidthHorizontalScrollView` 横向滚动承载。**L0**：`assembleStandardDebug` / `assembleCoexistDebug` 通过，`PlayerSideStripPolicyTest`（7/7）与 `PlayerUiLayoutTest`（54/54）在双 flavor 均全绿。**未验证（L2，交人工）**：真机方屏与圆屏展开右侧（及双侧）「更多」按钮组，确认单侧展开条左缘停在自右侧起算 70% 处、不顶左列，双侧同开互不重叠，且横滑切换按钮顺手无裁切异常。
 
-
-
 - **26.12.28 新增「3X 锁定」开关**。双版本各 6618 项单测通过。未验证：锁定后关闭开关能否恢复原倍速、隐藏按钮并阻止再次锁定（模拟器未就绪，设备测试已暂停）。
-
-
 
 - **26.12.28 搜索页顶部横滑选择条默认关闭**。L1 已验证，手表模拟器上的 26.12.28.7 共存调试包未设置该项时，搜索页可见控件树中没有 `headerPageSegments`，开启后重新进入可见。
 

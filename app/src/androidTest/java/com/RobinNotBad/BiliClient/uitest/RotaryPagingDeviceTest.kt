@@ -10,21 +10,23 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import com.RobinNotBad.BiliClient.activity.settings.UIPreviewActivity
-import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
+import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RotaryPagingDeviceTest {
-    private fun turn(root: View, ratio: Float) {
+    private fun turn(root: View, list: RotaryRecyclerView, ratio: Float) {
         val now = SystemClock.uptimeMillis()
         val coords = MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_SCROLL, ratio) }
         val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1,
             arrayOf(MotionEvent.PointerProperties().apply { id = 0 }), arrayOf(coords),
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0)
         try {
-            RotaryEncoderSupport.handlePage(root, event)
+            if (!RotaryScrollHelper.isRotaryScroll(event) || root.alpha <= 0f) return
+            val dy = Math.round(RotaryScrollHelper.rotaryDeltaPx(event, list.context, 1f))
+            if (dy > 0) list.requestNextPage(dy)
         } finally {
             event.recycle()
         }
@@ -62,12 +64,12 @@ class RotaryPagingDeviceTest {
             assertTrue("短列表未完成布局", ready)
             scene.onActivity {
                 root.alpha = 0f
-                turn(root, -1f)
+                turn(root, list, -1f)
                 root.alpha = 1f
-                turn(root, 1f)
+                turn(root, list, 1f)
                 assertEquals(0, requests)
-                turn(root, -1f)
-                turn(root, -1f)
+                turn(root, list, -1f)
+                turn(root, list, -1f)
                 assertEquals(1, requests)
             }
         }

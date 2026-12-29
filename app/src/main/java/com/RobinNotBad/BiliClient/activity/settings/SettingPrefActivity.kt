@@ -15,7 +15,6 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
-import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.LongPressPrefs
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -192,12 +191,8 @@ class SettingPrefActivity : RefreshListActivity() {
             add(SettingSection("switch", "我的关注列表分组", SharedPreferencesUtil.FOLLOW_GROUP_MODE,
                 getString(R.string.desc_follow_group_mode), "false"))
 
-            // 表冠的可调项（灵敏度、预设档、缩放步长）属于可选功能：公开侧只留门面，
-            // 未接入时不出现这一组行，表冠输入按中性默认值工作。
-            addAll(
-                com.RobinNotBad.BiliClient.util.OptionalFeatures
-                    .inputSettingsSections(this@SettingPrefActivity)
-            )
+            // 表冠滑动总开关与三档灵敏度由公开仓统一提供，仅保留可选私有缩放与圆屏兜底行。
+            addAll(RotaryScrollSettings.buildSections(this@SettingPrefActivity))
         }
 
         recyclerView.setHasFixedSize(true)

@@ -1229,7 +1229,20 @@ class MenuActivity : BaseActivity() {
         )
         if (menuScroll.scrollY != target) menuScroll.scrollTo(0, target)
         applyFocus()
-        com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport.emitScrollHaptic(menuScroll, nowMs)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        if (focusPickerActive && ::menuScroll.isInitialized &&
+            com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryScroll(ev) &&
+            com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryEnabled(this)
+        ) {
+            val stepHandler = menuScroll.rotaryStepHandler
+            val axis = com.RobinNotBad.BiliClient.util.RotaryScrollHelper.rotaryAxisValue(ev)
+            val direction = if (axis > 0f) -1 else if (axis < 0f) 1 else 0
+            if (stepHandler != null && direction != 0 && stepHandler(direction)) return true
+            return true
+        }
+        return super.dispatchGenericMotionEvent(ev)
     }
 
     /** 行中心在 `menuLayout` 内容坐标里的 y（折叠区的行沿父链累加，不能只看 row.top）。 */

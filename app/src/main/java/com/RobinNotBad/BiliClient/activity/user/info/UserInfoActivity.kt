@@ -101,6 +101,17 @@ class UserInfoActivity : BaseActivity() {
             else getString(R.string.uitext_userinfoactivity_002, sub))
     }
 
+    override fun rotaryScrollScope(): View? {
+        if (!::viewPager.isInitialized || viewPager.adapter !is ViewPagerFragmentAdapter) return null
+        val tutorial = findViewById<View>(R.id.text_tutorial_pager)
+        if (tutorial != null && tutorial.visibility == View.VISIBLE) return tutorial
+        val adapter = viewPager.adapter as ViewPagerFragmentAdapter
+        val active = adapter.getFragment(viewPager.currentItem)
+        val view = active?.view
+        if (view != null && view.isShown) return view
+        return findViewById(R.id.loading)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, @Nullable data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == DynamicHolder.GO_TO_INFO_REQUEST && resultCode == RESULT_OK) {

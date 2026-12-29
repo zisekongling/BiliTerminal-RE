@@ -196,6 +196,13 @@ class OpusInfoActivity : BaseActivity() {
         return StringUtil.removeHtml(page.title) ?: ""
     }
 
+    override fun rotaryScrollScope(): View? {
+        return selectedPagerRotaryScope(
+            findViewById(R.id.viewPager),
+            if (::loadingView.isInitialized) loadingView else findViewById(R.id.loading)
+        )
+    }
+
     override fun eventBusEnabled(): Boolean {
         return true
     }

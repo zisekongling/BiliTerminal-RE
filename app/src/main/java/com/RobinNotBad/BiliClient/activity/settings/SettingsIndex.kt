@@ -242,17 +242,45 @@ object SettingsIndex {
                 "content", SettingInfoActivity::class.java)
             page("replies", R.string.pagename_settingrepliesactivity_001, R.string.settingtext_settinggroupactivity_045,
                 "content", SettingRepliesActivity::class.java)
-            val labels = OptionalFeatures.inputSettingsSearchLabels(context).filter { it.isNotBlank() }
+            val extraInputLabels = RotaryScrollSettings.extraOptionalSearchLabels(context)
             for ((id, title) in NonPlayerSettings.groups) {
                 when {
                     id == "watch" -> continue
-                    id == "watch_input" && labels.isEmpty() -> continue
                     id.startsWith("watch_") -> group(id, title, parent = "watch")
                     id == "updates" -> group(id, title, parent = "about")
                     else -> group(id, title, parent = "content")
                 }
             }
-            for (label in labels) {
+            val rotaryKeywords = text(R.string.rotary_search_keywords)
+            val rotaryDesc = text(R.string.rotary_sensitivity_desc)
+            entries += Entry(
+                text(R.string.rotary_enable_title), text(R.string.rotary_enable_desc),
+                targetId = "host.rotary.enable",
+                path = paths.getValue("watch_input"),
+                keywords = rotaryKeywords,
+                legacyGroup = "pref",
+                highlightId = SettingsKeys.UI_ROTATORY_ENABLE
+            ) {
+                openGroup(it, "watch_input", titles.getValue("watch_input"), SettingsKeys.UI_ROTATORY_ENABLE)
+            }
+            val rotaryTiers = listOf(
+                Triple("detail", R.string.rotary_sensitivity_detail_title, SettingsKeys.UI_ROTATORY_SENSITIVITY_DETAIL),
+                Triple("comment", R.string.rotary_sensitivity_comment_title, SettingsKeys.UI_ROTATORY_SENSITIVITY_COMMENT),
+                Triple("general", R.string.rotary_sensitivity_general_title, SettingsKeys.UI_ROTATORY_SENSITIVITY_GENERAL)
+            )
+            for ((tierId, titleRes, prefKey) in rotaryTiers) {
+                entries += Entry(
+                    text(titleRes), rotaryDesc,
+                    targetId = "host.rotary.$tierId",
+                    path = paths.getValue("watch_input"),
+                    keywords = rotaryKeywords,
+                    legacyGroup = "pref",
+                    highlightId = prefKey
+                ) {
+                    openGroup(it, "watch_input", titles.getValue("watch_input"), prefKey)
+                }
+            }
+            for (label in extraInputLabels) {
                 entries += Entry(label, targetId = "optional.input.$label",
                     path = paths.getValue("watch_input"), legacyGroup = "pref") {
                     openGroup(it, "watch_input", titles.getValue("watch_input"), label)

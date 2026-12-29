@@ -262,6 +262,13 @@ class VideoInfoActivity : BaseActivity() {
         super.onDestroy()
     }
 
+    override fun rotaryScrollScope(): View? {
+        return selectedPagerRotaryScope(
+            if (::viewPager.isInitialized) viewPager else null,
+            if (::loading.isInitialized) loading else null
+        )
+    }
+
     override fun eventBusEnabled(): Boolean {
         return true
     }
