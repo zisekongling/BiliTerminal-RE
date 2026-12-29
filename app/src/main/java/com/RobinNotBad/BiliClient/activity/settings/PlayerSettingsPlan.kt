@@ -108,6 +108,7 @@ internal object PlayerSettingsPlan {
             K.PLAYER_SEEK_STEP_SECONDS to "step", K.PLAYER_SEEK_DAMPING to "damping", K.PLAYER_BACK_KEY_EXIT to "exit")
         group(Page.PICTURE, Fold.LONGPRESS,
             K.PLAYER_LONGCLICK to "boost", PlayerLongPressPolicy.KEY to "rate",
+            K.PLAYER_SPEED_LOCK to "speedLock",
             K.PLAYER_LONGPRESS_SWITCH to "switch", K.PLAYER_LONGPRESS_HINT_SCALE to "hint")
         group(Page.INTERFACE, null,
             LAYOUT to "layout", K.PLAYER_SHOW_VIEWPOINTS to "segments", K.PLAYER_HIGH_ENERGY to "progress",
@@ -148,7 +149,7 @@ internal object PlayerSettingsPlan {
             K.PLAYER_SWIPE_SEEK_SCALE -> requires(K.PLAYER_SWIPE_SEEK)
             K.PLAYER_QUICK_SCALE, K.PLAYER_ZOOM_BOUNDARY_HINT -> requires(K.PLAYER_SCALE, true)
             K.PLAYER_QUICK_SCALE_HOLD_MS -> requires(K.PLAYER_SCALE, true) ?: requires(K.PLAYER_QUICK_SCALE, true)
-            PlayerLongPressPolicy.KEY, K.PLAYER_LONGPRESS_SWITCH, K.PLAYER_LONGPRESS_HINT_SCALE ->
+            PlayerLongPressPolicy.KEY, K.PLAYER_SPEED_LOCK, K.PLAYER_LONGPRESS_SWITCH, K.PLAYER_LONGPRESS_HINT_SCALE ->
                 requires(K.PLAYER_LONGCLICK, true)
             DashSettings.KEY_PRELOAD_DELAY_MS, DashSettings.KEY_PRELOAD_CHUNK_KB ->
                 requires(DashSettings.KEY_PRELOAD, true)

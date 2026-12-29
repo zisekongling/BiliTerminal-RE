@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.player
 
+import okhttp3.HttpUrl
 import java.io.Closeable
 import java.io.IOException
 
@@ -24,6 +25,15 @@ internal fun secureVodOrigin(url: String): String = when {
     url.startsWith("//") -> "https:$url"
     else -> throw IOException("不支持的视频来源")
 }
+
+/** 直播回环只接官方 HTTPS FLV，不把 HLS 清单、第三方源或明文地址误当成连续 FLV。 */
+internal fun canRelayLiveFlv(raw: String): Boolean = HttpUrl.parse(raw)?.let { url ->
+    liveFlvHopAllowed(url) && url.encodedPath().endsWith(".flv", ignoreCase = true)
+} == true
+
+/** 重定向仍限定 HTTPS 官方直播 CDN，不扩大到通用 B 站域名或非标准端口。 */
+internal fun liveFlvHopAllowed(url: HttpUrl): Boolean = url.isHttps && url.port() == 443 &&
+    url.host().endsWith(".bilivideo.com") && url.username().isEmpty() && url.password().isEmpty()
 
 /** 一条短视频持有一个转发器，预取地址不建连接；换清晰度、换条和回收使旧回调失效。仅在主线程使用。 */
 internal class FeedMediaRelay(private val create: (List<String>, String?) -> DashPlaybackProxy = { urls, cookie ->

@@ -116,4 +116,5 @@
     <dimen name="restore_refresh_height">34dp</dimen>
     <dimen name="restore_refresh_margin_start">4dp</dimen>
     <dimen name="restore_refresh_padding">8dp</dimen>
+    <dimen name="player_speed_lock_drag_width">128dp</dimen>
 </resources>

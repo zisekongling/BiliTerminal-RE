@@ -38,7 +38,7 @@ public class GlideUtil {
     private static final DrawableCrossFadeFactory CROSS_FADE_FACTORY =
             new DrawableCrossFadeFactory.Builder(300).setCrossFadeEnabled(true).build();
 
-    private enum ImageSize { LIST, DETAIL, ZOOM }
+    enum ImageSize { LIST, DETAIL, ZOOM }
 
     public static String url(String url) {
         return resize(url, ImageSize.LIST);
@@ -52,6 +52,54 @@ public class GlideUtil {
     /** 图片查看器允许放大，不按屏幕封顶。 */
     public static String url_zoom(String url) {
         return resize(url, ImageSize.ZOOM);
+    }
+
+    /** 拼接 B 站图床的缩放与格式后缀（纯函数，不依赖 Context / SharedPreferences）。 */
+    static String buildResizeSuffix(int width, int quality, boolean jpeg) {
+        return "@0e_" + quality + "q_" + width + (jpeg ? "w.jpeg" : "w.webp");
+    }
+
+    /**
+     * 按图片用途与当前网络质量解析最终宽高/质量参数（纯函数，便于 JVM 单测）。
+     * ZOOM 图片查看器允许用户放大查看细节，绝不因弱网降档。
+     */
+    static WeakNetworkPolicy.ImageProfile resolveImageProfile(
+            int baseWidth,
+            int baseQuality,
+            ImageSize size,
+            WeakNetworkPolicy.NetworkQuality networkQuality) {
+        WeakNetworkPolicy.NetworkQuality safeQuality =
+                networkQuality != null ? networkQuality : WeakNetworkPolicy.NetworkQuality.GOOD;
+        if (size == ImageSize.ZOOM) {
+            return new WeakNetworkPolicy.ImageProfile(baseWidth, baseQuality, false);
+        }
+        return WeakNetworkPolicy.imageProfile(
+                baseWidth,
+                baseQuality,
+                size == ImageSize.DETAIL,
+                safeQuality
+        );
+    }
+
+    /**
+     * 按基础档位、图片用途、目标格式与网络质量生成最终图片 URL（纯函数，便于 JVM 单测）。
+     */
+    static String buildResizedUrl(
+            String url,
+            int baseWidth,
+            int baseQuality,
+            ImageSize size,
+            boolean jpeg,
+            WeakNetworkPolicy.NetworkQuality networkQuality) {
+        WeakNetworkPolicy.ImageProfile profile = resolveImageProfile(baseWidth, baseQuality, size, networkQuality);
+        return url + buildResizeSuffix(profile.getWidth(), profile.getQuality(), jpeg);
+    }
+
+    /**
+     * 弱网或离线时跳过 300ms 交叉淡入动画，加快首帧呈现并减少过渡绘制开销。
+     */
+    static boolean shouldSkipCrossFade(WeakNetworkPolicy.NetworkQuality networkQuality) {
+        return networkQuality != null && networkQuality != WeakNetworkPolicy.NetworkQuality.GOOD;
     }
 
     private static String resize(String url, ImageSize size) {
@@ -70,7 +118,11 @@ public class GlideUtil {
         if (size == ImageSize.LIST) width = PerformanceManager.getImageMaxWidth();
         else if (size == ImageSize.DETAIL) width = PerformanceManager.getHqImageMaxWidth();
         else width = PerformanceManager.getZoomImageMaxWidth();
-        return url + "@0e_" + quality + "q_" + width + (jpeg ? "w.jpeg" : "w.webp");
+
+        WeakNetworkPolicy.NetworkQuality networkQuality = size == ImageSize.ZOOM
+                ? WeakNetworkPolicy.NetworkQuality.GOOD
+                : WeakNetworkMonitor.currentQuality();
+        return buildResizedUrl(url, width, quality, size, jpeg, networkQuality);
     }
 
     /**
@@ -363,6 +415,10 @@ public class GlideUtil {
     }
 
     public static TransitionOptions<?, ? super Drawable> getTransitionOptions() {
+        // 弱网或离线时跳过 300ms 交叉淡入动画，加快首帧呈现并减少过渡绘制开销
+        if (shouldSkipCrossFade(WeakNetworkMonitor.currentQuality())) {
+            return new DrawableTransitionOptions().dontTransition();
+        }
         // 不缓存开关值：原实现用 static 字段缓存，用户在设置里改「加载渐入渐出动画」后必须重启才生效
         if (SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.LOAD_TRANSITION, true)) {
             return DrawableTransitionOptions.with(CROSS_FADE_FACTORY);

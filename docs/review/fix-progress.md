@@ -18,9 +18,31 @@
 
 ## 1. 当前版本状态
 
+- **26.12.29 弱网加载自动优化（零新增设置项，不动默认画质）**。新增统一弱网感知与纯策略（`WeakNetworkPolicy` / `WeakNetworkMonitor`，结合连通性、蜂窝特征及滑动窗口 RTT/连续失败率自动判定 `GOOD`/`SLOW`/`OFFLINE`），并落地四块改造：① **网络层与连接复用**：`DnsCache`（60s 正缓存 + 5s 短负缓存 + 10min stale-if-error + LRU 上限 64）接入 `NetWorkUtil.Inet4Selector`，新增不受 `HTTP_TRACE` 开关影响的 `NetworkTelemetryInterceptor` 上报全量 RTT 与非取消 IO 失败；`executeWithDoctypeRetry` 区分 DOCTYPE 与纯 IO/超时重试（`GOOD` 最多 2 次、`SLOW`/`OFFLINE` 最多 1 次，配合 capped 指数退避，排除主动取消/TLS/DNS/NoRoute）；`DashPreloadManager` 与 `DashPlaybackProxy` 共享同一媒体 `OkHttpClient` 连接池与 Dispatcher；② **预加载节流**：`VideoPreloadManager` 与 `DashPreloadTrigger` 在 `SLOW`/`OFFLINE` 时暂停预取，蜂窝良好时短视频预取限 1 条、DASH 首片预热限 128 KB；③ **图片弱网降档**：`GlideUtil` 仅对 `LIST`/`DETAIL`（不动 `ZOOM`）在弱网降档至 ≤240w/40q 与 ≤480w/60q 并跳过 300ms 交叉淡入，`CustomGlideModule` 保留双层 `sessionFilter` 与无 `pingInterval`，配置 `ConnectionPool(5, 2min)`、超时收敛为 6s/12s 并上报真实网络跳 RTT；④ **首屏短缓存兜底**：纯 `org.json` + SHA-256 文件名 + 严格账号隔离（`guest` / `mid_<id>`，有登录无 `mid` 拒写）的 `FeedDiskCache`（2min 新鲜 / 6h 弱网兜底、40 条/2MB/20 文件上限、原子写入、坏档自清）接入 `PopularActivity`（存原始列表、读时再过滤屏蔽词）、`PreciousActivity`、`RankingActivity`，刷新失败保留旧列表不清屏。**L0**：`testStandardDebugUnitTest` **6,693/6,693** 通过（0 失败/错误/跳过，含 `WeakNetworkPolicyTest` 10、`DnsCacheTest` 8、`NetWorkRetryTest` 7、`PreloadThrottleTest` 5、`GlideWeakNetworkTest` 10、`FeedDiskCacheTest` 10、`Java8ApiGuardTest` 2、`ConventionGuardTest` 11、`SecurityRedLineTest` 5），双 flavor `:app:assembleDebug` 通过。**未验证（L2，交人工）**：真实弱网/限速/断网/切网场景下的首屏秒开与离线兜底体验、图片清晰度与淡入感受、蜂窝/弱网刷短视频预加载流畅度、以及切换账号后首屏缓存互不串号。
+
+
+
+- **26.12.29 主界面返回菜单（默认关闭，`9805a0795`）**。L1 已验证。Wear OS 5（API 34）用 `am instrument -w` 运行 `MainBackMenuDeviceTest` 和 `ShortVideoMenuReturnTest`，输出 `OK (4 tests)`，退出码 0。覆盖搜索开关、系统返回进菜单再退出、顶栏回原页、文件夹逐级返回、同页区分入口和默认短视频回退。
+
+
+
+- **26.12.29 播放器 3X 锁定胶囊移至顶部**。拖入和待松手时保持等宽，锁定后缩为「解锁」，沿用各状态原有透明度。上拖靠近胶囊时优先锁定，底部字幕无需再上移。未验证：手表上拖锁定、点击恢复原倍速、顶栏和多行字幕的实际显示。
+
+
+
 - **26.12.28 评论区关闭禁用评论按钮**：`ReplyAdapter` 在 `sectionMode.isClosed()`（UP 主关闭 12061 / 当前视频评论功能关闭 12002）时把顶部「写评论」按钮和每条评论的「回复」按钮置灰禁用（`isEnabled=false`、`alpha=0.5`），点击不再进入写评论页；恢复普通状态后重新可用。**L0**：`assembleStandardDebug` 通过；`ReplySectionModeTest`（9）、`ReplyApiTest`（29）、`ConventionGuardTest`（11）、`LayoutAccessibilityTest`（4）全部通过；`compileStandardDebugAndroidTestKotlin` 通过（含新增 `ReplyTargetSwitchTest.closedSectionDisablesWriteAndReplyButtons`）。**L1 未跑**（无模拟器/真机）。**未验证（L2，交人工）**：打开 UP 主关闭评论区视频（如 `BV1cihYzdETK`）或当前视频评论功能关闭视频，确认评论页「写评论」按钮与评论「回复」按钮置灰、点击无反应；恢复普通视频后按钮可用。
 
 - **26.12.28 评论区状态提示（UP 主关闭/视频评论关闭/精选）**：主楼首页状态解析新增 `CLOSED_BY_UP`（服务端 12061），与 `CLOSED`（12002）区分；评论页在列表空态显示「UP主已关闭评论区」或「当前视频的评论功能已关闭」，精选/筛选（`web_selection=true`）时在「写评论」入口下方和写评论页输入框显示服务端 `root_input_text`（缺省退回「评论被up主精选后，对所有人可见」），普通视频的输入引导语不参与判定；视频简介提示同步区分两种关闭原因，写评论失败提示补 12002/12061。**L0**：`assembleStandardDebug` 通过；`ReplySectionModeTest`（9）、`ReplyApiTest`（29）、`ConventionGuardTest`（11）、`LayoutAccessibilityTest`（4）全部通过；`compileStandardDebugAndroidTestKotlin` 通过。**L1 未跑**（无模拟器/真机）。**未验证（L2，交人工）**：打开 UP 主关闭评论区视频（如 `BV1cihYzdETK`）、当前视频评论功能关闭视频与精选评论区视频（如 `BV1ftJ86PEaX`），检查评论页提示文案、写评论入口下方精选提示、进入写评论页后输入框占位文案；切换排序/下拉刷新确认提示不丢，普通视频不出现精选提示。
+
+- **26.12.28 播放器「更多」展开条单侧限宽至屏宽 70%（L0 已验，L2 待真机人工）**：收回 `9fa32a85` 单侧展开占满两列间余宽的做法，改为单侧展开时靠内一侧边缘停在自本侧起算屏宽的 70% 处，并保留坐标换算与防撞保护。`PlayerSideStripPolicy.maxStripWidthPx` 按单侧实际占用（`occupiedPx`）计算 `width * 70 / 100 - occupiedPx` 并与两列间可用空位（`width - occupiedPx - oppositeOccupiedPx - gapPx`）取小，双侧同时展开时各自退回屏幕 50% 中线以内并在中线两侧各退半个间隙；`PlayerControlLayout.updateSideGroupStripMaxWidths` 按左右列实测边界独立赋值，超出部分继续由 `MaxWidthHorizontalScrollView` 横向滚动承载。**L0**：`assembleStandardDebug` / `assembleCoexistDebug` 通过，`PlayerSideStripPolicyTest`（7/7）与 `PlayerUiLayoutTest`（54/54）在双 flavor 均全绿。**未验证（L2，交人工）**：真机方屏与圆屏展开右侧（及双侧）「更多」按钮组，确认单侧展开条左缘停在自右侧起算 70% 处、不顶左列，双侧同开互不重叠，且横滑切换按钮顺手无裁切异常。
+
+
+
+- **26.12.28 新增「3X 锁定」开关**。双版本各 6618 项单测通过。未验证：锁定后关闭开关能否恢复原倍速、隐藏按钮并阻止再次锁定（模拟器未就绪，设备测试已暂停）。
+
+
+
+- **26.12.28 搜索页顶部横滑选择条默认关闭**。L1 已验证，手表模拟器上的 26.12.28.7 共存调试包未设置该项时，搜索页可见控件树中没有 `headerPageSegments`，开启后重新进入可见。
 
 - **26.12.28 播放器边距独立**。L1 已验证：466×466 模拟器共存调试包从设置定位到「播放器边距」，控件树显示上一行为界面边距说明，播放器三格均为 0。未验证：真机横竖屏留白观感。用本次共存调试包在「布局与尺寸」设播放器边距为 4 / 2 / 6，播放视频并切换横竖屏，检查两侧等宽、下方留白大于上方，再归零确认无残留（约 1 分钟）。
 
@@ -33,8 +55,6 @@
   - [ ] **引导与批量操作（2 分钟）**：在新装测试包从引导卡片一键开启，返回后不改纵向，预览并确认。应六项全开、边距横 5 / 上 3 / 下 0，底部不多空一截；一键关闭应全关且三格归零。引导只显示横 5、纵 3 属正常；「布局与尺寸」的恢复默认保留圆屏列表，区别于引导重置。**AI 半自动**：单测验写入，人看回填后的画面。
   - [ ] **播放器与媒体（2 分钟）**：一键关闭后只开播放器控件，重播同一视频，再从「画面与手势」开启内接圆缩放。先是弧形控件配大画面，再缩入圆内；单切媒体项后重进听歌和短视频，表圈进度弧和安全区应随之切换。缩放默认关时四角可能被裁，属正常。**AI 判不了**：看视频四角及控件位置。
   - [ ] **通用页面和列表（2 分钟）**：开通用、关列表，重进长评论滚动，检查操作行、下载和更新页底栏、播放器按钮布局顶栏；有条件再对照系统漏报的圆表与两种伪装页。文字按键应在圆内，边缘渐隐和弧形滚动条仍在；反过来只开列表应只有逐行缩放淡出。停滚后滚动条隐藏正常。**AI 判不了**：看裁切、渐隐与滚动手感。
-
-- **26.12.28 播放器「更多」展开条限宽回屏幕 50% 中线（L0 已验，L2 待真机人工）**：收回 `9fa32a85` 单侧展开占满两列间余宽的做法，恢复「靠中线边缘止步屏宽二分之一」规则并保留坐标换算与防撞保护。`PlayerSideStripPolicy.maxStripWidthPx` 改为按单侧实际占用（`occupiedPx`）计算 `width / 2 - occupiedPx` 并与两列间可用空位（`width - occupiedPx - oppositeOccupiedPx - gapPx`）取小，双侧同时展开时在中线两侧各退半个间隙；`PlayerControlLayout.updateSideGroupStripMaxWidths` 改为左右两侧各自按实测边界独立赋值，超出部分继续由 `MaxWidthHorizontalScrollView` 横向滚动承载。**L0**：`assembleStandardDebug` / `assembleCoexistDebug` 通过，`PlayerSideStripPolicyTest`（7/7）与 `PlayerUiLayoutTest`（54/54）在双 flavor 均全绿。**未验证（L2，交人工）**：真机方屏与圆屏展开右侧（及双侧）「更多」按钮组，确认展开条左缘停在屏幕正中、不挡画面中央，且横滑切换按钮顺手无裁切异常。
 
 - **26.12.27 恢复独立「圆屏列表」开关并解除省电联动（反馈 #838，L0 已验，L2 待真机人工）**：在「界面与外观 → 布局与尺寸」恢复独立的 `ui_round_list_effect` 开关与搜索落点（`AppearanceTree` / `SettingGroupActivity`），与「圆屏适配」及省电模式解耦；`RoundListPreferences` 保留旧显式真/假值，仅缺键时按当前圆屏适配状态初始化一次并落盘；`RoundListEffect` 与 `RoundChoiceListOverlay` 将满圆结构（视口、渐隐、弧形滚动条）与逐行曲率/淡出分离，方屏单独开启「圆屏列表」同样生效且不改动顶栏/视口；`SettingsTransfer` 支持跨设备迁移独立列表偏好。**未验证（L2，交人工）**：真机圆/方屏分别验收「圆屏适配 × 圆屏列表 × 省电模式」组合下的顶栏透明、边缘渐隐与逐行曲率滚动手感。
 
@@ -93,6 +113,8 @@
 - **26.12.26 点播回环慢线续传**：最后一条仍在送数据的线路不因低速被中断；仅在不同可用主机已返回相同总长度、准确偏移及首字节时交接。合成 HTTP 回环验证，旧版弱网手表的真实音画待复测。
 
 - **26.12.25 自动发现外置 SD 卡缓存，并移除播放器主线程扫盘（L0 已验，L2 待真机人工）**：① `util/ExternalCacheRoots.kt` 改为遍历所有挂载存储卷（主卷 + 通过 `getExternalFilesDirs(null)` 与 API 21+ `externalMediaDirs` 经 `SharedFilePolicy.volumeRoots()` 反推出的外置卷根，按 `canonicalPath` 去重），各卷仅扫 `Android/media/<包名形态>` 与有权限时的 `Android/data/<pkg>/files...`；抽出纯文件系统方法 `candidateRootsIn()` 便于 JVM 单测，新增 `ExternalCacheRootsVolumesTest`（4 例，覆盖多卷枚举、exclude 只排本机根、重复卷去重、无/有全盘权限与非法目录）。② `activity/player/PlayerActivity.kt` 为 `externalCacheRootPaths` 加 `@Volatile` 并新增 `@Volatile externalCacheRootsLoading`（总行数 1,995，仍在 2,000 行上限内）；`activity/player/PlayerWatchHistory.kt` 新增后台 `prefetchExternalCacheRoots()`，`isUnderExternalCacheRoot()` 在缓存未就绪时不再于主线程扫盘，改为触发预热并保守跳过本次写盘；`activity/player/PlayerStartup.kt` 在本地视频起播且非本机下载根时提前预热。**L0**：`:app:assembleDebug`（`standard` / `coexist` 双 flavor）通过，`ExternalCacheRootsPackageNameTest`（8 例）与 `ExternalCacheRootsVolumesTest`（4 例）在双 flavor 各 12/12 通过。**未验证（L2，交人工）**：插着外置 SD 卡且主下载路径仍在内部存储时，进缓存页能否自动列出 SD 卡 `Android/media/<包名>` 里的只读缓存条目、首次扫描与滑动是否流畅不卡主线程、从混合合集播放 SD 卡分 P 退出时不会误写对方目录。
+
+- **26.12.29 评论列表表冠同向反跳及迟到自动补焦（反馈 #874/#887）**。仅评论列表取消每格滚动后的抢焦；详情页自动补焦只选阅读容器，保留默认子项焦点导航。L1 已验证：离线真实 `ReplyAdapter`/`RotaryRecyclerView` 混合长短评论，兼容模式开关、系统优先、圆屏列表开关五组连续同向/快速/反向与等待均通过；旧主动路径可反向消费，旧迟到补焦从 +896px 自动回拉 549–591px，新实现保持 +896px。未验证：原 API36 三星手表现场与异步图片重排；页面级表冠兜底旧代码未复现反跳，不据此宣称所有原因均已排除。
 
 - **26.12.25 视频详情切页后表冠滚动（反馈 #778）**。切页停稳后为当前页补焦，页面未就绪时最多重试 4 次。非兼容路径小于 12 像素的位移直接滚动，较大位移保留平滑动画。诊断日志按原因分别限次。
   - **未验证：真机评论与相关推荐的表冠响应。** 进入视频详情，在简介、评论、相关推荐之间来回切换，分别在加载中和加载完成后慢转、快转，确认仅当前页滚动，返回前一页时位置未被改动。兼容模式开关分别复测。

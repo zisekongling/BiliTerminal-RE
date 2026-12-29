@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
+import com.RobinNotBad.BiliClient.activity.base.MainBackHandler
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
 import com.RobinNotBad.BiliClient.activity.follow.FollowActivity
 import com.RobinNotBad.BiliClient.activity.live.RecommendLiveActivity
@@ -83,6 +84,7 @@ class MenuActivity : BaseActivity() {
     override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
     private var from: String? = null
+    private val mainBack = MainBackHandler(this)
 
     /** 「动态」「消息」两项跟着未读数变；其余项建完就不再动。折叠区里的同名项不登记（同时只能有一个实例）。 */
     private var dynamicItem: MenuItem? = null
@@ -1416,6 +1418,10 @@ class MenuActivity : BaseActivity() {
     private fun exitAppCompletely() {
         finishAffinity()
         android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
+    override fun onBackPressed() {
+        if (!mainBack.handle()) super.onBackPressed()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

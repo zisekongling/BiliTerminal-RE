@@ -20,6 +20,7 @@ class SearchHistoryAdapter(
 
     var longClickListener: OnItemLongClickListener? = null
     var clickListener: OnItemClickListener? = null
+    var deleteClickListener: OnItemClickListener? = null
 
     fun setOnLongClickListener(listener: OnItemLongClickListener) {
         this.longClickListener = listener
@@ -29,9 +30,13 @@ class SearchHistoryAdapter(
         this.clickListener = listener
     }
 
+    fun setOnDeleteClickListener(listener: OnItemClickListener) {
+        this.deleteClickListener = listener
+    }
+
     @NonNull
     override fun onCreateViewHolder(@NonNull parent: ViewGroup, viewType: Int): BtnListHolder {
-        val view = LayoutInflater.from(this.context).inflate(R.layout.cell_choose, parent, false)
+        val view = LayoutInflater.from(this.context).inflate(R.layout.cell_search_history_bar, parent, false)
         return BtnListHolder(view)
     }
 
@@ -58,14 +63,22 @@ class SearchHistoryAdapter(
             listener.onItemLongClick(pos)
             true
         }
+
+        holder.deleteBtn.setOnClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos == RecyclerView.NO_POSITION || pos >= historyList.size)
+                return@setOnClickListener
+            deleteClickListener?.onItemClick(pos)
+        }
     }
 
     override fun getItemCount(): Int {
-        return if (historyList != null) historyList.size else 0
+        return historyList.size
     }
 
     class BtnListHolder(@NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {
         val text_view: TextView = itemView.findViewById(R.id.text)
+        val deleteBtn: View = itemView.findViewById(R.id.btn_history_delete)
 
         fun show(text: String) {
             text_view.text = StringUtil.htmlToString(text)

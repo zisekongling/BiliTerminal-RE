@@ -641,6 +641,10 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResou
             extra = extra
         )
     )
+    if (isLiveMode) {
+        // 正式版反馈也能看出是否经过回环，地址与签名都不落在这一条日志里。
+        Logu.e("ijk-err", "live transport=" + if (vodRouting.proxy != null) "loopback-flv" else "direct")
+    }
 
     if (!destroyed) {
         runOnUiThread {

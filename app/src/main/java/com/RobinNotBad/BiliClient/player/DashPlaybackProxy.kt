@@ -6,6 +6,7 @@ import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import okio.ByteString
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.File
@@ -51,8 +52,14 @@ class DashPlaybackProxy(
     val muxed: Boolean = false,
     client: OkHttpClient? = null,
     private val resumeMs: Long = 0L,
-    cacheDir: File? = null
+    cacheDir: File? = null,
+    private val liveFlv: Boolean = false
 ) : Closeable {
+    /** 保留既有点播 Java 调用签名，直播模式只能通过新增参数显式开启。 */
+    constructor(video: List<String>, audio: List<String>, durationMs: Long, cookies: String?,
+                preload: DashPreload?, muxed: Boolean, client: OkHttpClient?, resumeMs: Long, cacheDir: File?) :
+        this(video, audio, durationMs, cookies, preload, muxed, client, resumeMs, cacheDir, false)
+
     private val http = client ?: sharedMediaClient()
     private val ownsPool = false
     private val activeCalls = mutableSetOf<Call>()
@@ -87,9 +94,9 @@ class DashPlaybackProxy(
         override fun toString() = type
     }
 
-    private val video = Track("video", video, preload?.videoTotal ?: -1L, preload?.videoPrefix)
+    private val video = Track(if (liveFlv) "live-flv" else "video", video, preload?.videoTotal ?: -1L, preload?.videoPrefix)
     private val audio = Track("audio", audio, preload?.audioTotal ?: -1L, preload?.audioPrefix)
-    private val readAhead = cacheDir?.let { DashReadAheadCache(it) }
+    private val readAhead = cacheDir?.takeUnless { liveFlv }?.let { DashReadAheadCache(it) }
 
     /** 只交接已完整读入的首片，连接、播放器和后台预读仍归旧代理。 */
     internal fun snapshot() = DashPreload(video.snapshot(), audio.snapshot())
@@ -118,6 +125,7 @@ class DashPlaybackProxy(
     }
 
     fun url(compat: Boolean = false): String = base + when {
+        liveFlv -> "video.flv"
         muxed -> "video.mp4"
         compat -> "index.m3u8"
         else -> "manifest.mpd"
@@ -130,6 +138,7 @@ class DashPlaybackProxy(
         val result = ArrayList<HttpUrl>()
         for (raw in urls) {
             var url: HttpUrl = HttpUrl.parse(raw) ?: continue
+            if (liveFlv && !canRelayLiveFlv(raw)) continue
             // 与单文件链路一致：B 站自有域上的明文地址升到 https，Cookie 只发 secure 地址。
             if (!url.isHttps && NetWorkUtil.isBilibiliHost(url.host())) {
                 url = url.newBuilder().scheme("https").build()
@@ -181,6 +190,7 @@ class DashPlaybackProxy(
                     i++
                 }
                 when {
+                    liveFlv -> if (resource == "video.flv") forwardLiveFlv(range, out)
                     resource == "video.mp4" -> forward(video, range, out)
                     muxed -> return
                     resource == "audio.m4a" -> forward(audio, range, out)
@@ -297,7 +307,7 @@ class DashPlaybackProxy(
         var u = url
         var hop = 0
         while (hop <= 3) {
-            if (server.isClosed) return null
+            if (server.isClosed || (liveFlv && !liveFlvHopAllowed(u))) return null
             val call = http.newCall(mediaRequest(u, range, cookies))
             synchronized(activeCalls) {
                 if (server.isClosed) return null
@@ -308,7 +318,7 @@ class DashPlaybackProxy(
             try {
                 onCall?.invoke(call)
                 response = call.execute()
-                if ((response.code() == 200 || response.code() == 206) && hasMediaBytes(response)) {
+                if ((response.code() == 200 || (!liveFlv && response.code() == 206)) && hasMediaBytes(response)) {
                     val opened = if (response.code() == 200) {
                         OpenResult(response, call, u, url.host(), 0L, response.body()?.contentLength() ?: -1L)
                     } else {
@@ -325,7 +335,8 @@ class DashPlaybackProxy(
                 }
                 val location = response.header("Location")
                 val next = if (response.isRedirect && location != null) u.resolve(location) else null
-                if (next == null || !next.isHttps || !NetWorkUtil.isBilibiliHost(next.host())) {
+                if (next == null || !next.isHttps || !NetWorkUtil.isBilibiliHost(next.host()) ||
+                    (liveFlv && !liveFlvHopAllowed(next))) {
                     Logu.w("ijk-proxy", "$track HTTP ${response.code()}")
                     return null
                 }
@@ -436,6 +447,40 @@ class DashPlaybackProxy(
         }
         if (winner == null) return openSequential(range, track, started)
         return select(track, winner.first, winner.second, started)
+    }
+
+    /**
+     * 直播是实时、不可定位的长流。IJK 可能附带 bytes=0-，但 CDN 不接受静态首字节探测，
+     * 因此只做一次不带 Range 的 GET，保留原 URL 签名。不同 CDN 由播放器既有错误预算切换，
+     * 不把另一场/另一时刻的流拼在此连接内。监听和上游 Call 仍由本实例负责释放。
+     */
+    private fun forwardLiveFlv(range: String?, out: OutputStream) {
+        if (MediaRange.parse(range)?.start != 0L) {
+            write(out, "HTTP/1.1 416 Range Not Satisfiable\r\nConnection: close\r\n\r\n")
+            return
+        }
+        val origin = video.sources.firstOrNull()
+        val opened = origin?.let { openOne(it, null, video) }
+        if (opened == null) {
+            write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+            return
+        }
+        opened.use {
+            val body = it.response.body()
+            // 检查真实 FLV 文件头而不是信任 Content-Type：拦截防盗链 HTML、HLS 等错误载体。
+            val valid = try {
+                body?.source()?.rangeEquals(0, ByteString.encodeUtf8("FLV")) == true
+            } catch (_: IOException) { false }
+            if (!valid) {
+                Logu.w("ijk-proxy", "live FLV 响应不是 FLV")
+                write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+                return
+            }
+            Logu.i("ijk-proxy", "live FLV HTTP 200")
+            write(out, "HTTP/1.1 200 OK\r\nContent-Type: video/x-flv\r\nConnection: close\r\nAccept-Ranges: none\r\n\r\n")
+            // 不伪造总长度、不预读、不写盘、不用 Range。在 EOF/网络错误时让既有播放器恢复策略处理。
+            copyPlain(body!!.byteStream(), out)
+        }
     }
 
     private fun forward(track: Track, range: String?, out: OutputStream) {
@@ -701,7 +746,7 @@ class DashPlaybackProxy(
         @Volatile
         private var sharedMediaClientField: OkHttpClient? = null
 
-        private fun sharedMediaClient(): OkHttpClient {
+        internal fun sharedMediaClient(): OkHttpClient {
             sharedMediaClientField?.let { return it }
             synchronized(this) {
                 return sharedMediaClientField ?: mediaClient().also { sharedMediaClientField = it }

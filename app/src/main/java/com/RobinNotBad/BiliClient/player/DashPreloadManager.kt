@@ -3,10 +3,8 @@ package com.RobinNotBad.BiliClient.player
 import android.os.SystemClock
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
-import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import java.io.IOException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -27,10 +25,8 @@ internal object DashPreloadManager {
     private val requests = DashRequests(SystemClock::elapsedRealtime, DashRequest::fetch)
     private val prefixSlots = Semaphore(4)
     private val client by lazy {
-        NetWorkUtil.setOkHttpSsl(OkHttpClient.Builder())
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .dns(NetWorkUtil.Inet4Selector())
+        // 复用播放代理的 ConnectionPool 与 Dispatcher，首片预热建立的 TCP/TLS 连接可直接给播放代理复用。
+        DashPlaybackProxy.sharedMediaClient().newBuilder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
             .build()
@@ -44,8 +40,8 @@ internal object DashPreloadManager {
         return DashSelection(catalog, preload)
     }
 
-    /** 跳转页并发准备清单。只有开启列表预热时才额外下载首片。 */
-    fun prepare(request: DashRequest, warmPrefixes: Boolean = false) {
+    /** 跳转页并发准备清单。只有开启列表预热时才额外下载首片；maxChunkBytes > 0 时用于蜂窝等场景限流。 */
+    fun prepare(request: DashRequest, warmPrefixes: Boolean = false, maxChunkBytes: Int = -1) {
         if (request.source.aid <= 0 || request.source.cid <= 0) return
         val entry = requests.reserve(request) ?: return
         CenterThreadPool.run {
@@ -53,9 +49,12 @@ internal object DashPreloadManager {
             try {
                 val tracks = entry.resolve().selected
                 if (tracks != null && warmPrefixes && requests.owns(entry) && DashSettings.preloadEnabled()) {
-                    val chunk = DashSettings.preloadChunkBytes()
-                    warm(entry, tracks.videos.first(), chunk) { entry.video = it }
-                    warm(entry, tracks.audios.first(), chunk) { entry.audio = it }
+                    val defaultChunk = DashSettings.preloadChunkBytes()
+                    val chunk = if (maxChunkBytes > 0) minOf(defaultChunk, maxChunkBytes) else defaultChunk
+                    if (chunk > 0) {
+                        warm(entry, tracks.videos.first(), chunk) { entry.video = it }
+                        warm(entry, tracks.audios.first(), chunk) { entry.audio = it }
+                    }
                 }
             } catch (e: Exception) {
                 requests.discard(entry)

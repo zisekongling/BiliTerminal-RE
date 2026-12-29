@@ -118,7 +118,7 @@ object SettingsTransfer {
         put(SharedPreferencesUtil.SEARCH_CATEGORY_SORT, Entry(c, ::searchOrder))
 
         bool(p, SettingsKeys.PLAYER_LONGCLICK, SettingsKeys.PLAYER_DOUBLETAP_SEEK,
-            SettingsKeys.PLAYER_LONGPRESS_SWITCH, SettingsKeys.PLAYER_SWIPE_LEVELS,
+            SettingsKeys.PLAYER_LONGPRESS_SWITCH, SettingsKeys.PLAYER_SPEED_LOCK, SettingsKeys.PLAYER_SWIPE_LEVELS,
             SettingsKeys.PLAYER_SWIPE_SEEK, SettingsKeys.PLAYER_SEEK_DAMPING,
             SettingsKeys.PLAYER_BACK_KEY_EXIT, SettingsKeys.PLAYER_DOUBLETAP_RESTORE_SCREEN,
             SettingsKeys.PLAYER_FROM_LAST, SettingsKeys.PLAYER_SHOW_ONLINE, SettingsKeys.PLAYER_SCALE,

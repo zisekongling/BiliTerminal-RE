@@ -534,7 +534,39 @@
 
     <!-- 本次版本更新日志（展示在关于页，与历史日志区分） -->
     <string-array name="update_log_current">
-        <item>【26.12.28 本次更新】</item>
+        <item>【26.12.29 本次更新】</item>
+        <item>1、新增「主界面返回菜单」开关（默认关闭）：开启后，在任一一级主界面按返回打开菜单，在菜单内再按返回退出应用；点击菜单顶栏可回到原页面。子页面仍逐级返回，多选或面板打开时优先收起。</item>
+        <item>2、修复三倍速锁定提示遮挡字幕的问题：将锁定胶囊移至屏幕顶部居中，长按三倍速后向上拖入即可锁定，锁定后胶囊收窄为「解锁」，点击即可恢复原倍速。</item>
+        <item>3、修复部分直播间官方 FLV 线路无法正常播放的问题，并调整失败重试顺序，确保自动重试时能够尝试 HLS 备用线路。</item>
+        <item>4、修复在设置中编辑数字后按回车可能闪退的问题：下一项无法获得焦点时保持当前输入框焦点，正常可聚焦时仍前进到下一项。</item>
+        <item>5、修复发布动态时选择图片可能导致闪退的问题，并避免恢复页面时无效图片项引发异常。</item>
+        <item>6、优化严格 Material 3 风格下的分段胶囊与横向标签栏：修复选中状态对比度低及轨道圆角被裁切的问题，并统一收紧横向分段条高度。</item>
+        <item>7、优化搜索页面的搜索历史：标题与「清空」改为同行，历史记录改为每条独立圆角横条并支持右侧删除（保留长按删除）；液态玻璃和壁纸模式下，顶栏增加自适应渐变衬底以提升可读性。</item>
+        <item>8、优化收藏夹页面布局：收藏夹视频列表的搜索与排序合并为单行紧凑胶囊工具栏，排序改为单选弹窗，随列表滚动自动收起，多选入口补充主题衬底；收藏夹管理页将名称编辑区统一置于顶部，默认收藏夹保持原有只读行为。</item>
+    </string-array>
+
+    <!-- 历史更新日志（按日期分组，## 开头为日期标题，之后为当日日志条目） -->
+    <string-array name="update_history_log">
+        <item>## 2026-12-29</item>
+        <item>1、修复连续同向转动表冠时评论列表反向跳动，以及页面自动补焦时评论自行滚动的问题。</item>
+        <item>2、修复圆屏下载列表多选操作栏与进度浮层重叠的问题。极小屏幕多选时暂时隐藏进度，退出多选后恢复。</item>
+        <item>3、修复在设置中搜索“夜深了”提醒时跳转错误的问题，现可直接定位到通用偏好中的原有开关。</item>
+        <item>4、修复圆屏搜索排序按钮超出屏幕，以及严格 Material 3 风格下用户投稿搜索文字与排序按钮重叠的问题。</item>
+        <item>5、修复多账号下媒体播放账号的会员状态判断错误，优先使用官方播放。</item>
+        <item>6、将播放器侧边“更多”展开条的单侧最大宽度调至屏幕宽度的 70%。</item>
+        <item>## 2026-12-28</item>
+        <item>26.12.28.8</item>
+        <item>1、重构圆屏适配设置，圆屏列表可单独开关</item>
+        <item>2、新增独立的播放器边距bug修复</item>
+        <item>3、播放器按钮尺寸回退</item>
+        <item>4、优化圆屏弹窗、顶栏、底栏及图片查看器布局，减少边缘遮挡。</item>
+        <item>5、优化液态玻璃视觉效果、列表渐隐及非线性回弹动画。</item>
+        <item>6、关闭3X锁定的底部按钮设置</item>
+        <item>7、修复部分视频缓存失败、重复下载及番剧缓存异常的问题。</item>
+        <item>8、修复收藏状态显示错误、点赞消息加载失败及评论链接识别异常等问题。</item>
+        <item>9、优化短视频、推荐、评论、私信及图片加载性能，降低内存占用。</item>
+        <item>10、修复其他已知问题，提升运行稳定性。</item>
+        <item>26.12.28</item>
         <item>本次为稳定版更新，合并此前所有测试版本的新增功能、优化及问题修复。感谢各位用户在测试期间提供的反馈与建议。</item>
         <item>1、本轮自 12 月 15 日以来共收到 191 条新增用户反馈。截至本次更新，应用内累计收到 736 条用户反馈，已回复 728 条，并根据反馈及崩溃报告集中修复了大量问题。</item>
         <item>一、全新的界面与外观</item>
@@ -763,10 +795,6 @@
         <item>212、优化列表卡片复用及页面加载动画，缩短进入页面后等待内容显示的时间。</item>
         <item>213、优化播放器、直播、听歌、弹幕及下载任务退出后的资源释放，减少不必要的后台占用。</item>
         <item>214、修复其他已知问题，提升应用运行稳定性及低配置手表的使用体验。</item>
-    </string-array>
-
-    <!-- 历史更新日志（按日期分组，## 开头为日期标题，之后为当日日志条目） -->
-    <string-array name="update_history_log">
         <item>## 2026-12-24</item>
         <item>测试版任务合并归档：01～48 为 Beta 6 与 Beta 7 共用任务，49～54 为 Beta 7 新增任务。</item>
         <item>请优先完成重点测试任务，无需全部完成。反馈时请注明任务编号、设备型号、系统版本、复现步骤及实际表现，有条件的请附上截图或录屏。</item>
@@ -3755,6 +3783,8 @@
     <!-- ==================== 播放器：#61 长按倍速档位 / #83 分P 续播 ==================== -->
     <!-- 设置项名：与既有的「长按倍速」开关区分开，那一项管开关、这一项管倍率 -->
     <string name="setting_player_longpress_speed_name">长按倍速档位</string>
+    <string name="setting_player_speed_lock">3X 锁定</string>
+    <string name="desc_player_speed_lock">长按加速到 3 倍时，拖到顶部按钮松手即可锁定。关闭后隐藏按钮，长按仍可临时加速。</string>
     <string name="setting_player_longpress_speed_desc">长按画面加速时使用的倍率（弹幕一起加速），默认 3.0x</string>
     <!-- %1$d 是分P 序号（从 1 开始） -->
     <string name="msg_player_resume_page">继续播放第 %1$d P</string>
@@ -3770,12 +3800,12 @@
     <string name="player_seek_cancel">取消</string>
     <string name="player_seek_cancel_release">松开取消</string>
     <string name="player_seek_cancelled">已取消调整</string>
-    <!-- 锁定 3 倍速：长按 3X 时拖到底部胶囊上松手锁定，常驻后点击解除及拒绝调速提示 -->
+    <!-- 锁定 3 倍速：长按 3X 时拖到顶部胶囊上松手锁定，常驻后点击解除及拒绝调速提示 -->
     <string name="player_speed_lock_offer">拖到这里锁定3X</string>
     <string name="player_speed_lock_release">松手锁定3X</string>
-    <string name="player_speed_lock_active">点我解除3X锁定</string>
+    <string name="player_speed_lock_active">解锁</string>
     <string name="player_speed_lock_cancelled">已取消 3X 锁定</string>
-    <string name="msg_player_speed_lock_rejected">3X 已锁定，点底部「点我解除3X锁定」可解除</string>
+    <string name="msg_player_speed_lock_rejected">3X 已锁定，点顶部「解锁」恢复原倍速</string>
     <!-- 横划调进度浮层（矮屏优化）：上排相对起点的加减秒数，中排进度条，下排目标时间与百分比 -->
     <string name="player_seek_delta_forward">+%1$d 秒</string>
     <string name="player_seek_delta_backward">-%1$d 秒</string>
@@ -4656,11 +4686,13 @@
     <string name="btn_battery_ignore">忽略</string>
 
 
+    <string name="setting_back_to_menu">主界面返回菜单</string>
+    <string name="desc_back_to_menu">在任一主界面按返回打开菜单，在菜单按返回退出应用。点菜单顶栏可回到原页。</string>
     <!-- 26.12.09 主页面返回退出保护与退后台（反馈 #502） -->
     <string name="setting_back_double_exit">双击返回退出</string>
-    <string name="desc_back_double_exit">在主页面按返回时需 2 秒内连按两次才离开应用，减少误触退出。\n注：仅对返回键及模拟返回键的右滑生效，部分手表系统自带的窗口右滑返回可能不触发二次确认。</string>
+    <string name="desc_back_double_exit">在主界面需 2 秒内连按两次返回才离开应用。开启「主界面返回菜单」后，在菜单内双击返回退出。\n仅对返回键及模拟返回键的右滑生效，部分手表的系统右滑可能跳过确认。</string>
     <string name="setting_exit_to_background">退出到后台不关闭</string>
-    <string name="desc_exit_to_background">在主页面按返回时退回桌面并保留当前页面，下次打开不重置列表（被系统回收后推荐页仍可点「回到上一批」找回）。需要彻底关闭可在菜单中点「退出」。</string>
+    <string name="desc_exit_to_background">按返回退出时退回桌面并保留当前页面，下次打开不重置列表（被系统回收后推荐页仍可点「回到上一批」找回）。需要彻底关闭可在菜单中点「退出」。</string>
     <string name="msg_back_double_exit">再按一次返回退出应用</string>
     <string name="msg_back_double_to_background">再按一次返回退到后台</string>
 
@@ -5085,7 +5117,7 @@
     <string name="player_guide_play">点一下开始或继续播放。</string>
     <string name="player_guide_pause">暂停在当前画面，再点继续播放。</string>
     <string name="player_guide_lock">锁住触屏以免误碰。需要操作时，调出锁形按钮解锁。</string>
-    <string name="player_guide_speed">点当前倍速选速度，长按可输入数值。选「锁定 3X」可持续三倍速，点底部「3X·锁定中」恢复原速。</string>
+    <string name="player_guide_speed">点当前倍速选速度，长按可输入数值。长按画面进入三倍速，拖到顶部胶囊松手锁定，点「解锁」恢复原倍速。</string>
     <string name="player_guide_danmaku">显示或隐藏弹幕。弹幕太多被跳过时，点一下可主动加载。</string>
     <string name="player_guide_rotate">旋转视频画面，方便换个方向看。</string>
     <string name="player_guide_danmaku_send">在当前播放位置发弹幕，发送前需要登录。</string>
@@ -5197,6 +5229,12 @@
     <string name="setting_round_image">图片查看器按钮优化</string>
     <string name="desc_round_image">看图时页码移到顶栏，下载键移到底部正中。未单独设置时跟随通用。</string>
     <string name="setting_round_player_video_fit">视频画面内接圆缩放</string>
-    <string name="desc_round_player_video_fit">普通播放器按直径等于屏宽的圆内接矩形缩小初始画面，避免四角被圆表盘裁切；关闭时按方框铺满更大画面（默认关闭）。</string>
+    <string name="desc_round_player_video_fit">普通播放器按直径等于可用画面区域短边的圆内接矩形缩小初始画面，避免四角被圆表盘裁切；关闭时按方框铺满更大画面（默认关闭）。</string>
     <string name="round_video_fit_keywords">圆屏 视频缩放 内接圆 裁角 铺满 全屏 画面大小</string>
+    <string name="search_history_title">搜索历史</string>
+    <string name="search_history_delete">删除此条历史</string>
+    <string name="fav_sort_dialog_title">排序方式</string>
+    <string name="fav_sort_chip_fmt">%1$s ▾</string>
+    <string name="fav_search_short">搜索</string>
+    <string name="fav_default_badge">默认</string>
 </resources>

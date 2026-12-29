@@ -59,6 +59,15 @@ object RoundChoiceListOverlay {
 
     // 临时分离不会注销挂载监听，保留弱键以免重新挂载时重复安装。
     private val owned = WeakHashMap<View, Boolean>()
+    // 页面可撤销的浮层留白（下载总进度）；独立于视口首次记录的基础 padding。
+    private val floatingBottomInsets = WeakHashMap<View, Int>()
+
+    internal fun setFloatingBottomInset(view: RecyclerView, insetPx: Int) {
+        val inset = insetPx.coerceAtLeast(0)
+        if ((floatingBottomInsets[view] ?: 0) == inset) return
+        if (inset == 0) floatingBottomInsets.remove(view) else floatingBottomInsets[view] = inset
+        view.requestLayout()
+    }
 
     /** 该容器是否已由本叠加层接管（供 `RoundListEffect` 跳过，避免双重缩放）。 */
     fun owns(view: View): Boolean = owned.containsKey(view)
@@ -743,14 +752,16 @@ object RoundChoiceListOverlay {
                 bottom += ancestor.top
                 ancestor = ancestor.parent as? View
             }
-            // 缓存操作栏的紧凑文字在小字号时可能不足 12dp，却仍是固定的可点击栏。
+            // 缓存及通用多选操作栏的小字号可能不足 12dp，却仍是固定的可点击栏。
             // 不能把它误当成列表自身的留白，把内容底内距撤掉后整条栏会贴到圆的最窄处。
             // 收放动画真正压到 0 高度后，才继续走无固定栏的满圆列表路径。
             val listColumn = swipe?.parent as? ViewGroup
-            val cacheBar = listColumn?.findViewById<View>(R.id.multiSelectBar)
-            val hasCacheBar = cacheBar != null && cacheBar.parent === listColumn &&
-                cacheBar.visibility == View.VISIBLE && cacheBar.height > 0
-            val fixedBottom = hasCacheBar || parent.height - bottom > ToolsUtil.dp2px(12f)
+            fun hasActionBar(id: Int): Boolean {
+                val bar = listColumn?.findViewById<View>(id)
+                return bar != null && bar.parent === listColumn && bar.visibility == View.VISIBLE && bar.height > 0
+            }
+            val fixedBottom = hasActionBar(R.id.multiSelectBar) || hasActionBar(R.id.manageBar) ||
+                parent.height - bottom > ToolsUtil.dp2px(12f)
             val inset = (activity as? BaseActivity)?.prepareRoundViewport(parent, top, fixedBottom) ?: 0
             val edges = RoundListEffectMath.edges(
                 parent.height, title, view.resources.displayMetrics.density, fixedBottom, view is RecyclerView
@@ -761,7 +772,7 @@ object RoundChoiceListOverlay {
                 val left = side ?: view.paddingLeft
                 val right = side ?: view.paddingRight
                 val start = maxOf(originalTop, edges.start)
-                val end = maxOf(originalBottom, edges.end, inset)
+                val end = maxOf(originalBottom, edges.end, inset, floatingBottomInsets[view] ?: 0)
                 if (left != view.paddingLeft || start != view.paddingTop ||
                     right != view.paddingRight || end != view.paddingBottom) {
                     view.setPadding(left, start, right, end)

@@ -1155,6 +1155,31 @@ object OptionalFeatures {
     }
 
     /**
+     * 收藏夹管理页中默认收藏夹的可选名称编辑挂点；返回 true 表示可选实现已接管。
+     *
+     * 公开构建恒为 false：保持默认收藏夹只读状态，不暴露任何可选实现细节。
+     */
+    fun attachFavoriteFolderRenameEditor(
+        activity: Activity,
+        mediaId: Long,
+        titleInput: android.widget.EditText,
+        saveButton: android.view.View,
+        onSaved: Runnable
+    ): Boolean = try {
+        holder?.getMethod(
+            "attachFavoriteFolderRenameEditor",
+            Activity::class.java,
+            java.lang.Long.TYPE,
+            android.widget.EditText::class.java,
+            android.view.View::class.java,
+            Runnable::class.java
+        )?.invoke(null, activity, mediaId, titleInput, saveButton, onSaved) as? Boolean ?: false
+    } catch (e: Throwable) {
+        Logu.w("OptionalFeatures", "attachFavoriteFolderRenameEditor failed: " + e.message)
+        false
+    }
+
+    /**
      * 「合集详情」页顶栏的动作位；私有侧认领后自己放控件，返回 true。
      *
      * 公开构建恒为 false：动作位保持隐藏，顶栏与没有这些功能时完全一致。

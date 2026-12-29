@@ -53,6 +53,8 @@ import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import com.RobinNotBad.BiliClient.player.PlayerNewUiController
 import com.RobinNotBad.BiliClient.player.PlayerSeekCancelHitPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
+import com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicy
+import com.RobinNotBad.BiliClient.player.refreshSpeedLockSetting
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
@@ -866,9 +868,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var pendingDoubleTap: Runnable? = null
     internal var doubleTapDueAt = 0L
     internal var onLongClick: Boolean = false
-    /** 当前这一轮长按实际使用的倍速；只有它是 3.0 时才允许拖到底部胶囊锁定。 */
+    /** 当前这一轮长按实际使用的倍速；只有它是 3.0 时才允许拖到顶部胶囊锁定。 */
     internal var longPressBoostSpeed: Float = 0f
-    /** 长按 3X 期间，手指是否正压在底部锁定胶囊上。 */
+    internal var speedLockEnabled = PlayerSpeedLockPolicy.DEFAULT_ENABLED
+    /** 长按 3X 期间，手指是否正压在顶部锁定胶囊上。 */
     internal var speedLockHovering: Boolean = false
 
     // ==================== 缩放诊断（反馈 #128 / #102） ====================
@@ -1673,6 +1676,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 系统边缘请求可即时更新；不要为了改窗口主题而中断并重启正在播放的视频。
         rightSwipeBack.update(window, RightSwipeBack.isBlocked())
         refreshQuickScaleSettings()
+        refreshSpeedLockSetting()
     }
 
     override fun onStop() = onStopImpl { super.onStop() }

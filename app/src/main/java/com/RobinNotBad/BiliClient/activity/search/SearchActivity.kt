@@ -35,6 +35,7 @@ import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.SearchHistoryAdapter
 import com.RobinNotBad.BiliClient.adapter.SearchSuggestionsAdapter
 import com.RobinNotBad.BiliClient.api.SearchApi
+import com.RobinNotBad.BiliClient.ui.widget.RoundSearchBar
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.SearchHistoryStore
 import com.RobinNotBad.BiliClient.util.SearchKeywordCleaner
@@ -52,7 +53,8 @@ class SearchActivity : InstanceActivity() {
     private lateinit var historyRecyclerview: RecyclerView
     private lateinit var suggestionsRecyclerview: RecyclerView
 
-    /** 历史浮层右上角的「清空」入口（26.11.11 反馈 #123：只有长按删单条，没有一键清空）。 */
+    /** 历史区头部（左「搜索历史」标题 + 右「清空」入口），跟着历史浮层与记录条数一起显隐。 */
+    private lateinit var historyHeader: View
     private lateinit var historyClearButton: TextView
     lateinit var searchHistoryAdapter: SearchHistoryAdapter
     lateinit var searchSuggestionsAdapter: SearchSuggestionsAdapter
@@ -141,12 +143,30 @@ class SearchActivity : InstanceActivity() {
             val searchBtn = findViewById<View>(R.id.search)
             keywordInput = findViewById(R.id.keywordInput)
             searchBar = findViewById(R.id.searchbar)
+            RoundSearchBar.install(this, searchBar)
             categoryStrip = PageSegmentStrip(findViewById(R.id.headerPageSegments))
             historyRecyclerview = findViewById(R.id.history_recyclerview)
             suggestionsRecyclerview = findViewById(R.id.suggestions_recyclerview)
-            WearShapes.search(keywordInput, historyRecyclerview, suggestionsRecyclerview)
+            // 历史区已改为每条独立圆角横条，不再给整个 RecyclerView 套大底板背景
+            WearShapes.search(keywordInput, suggestionsRecyclerview)
+            historyHeader = findViewById(R.id.history_header)
             historyClearButton = findViewById(R.id.history_clear_button)
             historyClearButton.setOnClickListener { showClearHistoryConfirm() }
+            if (com.RobinNotBad.BiliClient.ui.appearance.UiStyle.isLiquid()) {
+                val topBar = findViewById<View>(R.id.top)
+                val nightMask = resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                val isLight = nightMask == android.content.res.Configuration.UI_MODE_NIGHT_NO
+                val scrimColors = if (isLight) {
+                    intArrayOf(0xC8FFFFFF.toInt(), 0x70FFFFFF, 0x00FFFFFF)
+                } else {
+                    intArrayOf(0x88000000.toInt(), 0x38000000, 0x00000000)
+                }
+                topBar?.background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    scrimColors
+                )
+            }
 
             viewPager.offscreenPageLimit = maxOf(1, categoryList.size - 1)
             viewPager.isUserInputEnabled = true
@@ -165,7 +185,6 @@ class SearchActivity : InstanceActivity() {
                     hideDropdowns()
                 }
             }
-            showHistoryDropdown()
             // 动态适配器：根据用户设置决定显示的搜索类别和顺序
             val vpfAdapter: FragmentStateAdapter = object : FragmentStateAdapter(this) {
                 override fun getItemCount(): Int {
@@ -248,16 +267,19 @@ class SearchActivity : InstanceActivity() {
                 if (position < 0 || position >= searchHistory.size) return@setOnClickListener
                 keywordInput.setText(searchHistory[position])
             }
-            searchHistoryAdapter.setOnLongClickListener { position ->
-                if (position < 0 || position >= searchHistory.size) return@setOnLongClickListener
-                MsgUtil.showMsg(UiText.of("删除成功"))
-                searchHistory.removeAt(position)
-                searchHistoryAdapter.notifyItemRemoved(position)
-                searchHistoryAdapter.notifyItemRangeChanged(position, searchHistory.size - position)
-                SearchHistoryStore.save(searchHistory)
-                // 删空了就把「清空」入口一起收掉
-                refreshHistoryClearButton()
+            val deleteHistoryItem = { position: Int ->
+                if (position in 0 until searchHistory.size) {
+                    MsgUtil.showMsg(UiText.of("删除成功"))
+                    searchHistory.removeAt(position)
+                    searchHistoryAdapter.notifyItemRemoved(position)
+                    searchHistoryAdapter.notifyItemRangeChanged(position, searchHistory.size - position)
+                    SearchHistoryStore.save(searchHistory)
+                    // 删空了就把「搜索历史 + 清空」头一起收掉
+                    refreshHistoryClearButton()
+                }
             }
+            searchHistoryAdapter.setOnLongClickListener { deleteHistoryItem(it) }
+            searchHistoryAdapter.setOnDeleteClickListener { deleteHistoryItem(it) }
             historyRecyclerview.layoutManager = CustomLinearManager(this)
             historyRecyclerview.adapter = searchHistoryAdapter
             if (searchHistory.size > 4) {
@@ -265,7 +287,7 @@ class SearchActivity : InstanceActivity() {
                 historyRecyclerview.isFocusableInTouchMode = true
                 historyRecyclerview.requestFocus()
             }
-            refreshHistoryClearButton()
+            showHistoryDropdown()
 
             searchSuggestions = ArrayList()
             searchSuggestionsAdapter = SearchSuggestionsAdapter(this, searchSuggestions)
@@ -759,7 +781,9 @@ class SearchActivity : InstanceActivity() {
     private fun refreshHistoryClearButton() {
         if (!::historyClearButton.isInitialized || !::searchHistory.isInitialized) return
         val show = historyEnabled && historyRecyclerview.visibility == View.VISIBLE && searchHistory.isNotEmpty()
-        historyClearButton.visibility = if (show) View.VISIBLE else View.GONE
+        val vis = if (show) View.VISIBLE else View.GONE
+        if (::historyHeader.isInitialized) historyHeader.visibility = vis
+        historyClearButton.visibility = vis
     }
 
     /** 清空全部搜索记录前的二次确认（26.11.11 反馈 #123：一键清空，多选不在本批范围）。 */

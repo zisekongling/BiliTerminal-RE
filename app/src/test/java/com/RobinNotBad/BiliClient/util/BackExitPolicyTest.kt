@@ -10,6 +10,66 @@ import org.junit.Test
  */
 class BackExitPolicyTest {
 
+    private fun press(
+        page: BackExitPolicy.Page,
+        root: Boolean = false,
+        enabled: Boolean = true,
+        disabled: Boolean = false,
+        doubleExit: Boolean = false,
+        background: Boolean = false,
+        last: Long = BackExitPolicy.NONE_PRESS_TIME,
+    ) = BackExitPolicy.decide(
+        backDisabled = disabled,
+        isTaskRoot = root,
+        doubleExitEnabled = doubleExit,
+        exitToBackgroundEnabled = background,
+        nowMs = 1000L,
+        lastPressMs = last,
+        backToMenuEnabled = enabled,
+        page = page,
+    )
+
+    @Test
+    fun mainPagesOpenMenuWithoutStartingExitConfirmation() {
+        for (root in listOf(true, false)) {
+            val result = press(BackExitPolicy.Page.MAIN, root, doubleExit = true, background = true, last = 900L)
+            assertEquals(BackExitPolicy.Action.OPEN_MENU, result.action)
+            assertEquals(BackExitPolicy.NONE_PRESS_TIME, result.nextLastPressMs)
+        }
+    }
+
+    @Test
+    fun childPagesAndDisabledMenuKeepNormalBackStack() {
+        assertEquals(BackExitPolicy.Action.SUPER_BACK,
+            press(BackExitPolicy.Page.CHILD, doubleExit = true, background = true).action)
+        assertEquals(BackExitPolicy.Action.SUPER_BACK,
+            press(BackExitPolicy.Page.MAIN, enabled = false, doubleExit = true).action)
+        for (root in listOf(true, false)) {
+            assertEquals(BackExitPolicy.Action.SUPER_BACK,
+                press(BackExitPolicy.Page.MENU, root, enabled = false, background = true).action)
+        }
+    }
+
+    @Test
+    fun backDisabledBlocksBothMenuNavigationAndExit() {
+        for (page in BackExitPolicy.Page.entries) {
+            assertEquals(BackExitPolicy.Action.IGNORE, press(page, disabled = true).action)
+        }
+    }
+
+    @Test
+    fun menuBackExitsTaskEvenWithHomeUnderneath() {
+        val menu = BackExitPolicy.Page.MENU
+        assertEquals(BackExitPolicy.Action.FINISH_TASK, press(menu).action)
+        assertEquals(BackExitPolicy.Action.MOVE_TO_BACK, press(menu, background = true).action)
+        val first = press(menu, doubleExit = true)
+        assertEquals(BackExitPolicy.Action.PROMPT_DOUBLE_EXIT, first.action)
+        assertEquals(BackExitPolicy.Action.FINISH_TASK,
+            press(menu, doubleExit = true, last = first.nextLastPressMs).action)
+        assertEquals(BackExitPolicy.Action.MOVE_TO_BACK,
+            press(menu, doubleExit = true, background = true, last = first.nextLastPressMs).action)
+    }
+
     @Test
     fun backDisabledTakesPriorityOverEverything() {
         val d = BackExitPolicy.decide(

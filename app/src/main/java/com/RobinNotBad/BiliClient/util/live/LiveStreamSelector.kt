@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.util.live
 
 import com.RobinNotBad.BiliClient.model.LivePlayInfo
+import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 
 /**
  * 直播取流候选选择：把直播间播放信息里的所有可取地址摊平成一个**有序候选表**。
@@ -13,7 +14,7 @@ import com.RobinNotBad.BiliClient.model.LivePlayInfo
  * 本类只做「摊平 + 排序 + 去重」，不碰网络、不碰 Android API，因此可以直接 JVM 单测。
  * 排序规则：**FLV（http_stream）在前、HLS（ts/fmp4）在后**，同组内保持接口返回的顺序
  * （所以 url_info 的线路顺序也保持原样）。这样第一个候选与旧行为完全一致（不回归），
- * 后面的候选供看门狗做 CDN failover / HLS 兜底。
+ * 后面的候选供看门狗做 CDN failover / HLS 兜底。界面路线顺序不变，播放器重试顺序另行确保协议兜底可达。
  */
 object LiveStreamSelector {
 
@@ -132,9 +133,20 @@ object LiveStreamSelector {
     private fun compatible(a: Candidate, b: Candidate): Boolean =
         a.group == b.group || (known(a.profile) && a.profile == b.profile)
 
-    private fun ordered(all: List<Candidate>, primary: Candidate) = listOf(primary) +
-        all.filter { it.url != primary.url && compatible(primary, it) &&
-            (!primary.url.startsWith("https://", true) || it.url.startsWith("https://", true)) }
+    private fun ordered(all: List<Candidate>, primary: Candidate): List<Candidate> {
+        val ordered = (listOf(primary) + all.filter { it.url != primary.url && compatible(primary, it) &&
+            (!primary.url.startsWith("https://", true) || it.url.startsWith("https://", true)) }).toMutableList()
+        // 自动重试最多两次：若首选及前两条都是 FLV，HLS 在第 4 条就永远来不及尝试。
+        // 保留首选及已有同协议线路的优先级，只把第一条等价异协议候选提前到预算内。
+        // 不增大重试次数，不改变档位/编码、不放松 HTTPS 门控，手动路线下标也不变。
+        val alternate = ordered.indexOfFirst { it.isHls != primary.isHls }
+        val budget = PlayerErrorPolicy.MAX_AUTO_RETRY
+        if (budget > 0 && alternate > budget) {
+            val candidate = ordered.removeAt(alternate)
+            ordered.add(budget, candidate)
+        }
+        return ordered
+    }
 
     fun refreshUrls(requestedQn: Int, profile: List<String>?, wasHttps: Boolean,
                     fetch: (Int) -> LivePlayInfo?): List<String> {

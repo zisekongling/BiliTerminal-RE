@@ -9,7 +9,7 @@ class PageSegmentPreferencesTest {
     fun pageDefaultsMatchAppearanceSwitchesWithIndependentKeys() {
         val pages = PageSegmentPreferences.Page.values()
         assertEquals(4, pages.map { it.key }.toSet().size)
-        assertEquals(setOf(PageSegmentPreferences.Page.SEARCH, PageSegmentPreferences.Page.BANGUMI,
+        assertEquals(setOf(PageSegmentPreferences.Page.BANGUMI,
             PageSegmentPreferences.Page.MOVIE), pages.filter { it.defaultShown }.toSet())
         for (page in pages) {
             val node = AppearanceTree.NODES.single { it.key == page.key }

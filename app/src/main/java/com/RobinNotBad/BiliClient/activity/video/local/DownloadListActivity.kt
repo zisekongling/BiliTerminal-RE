@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.video.local
 
 import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 
 import android.annotation.SuppressLint
 import android.os.Bundle
@@ -94,10 +95,10 @@ class DownloadListActivity : RefreshListActivity() {
 
     // 底栏视图
     private var bottomBar: LinearLayout? = null
+    /** 下载有进度需展示，与极小圆屏多选时临时隐藏浮层是两件事。 */
+    private var summaryRequestedVisible = false
     /** 圆屏弧形底栏的高度（px）；0 表示不用叠加层（方屏，或没拿到表盘尺寸）。 */
     private var roundBarHeightPx = 0
-    /** 列表原本的底部内边距：圆屏叠加底栏时在这之上再加一圈留白。 */
-    private var listBaseBottomPadding = 0
     private var barTotalProgress: ProgressBar? = null
     private var textTotalPercent: TextView? = null
     private var textTotalSpeed: TextView? = null
@@ -149,10 +150,8 @@ class DownloadListActivity : RefreshListActivity() {
                         Gravity.BOTTOM
                     )
                 )
-                listBaseBottomPadding = recyclerView.paddingBottom
-                // 列表底部留出弧那么高：最后一条能滚到弧上方，不被弧与三行文字压住
+                // 浮层初始隐藏；可见时才按实际状态给列表留出可撤销的弧高。
                 recyclerView.clipToPadding = false
-                setListBottomInset(roundBarHeightPx)
             } else {
                 configureSquareDownloadSummary(barView)
                 rootLayout.addView(barView)
@@ -520,9 +519,11 @@ class DownloadListActivity : RefreshListActivity() {
         val bar = findViewById<View>(R.id.manageBar) ?: return
         if (!selectionMode) {
             bar.visibility = View.GONE
+            updateRoundSummaryInsets()
             return
         }
         bar.visibility = View.VISIBLE
+        updateRoundSummaryInsets()
         manageToggle?.text = getString(R.string.uitext_favoritevideolistactivity_013)
         manageToggle?.setTextColor(ColorScheme.PRIMARY)
         // 全选 / 全不选（反馈 #94）：已经全勾中时文字变「全不选」，再点一次取消全部
@@ -700,21 +701,46 @@ class DownloadListActivity : RefreshListActivity() {
      */
     private fun setBottomBarVisible(visible: Boolean) {
         val bar = bottomBar ?: return
-        bar.visibility = if (visible) View.VISIBLE else View.GONE
-        if (roundBarHeightPx > 0) setListBottomInset(if (visible) roundBarHeightPx else 0)
+        summaryRequestedVisible = visible
+        if (roundBarHeightPx > 0) updateRoundSummaryInsets()
+        else bar.visibility = if (visible) View.VISIBLE else View.GONE
         updateMultiEntryBar()
     }
 
-    /** 列表底部留白 = 原本的内边距 + 底栏让出的高度；传 0 表示不留白。 */
+    /**
+     * 圆屏下载进度是独立于列表列的底部浮层。多选栏同时出现时，让它排在整个浮层上方，
+     * 而不是与碗底三行进度文字重叠；保留进度显示及实时更新。此时外层固定栏已让出空间，
+     * 因此不再给列表重复增加弧形留白。极小窗口若连一片列表都留不下，选态暂时只展示操作栏，
+     * 退出后立即恢复仍在运行的进度；下载本身始终继续。
+     */
+    private fun updateRoundSummaryInsets() {
+        if (roundBarHeightPx <= 0) return
+        val summary = bottomBar ?: return
+        val summaryHeight = roundBarHeightPx + summary.paddingTop + summary.paddingBottom
+        val content = findViewById<View>(android.R.id.content)
+        val windowHeight = content.height.takeIf { it > 0 } ?: screen_height
+        val topBottom = findViewById<View>(R.id.top)?.bottom ?: 0
+        // 按稳定的窗口及顶栏尺寸判断，不用已受 margin 影响的列表高度，避免反复显隐。
+        val actionsBudget = resources.getDimensionPixelSize(R.dimen.action_bar_min_height)
+        val minListHeight = (48f * resources.displayMetrics.density).toInt()
+        val roomForSummary = windowHeight - topBottom - summaryHeight - actionsBudget >= minListHeight
+        val hasSummary = summaryRequestedVisible && (!selectionMode || roomForSummary)
+        summary.visibility = if (hasSummary) View.VISIBLE else View.GONE
+        val hasSelectionSummary = selectionMode && hasSummary
+        val actions = findViewById<View>(R.id.manageBar)
+        val lp = actions?.layoutParams as? LinearLayout.LayoutParams
+        val margin = if (hasSelectionSummary) summaryHeight else 0
+        if (lp != null && lp.bottomMargin != margin) {
+            lp.bottomMargin = margin
+            actions.layoutParams = lp
+        }
+        setListBottomInset(if (hasSummary && !hasSelectionSummary) roundBarHeightPx else 0)
+        updateMultiEntryBar()
+    }
+
+    /** 动态弧高交给圆屏视口与既有安全内距合并，不能被首次扫描固化成基础 padding。 */
     private fun setListBottomInset(insetPx: Int) {
-        val bottom = listBaseBottomPadding + if (insetPx > 0) insetPx else 0
-        if (recyclerView.paddingBottom == bottom) return
-        recyclerView.setPadding(
-            recyclerView.paddingLeft,
-            recyclerView.paddingTop,
-            recyclerView.paddingRight,
-            bottom
-        )
+        RoundChoiceListOverlay.setFloatingBottomInset(recyclerView, insetPx)
     }
 
     private fun updateBottomBar() {

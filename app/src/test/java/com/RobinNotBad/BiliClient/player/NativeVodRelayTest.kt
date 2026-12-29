@@ -56,7 +56,7 @@ class NativeVodRelayTest {
         assertEquals(MuxedRoute.RELAY_ONLY, muxedRoute(true, true, false))
         assertEquals(MuxedRoute.RELAY_ONLY, muxedRoute(true, true, true))
     }
-    @Test fun localLiveAndThirdPartyKeepTheirOriginalRoute() {
+    @Test fun localLiveAndThirdPartyDoNotEnterNativeVodRelay() {
         assertTrue(nativeVodEligible(true, false, false, false, false, 1, 2))
         val excluded = listOf(
             nativeVodEligible(false,false,false,false,false,1,2),

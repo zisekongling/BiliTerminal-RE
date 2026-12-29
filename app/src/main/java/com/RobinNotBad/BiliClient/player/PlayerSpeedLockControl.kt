@@ -2,17 +2,20 @@ package com.RobinNotBad.BiliClient.player
 
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity
 import com.RobinNotBad.BiliClient.activity.player.PlayerLockPolicy
+import com.RobinNotBad.BiliClient.activity.player.PlayerSubtitleClearance
 import com.RobinNotBad.BiliClient.activity.player.applySpeed
 import com.RobinNotBad.BiliClient.activity.player.autohideReset
 import com.RobinNotBad.BiliClient.activity.player.endLongPressBoost
-import com.RobinNotBad.BiliClient.activity.player.isRawPointWithinSpeedLockReach
 import com.RobinNotBad.BiliClient.activity.player.isTouchOnCapsule
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import kotlin.math.abs
 
@@ -29,8 +32,19 @@ internal var PlayerActivity.speedLockState: PlayerSpeedLockPolicy.State
 private val PlayerActivity.speedLockHint: TextView?
     get() = findViewById(R.id.speed_lock_hint)
 
+/** 返回播放页时解除已关闭的锁定，避免隐藏按钮后无法恢复原速。 */
+internal fun PlayerActivity.refreshSpeedLockSetting() {
+    speedLockEnabled = SharedPreferencesUtil.getBoolean(
+        SettingsKeys.PLAYER_SPEED_LOCK, PlayerSpeedLockPolicy.DEFAULT_ENABLED
+    )
+    if (!speedLockEnabled) {
+        speedLockHovering = false
+        if (speedLockState.active) cancelSpeedLock() else updateSpeedLockHint()
+    }
+}
+
 /**
- * 长按倍速已经生效后，记下这一轮的倍速，并让底部胶囊给出「拖上去松手锁定」的提示。
+ * 长按倍速已经生效后，记下这一轮的倍速，并让顶部胶囊给出「拖上去松手锁定」的提示。
  * 只有长按档位正好是 3.0 时才显示胶囊；其他长按倍速仍保持原先松手即恢复的行为。
  */
 internal fun PlayerActivity.markLongPressBoostStarted(speed: Float) {
@@ -50,22 +64,25 @@ internal fun PlayerActivity.clearLongPressSpeedLockOffer() {
 private fun PlayerActivity.isLongPressSpeedLockCandidate(): Boolean =
     onLongClick &&
         !speedLockState.active &&
-        PlayerSpeedLockPolicy.isLockableBoost(longPressBoostSpeed)
+        PlayerSpeedLockPolicy.isLockableBoost(longPressBoostSpeed, speedLockEnabled)
 
 /**
- * 向下拖动原本可能先触发「长按后纵向划切上一条」。若手指在胶囊横向范围内且还没越过胶囊下沿，
- * 先让给「拖到胶囊上锁定 3X」；越过胶囊下沿或横移到范围外后，原有切视频手势仍可继续触发。
+ * 向上拖动可能先触发「长按后纵向划切下一条」。若手指在胶囊横向范围内且还没越过胶囊上沿，
+ * 先让给「拖到胶囊上锁定 3X」；越过胶囊上沿或横移到范围外后，原有切视频手势仍可继续触发。
  */
 internal fun PlayerActivity.shouldDeferLongPressSwitchForSpeedLock(
-    rawX: Float,
-    rawY: Float,
+    x: Float,
+    y: Float,
     dyPx: Float,
 ): Boolean {
-    if (dyPx <= 0f || !isLongPressSpeedLockCandidate()) return false
+    if (dyPx >= 0f || !isLongPressSpeedLockCandidate()) return false
     if (speedLockHovering) return true
     val hint = speedLockHint ?: return false
-    val extraPx = 24f * resources.displayMetrics.density
-    return isRawPointWithinSpeedLockReach(hint, rawX, rawY, extraPx)
+    // 事件和胶囊都以 control_layout 为坐标系，软件旋屏后仍按画面中的上方判定。
+    if (hint.visibility != View.VISIBLE || hint.width <= 0) return false
+    return PlayerSpeedLockPolicy.withinDragReach(
+        x, y, hint.left, hint.right, hint.top, 24f * resources.displayMetrics.density
+    )
 }
 
 /**
@@ -115,7 +132,7 @@ private fun PlayerActivity.updateSpeedLockHover(rawX: Float, rawY: Float): Boole
 }
 
 /**
- * 锁定 3 倍速：长按进入 3X 后把同一根手指拖到底部胶囊上松手才会调用。
+ * 锁定 3 倍速：长按进入 3X 后把同一根手指拖到顶部胶囊上松手才会调用。
  *
  * 锁定前倍速取长按前仍在 [currentSpeed] 里的值（长按加速不写它），所以取消能原样恢复。
  * 锁定期所有正常调速入口都拒绝修改；真正下发仍统一走 [applySpeed]，
@@ -195,18 +212,19 @@ internal fun PlayerActivity.releaseSpeedLockForExternalAudio(): Float? {
     return restoreSpeed
 }
 
-/** 底部胶囊按「长按中可拖入 → 手指压上待松手 → 锁定后半透明常驻」切换文案与透明度。 */
+/** 顶部胶囊按「长按中可拖入 → 手指压上待松手 → 锁定后半透明常驻」切换文案与透明度。 */
 internal fun PlayerActivity.updateSpeedLockHint() {
     val hint = speedLockHint ?: return
     val mode = PlayerSpeedLockPolicy.capsuleMode(
         locked = speedLockState.active,
         boosting = isLongPressSpeedLockCandidate(),
         hovering = speedLockHovering,
-        suppressed = swipeSeekActive || PlayerLockPolicy.isLocked(lockPhase),
+        suppressed = !speedLockEnabled || swipeSeekActive || PlayerLockPolicy.isLocked(lockPhase),
     )
     if (mode == PlayerSpeedLockPolicy.CapsuleMode.HIDDEN) {
         if (hint.visibility != View.GONE) hint.visibility = View.GONE
         if (hint.alpha != mode.hintAlpha) hint.alpha = mode.hintAlpha
+        if (hasBound_text_subtitle) PlayerSubtitleClearance.refresh(text_subtitle, hint)
         return
     }
     val textRes = when (mode) {
@@ -215,8 +233,17 @@ internal fun PlayerActivity.updateSpeedLockHint() {
         PlayerSpeedLockPolicy.CapsuleMode.LOCKED -> R.string.player_speed_lock_active
         PlayerSpeedLockPolicy.CapsuleMode.HIDDEN -> return
     }
+    val targetWidth = if (mode == PlayerSpeedLockPolicy.CapsuleMode.LOCKED) {
+        ViewGroup.LayoutParams.WRAP_CONTENT
+    } else {
+        resources.getDimensionPixelSize(R.dimen.player_speed_lock_drag_width)
+    }
+    if (hint.layoutParams.width != targetWidth) {
+        hint.layoutParams = hint.layoutParams.apply { width = targetWidth }
+    }
     if (hint.visibility != View.VISIBLE) hint.visibility = View.VISIBLE
     hint.setText(textRes)
     hint.contentDescription = getString(textRes)
     hint.alpha = mode.hintAlpha
+    if (hasBound_text_subtitle) PlayerSubtitleClearance.refresh(text_subtitle, hint)
 }

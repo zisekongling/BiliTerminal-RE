@@ -76,6 +76,18 @@ object PlayerScreenMetricsPolicy {
     internal fun rootTransform(viewport: Size, softwareLandscape: Boolean): RootTransform =
         if (softwareLandscape) RootTransform(90f, viewport.height.toFloat()) else RootTransform(0f, 0f)
 
+    /**
+     * 按视口短边为直径的内接圆，等比计算画面的初始显示区域。
+     * 播放器独立边距、软件旋屏可使视口不再是正方形；只按宽度求直径会使高视频超出视口。
+     */
+    internal fun roundVideoFitSize(viewport: Size, source: Size): Size {
+        val diameter = minOf(viewport.width, viewport.height).coerceAtLeast(0).toDouble()
+        val sourceDiagonal = Math.hypot(source.width.toDouble(), source.height.toDouble())
+        if (sourceDiagonal == 0.0) return Size(0, 0)
+        val ratio = diameter / sourceDiagonal
+        return Size((source.width * ratio + 0.5).toInt(), (source.height * ratio + 0.5).toInt())
+    }
+
     /** 尺寸是否变了；没变就不要重排布局（回前台每帧都重排会闪）。 */
     fun changed(currentWidth: Int, currentHeight: Int, next: Size): Boolean =
         currentWidth != next.width || currentHeight != next.height

@@ -614,18 +614,18 @@
         </LinearLayout>
 
         <!--
-            长按 3X 时拖到这里的锁定胶囊：位置、尺寸与底色沿用横滑调进度的取消胶囊。
+            长按 3X 时拖到这里的锁定胶囊：顶部居中，给 44dp / 46dp 顶栏留位，底色沿用横滑取消胶囊。
             长按中先显示拖入提示，手指压上后变为待松手，松手锁定后半透明常驻、点击解除；
-            宽度固定：三段文案宽窄不同，跟着文字变会让手指下的命中区来回缩，容易在边缘反复抖动。
+            拖动中固定宽度以免命中区抖动，松手锁定后才收窄为「解锁」。
             放在 layout_control 最后，即使其他子控件已自动收起也能单独显示。
         -->
         <TextView
             android:id="@+id/speed_lock_hint"
-            android:layout_width="128dp"
+            android:layout_width="@dimen/player_speed_lock_drag_width"
             android:layout_height="wrap_content"
-            android:layout_alignParentBottom="true"
+            android:layout_alignParentTop="true"
             android:layout_centerHorizontal="true"
-            android:layout_marginBottom="20dp"
+            android:layout_marginTop="48dp"
             android:background="@drawable/bg_seek_cancel_hint"
             android:clickable="true"
             android:contentDescription="@string/player_speed_lock_offer"

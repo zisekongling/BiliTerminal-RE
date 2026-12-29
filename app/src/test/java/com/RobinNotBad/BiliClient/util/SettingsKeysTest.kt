@@ -58,7 +58,8 @@ class SettingsKeysTest {
             "quick_phrases" to SettingsKeys.QUICK_PHRASES,
             // 未连耳机外放提醒（反馈 #501）
             "player_speaker_warn" to SettingsKeys.PLAYER_SPEAKER_WARN,
-            // 主页面双击返回退出 & 退出到后台不关闭（反馈 #502）
+            // 主界面返回菜单、双击返回退出与退到后台
+            "back_to_menu" to SettingsKeys.BACK_TO_MENU,
             "back_double_exit" to SettingsKeys.BACK_DOUBLE_EXIT,
             "exit_to_background" to SettingsKeys.EXIT_TO_BACKGROUND,
             // 桌面应用图标档位

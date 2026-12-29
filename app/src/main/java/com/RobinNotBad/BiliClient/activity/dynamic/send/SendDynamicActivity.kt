@@ -55,6 +55,10 @@ import java.util.regex.Pattern
 
 class SendDynamicActivity : BaseActivity() {
 
+    private companion object {
+        const val STATE_IMAGE_URIS = "send_dynamic.image_uris"
+    }
+
     private lateinit var editText: EditText
     private lateinit var voteEditArea: LinearLayout
     private lateinit var voteTitleEdit: EditText
@@ -82,6 +86,7 @@ class SendDynamicActivity : BaseActivity() {
 
     /** 已选待上传的图片。 */
     private val imageUris = mutableListOf<Uri>()
+    private var imagePickingAllowed = false
     /** 防止连点发送导致重复上传/重复发布。 */
     private var sending: Boolean = false
 
@@ -102,7 +107,7 @@ class SendDynamicActivity : BaseActivity() {
      */
     private val pickImageLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
-        if (result.resultCode == RESULT_OK && uri != null) {
+        if (result.resultCode == RESULT_OK && uri != null && imagePickingAllowed && !isFinishing && !isDestroyed) {
             if (imageUris.size >= ImageApi.MAX_IMAGE_COUNT) {
                 MsgUtil.showMsg(UiText.fmt("最多%1\$d张图片", ImageApi.MAX_IMAGE_COUNT))
                 return@registerForActivityResult
@@ -116,12 +121,24 @@ class SendDynamicActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // ActivityResultRegistry 的 START 回调可能早于异步布局；先准备与 View 无关的选图状态。
+        editDynId = intent.getLongExtra("edit_dyn_id", -1L)
+        val forwardContentAtCreate = TerminalContext.getInstance().getForwardContent()
+        imagePickingAllowed = editDynId <= 0L && forwardContentAtCreate !is Dynamic &&
+            forwardContentAtCreate !is VideoInfo && forwardContentAtCreate !is RepostCard
+        if (imagePickingAllowed) {
+            @Suppress("DEPRECATION")
+            val savedUris = savedInstanceState?.getParcelableArrayList<Uri>(STATE_IMAGE_URIS)
+            imageUris.addAll(savedUris.orEmpty().filterIsInstance<Uri>().take(ImageApi.MAX_IMAGE_COUNT))
+        }
+
         asyncInflate(R.layout.activity_send_dynamic) { layoutView, resId ->
 
             if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
                 setResult(RESULT_CANCELED)
                 finish()
                 MsgUtil.showMsg(ApiErrorText.loginRequired())
+                return@asyncInflate
             }
 
             editText = findViewById(R.id.editText)
@@ -189,7 +206,11 @@ class SendDynamicActivity : BaseActivity() {
 
             // 转发场景不允许带图：转发的是别人的内容，再挂自己的图语义不成立，B 站也不接受
             val normalPublish = !editing && forward == null && video == null && repost == null
+            imagePickingAllowed = normalPublish
+            if (!normalPublish) imageUris.clear()
             addPic.visibility = if (normalPublish) View.VISIBLE else View.GONE
+            // 选图结果以 URI 列表为准，布局就绪后一次补画；不丢掉提前送达的结果。
+            renderPicsPreview()
             // 定时发布只在普通发布链路上有意义：转发走 relayDynamic（没有 option），编辑接口也没有定时字段
             addTimer.visibility = if (normalPublish) View.VISIBLE else View.GONE
             // 可见范围/关闭评论同理：转发与编辑都没有 option 字段，露出来只会让用户以为生效了
@@ -618,6 +639,13 @@ class SendDynamicActivity : BaseActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (imagePickingAllowed && !sending) {
+            outState.putParcelableArrayList(STATE_IMAGE_URIS, ArrayList(imageUris))
+        }
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         TerminalContext.getInstance().setForwardContent(null)
@@ -627,6 +655,8 @@ class SendDynamicActivity : BaseActivity() {
      * 重绘已选图片预览。点缩略图可以移除该图。
      */
     private fun renderPicsPreview() {
+        // 结果回调和绑定均在主线程；未绑定时只保留 URI，不访问 lateinit View。
+        if (!::picsPreview.isInitialized || !::addPicText.isInitialized || isFinishing || isDestroyed) return
         picsPreview.removeAllViews()
         if (imageUris.isEmpty()) {
             picsPreview.visibility = View.GONE

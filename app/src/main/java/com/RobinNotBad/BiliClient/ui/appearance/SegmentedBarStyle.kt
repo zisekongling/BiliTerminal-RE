@@ -14,6 +14,7 @@ import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.util.TypedValue
@@ -23,8 +24,10 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.TextView
 import androidx.annotation.ColorInt
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.ViewCompat
 import com.RobinNotBad.BiliClient.R
+import com.google.android.material.R as MaterialR
 import com.google.android.material.tabs.TabLayout
 
 /**
@@ -160,14 +163,68 @@ object SegmentedBarStyle {
      * padding 也在里面，而格子只占 padding 以内的内容区——不把 padding 让出来，格子就比轨道两端
      * 各内缩一个 padding，窄屏上看着就是「按钮铺不满整个框」。
      */
+    /** 严格 M3 横向分段条目标总高（dp）：含上下各 3dp 内缩，内部胶囊高 28dp。 */
+    private const val STRICT_BAR_HEIGHT_DP = 34f
+    private const val STRICT_TRACK_INSET_DP = 3f
+
     @JvmStatic
     fun applyTrack(bar: View) {
         if (UiStyle.isStrict()) {
-            ViewCompat.setBackground(bar, WearShapes.pill(ColorScheme.SURFACE))
+            val density = bar.resources.displayMetrics.density
+            val fill = if (UiStyle.isLiquid()) {
+                AppCompatResources.getColorStateList(bar.context, R.color.liquid_container).defaultColor
+            } else {
+                ThemeAttrs.color(bar.context, MaterialR.attr.colorSurfaceContainer)
+            }
+            val inset = (STRICT_TRACK_INSET_DP * density).toInt()
+            val targetBarPx = (STRICT_BAR_HEIGHT_DP * density).toInt()
+            val innerCapPx = (targetBarPx - inset * 2).coerceAtLeast(1)
+            // 保留容器原有左右 padding（圆屏下避免撑出弧边），仅把轨道背景设为饱满胶囊并给子项留出内缩呼吸空间
+            ViewCompat.setBackground(bar, WearShapes.pill(fill))
+            if (bar.paddingTop != inset || bar.paddingBottom != inset || bar.paddingLeft < inset || bar.paddingRight < inset) {
+                bar.setPadding(
+                    maxOf(bar.paddingLeft, inset),
+                    inset,
+                    maxOf(bar.paddingRight, inset),
+                    inset
+                )
+            }
+            if (bar is TabLayout) {
+                val lp = bar.layoutParams
+                if (lp != null && lp.height > targetBarPx) {
+                    lp.height = targetBarPx
+                    bar.layoutParams = lp
+                }
+            } else if (bar is ViewGroup) {
+                for (i in 0 until bar.childCount) {
+                    capStrictItem(bar.getChildAt(i), innerCapPx)
+                }
+            }
             return
         }
         val density = bar.resources.displayMetrics.density
         ViewCompat.setBackground(bar, TrackDrawable(bar, barColors(), density))
+    }
+
+    /** 严格 M3 模式下子项最大高度（总高 34dp 减去上下各 3dp 内缩 = 28dp）。 */
+    private fun strictInnerCapPx(view: View): Int {
+        val density = view.resources.displayMetrics.density
+        val inset = (STRICT_TRACK_INSET_DP * density).toInt()
+        val targetBarPx = (STRICT_BAR_HEIGHT_DP * density).toInt()
+        return (targetBarPx - inset * 2).coerceAtLeast(1)
+    }
+
+    /** 把单个格子收紧到严格 M3 轨道内径（幂等，只压上限不撑高）。 */
+    private fun capStrictItem(child: View, innerCapPx: Int) {
+        val lp = child.layoutParams
+        if (lp != null && lp.height > innerCapPx) {
+            lp.height = innerCapPx
+            child.layoutParams = lp
+        }
+        if (child is TextView) {
+            if (child.minHeight > innerCapPx) child.minHeight = innerCapPx
+            if (child.minimumHeight > innerCapPx) child.minimumHeight = innerCapPx
+        }
     }
 
     /**
@@ -180,8 +237,10 @@ object SegmentedBarStyle {
     @JvmOverloads
     fun itemBackground(context: Context, selected: Boolean, accentSides: Int = ACCENT_NONE): Drawable {
         if (UiStyle.isStrict()) {
-            val fill = if (selected) ColorScheme.PRIMARY_DARK else Color.TRANSPARENT
-            return WearShapes.action(fill, ColorScheme.CARD)
+            val fill = if (selected) ThemeAttrs.color(context, MaterialR.attr.colorPrimary) else Color.TRANSPARENT
+            val pressed = ThemeAttrs.color(context, MaterialR.attr.colorPrimaryContainer)
+            val inset = (1.5f * context.resources.displayMetrics.density).toInt()
+            return InsetDrawable(WearShapes.action(fill, pressed), inset, 0, inset, 0)
         }
         val colors = barColors()
         val density = context.resources.displayMetrics.density
@@ -210,7 +269,18 @@ object SegmentedBarStyle {
     fun applyItem(item: TextView, selected: Boolean) {
         val sides = accentSidesOf(item)
         ViewCompat.setBackground(item, itemBackground(item.context, selected, sides))
-        item.setTextColor(if (selected) ColorScheme.TEXT_PRIMARY else ColorScheme.TEXT_SECONDARY)
+        if (UiStyle.isStrict()) {
+            // 覆盖 applyTrack 之后动态 addView 的场景（如 FollowUsersActivity 搜索条），避免总高膨胀到 46dp
+            capStrictItem(item, strictInnerCapPx(item))
+            val textColor = if (selected) {
+                ThemeAttrs.color(item.context, MaterialR.attr.colorOnPrimary)
+            } else {
+                ThemeAttrs.color(item.context, MaterialR.attr.colorOnSurfaceVariant)
+            }
+            item.setTextColor(textColor)
+        } else {
+            item.setTextColor(if (selected) ColorScheme.TEXT_PRIMARY else ColorScheme.TEXT_SECONDARY)
+        }
         // 不换 typeface：工程里 FontStyle 给全局换过字体，Typeface.BOLD 会把它顶掉
         applyLabel(item, selected)
         // 假粗体会让文字变宽：开了自动缩字的格子（筛选条、收藏夹排序条）只在测量时重算字号，
@@ -221,7 +291,7 @@ object SegmentedBarStyle {
 
     private fun applyLabel(label: TextView, selected: Boolean) {
         val strict = UiStyle.isStrict()
-        label.paint.isFakeBoldText = selected && !strict
+        label.paint.isFakeBoldText = selected
         if (strict) {
             label.setTextSize(TypedValue.COMPLEX_UNIT_PX, label.resources.getDimension(R.dimen.strict_label_small))
         }
@@ -343,13 +413,16 @@ object SegmentedBarStyle {
      */
     @JvmStatic
     fun styleTabs(tabs: TabLayout) {
+        val strict = UiStyle.isStrict()
         val colors = barColors()
         applyTrack(tabs)
         // 玻璃条是背景 Drawable，比 View 两端各内缩再带圆角；不裁的话页签滑到中间就露在条外（#415）
         clipTabsToTrack(tabs)
         // 先按官方接口置色：TabView 内部 update() 会拿这份 ColorStateList 重刷文字，
         // 只改子 View 的话下一次选中/取消选中又会被覆盖回去。
-        tabs.setTabTextColors(colors.textUnselected, colors.textSelected)
+        val unselectedText = if (strict) ThemeAttrs.color(tabs.context, MaterialR.attr.colorOnSurfaceVariant) else colors.textUnselected
+        val selectedText = if (strict) ThemeAttrs.color(tabs.context, MaterialR.attr.colorOnPrimary) else colors.textSelected
+        tabs.setTabTextColors(unselectedText, selectedText)
         tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) = refreshTabs(tabs)
 
@@ -418,6 +491,12 @@ object SegmentedBarStyle {
      * 各算各的话，裁剪边界会和画出来的玻璃条错开一两个 dp，#415 那半个页签又会露出来。
      */
     private fun trackBox(host: View, density: Float, out: RectF): Float {
+        if (UiStyle.isStrict()) {
+            val w = host.width.toFloat()
+            val h = host.height.toFloat()
+            out.set(0f, 0f, w, h)
+            return minOf(w, h) / 2f
+        }
         val side = TRACK_EDGE_DP * density
         val left = host.paddingLeft + side
         val right = host.width - host.paddingRight - side
@@ -437,13 +516,20 @@ object SegmentedBarStyle {
      */
     @JvmStatic
     fun refreshTabs(tabs: TabLayout) {
+        val strict = UiStyle.isStrict()
         val colors = barColors()
+        val strictSelectedText = if (strict) ThemeAttrs.color(tabs.context, MaterialR.attr.colorOnPrimary) else 0
+        val strictUnselectedText = if (strict) ThemeAttrs.color(tabs.context, MaterialR.attr.colorOnSurfaceVariant) else 0
         for (i in 0 until tabs.tabCount) {
             val tab = tabs.getTabAt(i) ?: continue
             val tabView = tab.view
             val selected = tab.isSelected
             ViewCompat.setBackground(tabView, itemBackground(tabView.context, selected, accentSidesAt(i, tabs.tabCount)))
-            val color = if (selected) colors.textSelected else colors.textUnselected
+            val color = if (strict) {
+                if (selected) strictSelectedText else strictUnselectedText
+            } else {
+                if (selected) colors.textSelected else colors.textUnselected
+            }
             // TabView 是一个 LinearLayout：图标是 ImageView，文字是 TextView，只染后者
             for (j in 0 until tabView.childCount) {
                 val child = tabView.getChildAt(j)

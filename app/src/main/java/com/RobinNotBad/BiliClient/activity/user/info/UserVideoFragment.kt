@@ -18,7 +18,9 @@ import androidx.core.widget.ImageViewCompat
 
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
+import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
+import com.RobinNotBad.BiliClient.ui.widget.RoundSearchBar
 import com.RobinNotBad.BiliClient.adapter.video.UserVideoAdapter
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.model.VideoCard
@@ -173,7 +175,18 @@ class UserVideoFragment : RefreshListFragment() {
 
     private fun initSearchBar(view: View) {
         keywordInput = view.findViewById(R.id.keywordInput)
-        keywordInput?.let { WearShapes.search(it) }
+        keywordInput?.let { input ->
+            // Strict M3 restyles the input's padding. The XML start padding reserves
+            // the overlaid sort button; don't let the text move underneath it.
+            val sortSlot = input.paddingStart
+            WearShapes.search(input)
+            if (input.paddingStart < sortSlot) {
+                input.setPaddingRelative(sortSlot, input.paddingTop, input.paddingEnd, input.paddingBottom)
+            }
+        }
+        (activity as? BaseActivity)?.let { host ->
+            RoundSearchBar.install(host, view.findViewById(R.id.videoSearchbar)) { appBar?.top ?: 0 }
+        }
         sortButton = view.findViewById(R.id.sortButton)
         yearChip = view.findViewById(R.id.yearChip)
 

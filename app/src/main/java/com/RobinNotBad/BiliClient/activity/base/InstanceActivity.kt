@@ -2,22 +2,17 @@ package com.RobinNotBad.BiliClient.activity.base
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.KeyEvent
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.MenuActivity
-import com.RobinNotBad.BiliClient.util.BackExitPolicy
-import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 
 open class InstanceActivity : BaseActivity() {
 
-    private var lastBackPressElapsedMs: Long = BackExitPolicy.NONE_PRESS_TIME
+    private val mainBack = MainBackHandler(this)
 
     // 显式区分「菜单的子页」和「配置为启动页」；二者的 from 都可能是 short_video。
     private val hasParentMenu: Boolean
@@ -67,31 +62,9 @@ open class InstanceActivity : BaseActivity() {
     }
 
     override fun onBackPressed() {
-        // 先退出当前列表多选，再交给首页的双击退出策略。
+        // 先退出当前列表多选，再处理主界面返回。
         if (findViewById<android.view.View>(R.id.video_batch_exit)?.performClick() == true) return
-        val backDisabled = SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false)
-        val doubleExit = SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DOUBLE_EXIT, false)
-        val exitToBg = SharedPreferencesUtil.getBoolean(SettingsKeys.EXIT_TO_BACKGROUND, false)
-        val decision = BackExitPolicy.decide(
-            backDisabled = backDisabled,
-            isTaskRoot = isTaskRoot,
-            doubleExitEnabled = doubleExit,
-            exitToBackgroundEnabled = exitToBg,
-            nowMs = SystemClock.elapsedRealtime(),
-            lastPressMs = lastBackPressElapsedMs,
-        )
-        lastBackPressElapsedMs = decision.nextLastPressMs
-        when (decision.action) {
-            BackExitPolicy.Action.IGNORE -> return
-            BackExitPolicy.Action.PROMPT_DOUBLE_EXIT -> {
-                val msgId = if (exitToBg) R.string.msg_back_double_to_background else R.string.msg_back_double_exit
-                MsgUtil.showMsg(getString(msgId))
-            }
-            BackExitPolicy.Action.MOVE_TO_BACK -> {
-                if (!moveTaskToBack(true)) super.onBackPressed()
-            }
-            BackExitPolicy.Action.SUPER_BACK -> super.onBackPressed()
-        }
+        if (!mainBack.handle()) super.onBackPressed()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
