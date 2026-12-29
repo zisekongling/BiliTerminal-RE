@@ -172,7 +172,18 @@ object WatchChrome {
                 // 等宽按钮的自然宽度含左右内边距：6dp 时 233dp 屏、2 倍字号下六颗按钮
                 // 的总自然宽度会超过整条，LinearLayout 只能把最后一颗压成 0 宽。
                 // 紧屏统一收到 3dp，把宽度留给文字，非圆适配模式也能完整显示全部入口。
-                val padH = (3f * density).toInt()
+                // 圆屏 manageBar 外侧已由 RoundBottomBar 按弦宽内缩，按钮内边距再收到 1dp
+                // （相邻按钮间仍留 2dp 间距），避免在窄弦宽里把「退出多选」压成省略号。
+                val padHDp = if (
+                    bar.id == R.id.manageBar &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                    bar.resources.configuration.isScreenRound
+                ) {
+                    1f
+                } else {
+                    3f
+                }
+                val padH = (padHDp * density).toInt()
                 if (child.paddingTop != padV || child.paddingBottom != padV ||
                     child.paddingLeft != padH || child.paddingRight != padH
                 ) {

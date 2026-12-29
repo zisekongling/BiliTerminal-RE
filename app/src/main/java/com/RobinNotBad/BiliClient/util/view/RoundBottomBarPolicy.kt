@@ -57,4 +57,20 @@ object RoundBottomBarPolicy {
         autoSized -> VerticalBoundsMode.VIEW_BOUNDS
         else -> VerticalBoundsMode.LINE_BOX
     }
+
+    /**
+     * 按按钮文案估算圆屏/紧屏多选底栏的横向 `layout_weight`。
+     *
+     * 「退出多选」（4 个汉字）与「全选 / 删除」（2 个汉字）等宽平分时，在圆屏底边弦宽内
+     * 长文案会被压成只有半个字宽而省略。按 CJK=2、ASCII=1 计权并保留最小权重 4，
+     * 即可把多余空白让给「退出多选」，同时保住短按钮的可点热区。
+     */
+    fun selectionBarWeight(label: CharSequence?): Float {
+        if (label.isNullOrEmpty()) return 4f
+        var units = 0
+        for (i in 0 until label.length) {
+            units += if (label[i].code > 0x7F) 2 else 1
+        }
+        return units.coerceAtLeast(4).toFloat()
+    }
 }
