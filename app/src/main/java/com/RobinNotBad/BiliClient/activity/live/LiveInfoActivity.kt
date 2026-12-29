@@ -42,6 +42,7 @@ import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.live.LiveStreamSelector
 import com.RobinNotBad.BiliClient.util.view.ShareTexts
+import com.RobinNotBad.BiliClient.util.view.TopbarActions
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners
 import com.bumptech.glide.request.RequestOptions
@@ -122,6 +123,10 @@ class LiveInfoActivity : BaseActivity() {
             // 顶栏分享按钮先挂上：房间详情还没回来时点它也能用（此时只分享链接），
             // 不必等网络结果
             findViewById<View>(R.id.btn_share).setOnClickListener { showSharePanel() }
+            // 与专栏/收藏夹共用分享锚点：圆屏下先把分享放到时钟下一行右侧，
+            // 再为标题留位，否则 XML 的时钟左侧锚点会把返回箭头与标题挤成白点（反馈 #924）。
+            TopbarActions.layoutTopbar(this)
+            setRound()
 
             AnimationUtils.crossFade(loading, scrollView)
             TerminalContext.getInstance().getLiveInfoByRoomId(room_id).observe(this) { liveInfoResult ->
