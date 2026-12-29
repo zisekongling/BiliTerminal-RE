@@ -9,20 +9,18 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
 import androidx.core.content.ContextCompat
+import com.RobinNotBad.BiliClient.util.ToolsUtil
 
 /**
- * 圆屏下载总进度：贴着表盘下沿的弧形进度条（反馈 #377）。
+ * 圆屏下载总进度：紧贴物理表盘下沿的 112° 同心弧形进度条（反馈 #377，26.12.29 重绘）。
  *
- * 只画两道弧——底色轨道弧、已下载进度弧，弧上不加任何装饰：用户 26.12.03 看过第一版后要求
- * 「去掉圆球和竖线，仅保留进度条」，原先弧内侧那圈刻度线和末端那颗白色圆点就都删了。
- *
- * 走条口径与普通进度条一致：[progress] 0~1 线性换算成扫角，0 时只有轨道、1 时铺满整段弧；
- * 方向也一致——**从弧的左端起涨、往右推进**（用户 26.12.03 看真机时指出原先画反了）。
- *
- * 几何全部交给 [RoundGaugeGeometry]，这里只管取色和落笔。
- *
- * 用法：底栏里 `addView` 一个实例，高度取 [RoundGaugeGeometry.viewHeightPx]；之后每次刷新只改
- * [progress]，视图自己 invalidate，不碰线程。
+ * 绘制口径参考 `RoundChoiceListOverlay.ArcScrollbarOverlayView`：
+ * - 以窗口 `rootView`（decorView）短边 `min(w, h)` 为直径、窗口正中为圆心，
+ *   确保与右侧弧形滚动条及物理圆表表圈严格同心；
+ * - 描边宽 [RoundGaugeGeometry.STROKE_DP]（3dp），外缘距表盘边缘 [RoundGaugeGeometry.INSET_DP]（3dp），
+ *   圆头描边；
+ * - 只画底色轨道弧与已下载进度弧（无刻度、无圆点），保留主题强调色 `colorAccent`；
+ * - 扫角 112°（34°~146°），进度从左端 146° 起逆时针向右推进（线性）。
  */
 class RoundDownloadGauge @JvmOverloads constructor(
     context: Context,
@@ -30,15 +28,19 @@ class RoundDownloadGauge @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    /** 总进度（0~1）：越界自动夹紧；值不变时也会重画一次，代价可以忽略。 */
+    /** 总进度（0~1）：越界自动夹紧。 */
     var progress: Float = 0f
         set(value) {
-            field = value.coerceIn(0f, 1f)
+            val clamped = value.coerceIn(0f, 1f)
+            if (field == clamped) return
+            field = clamped
             invalidate()
         }
 
     private val accentColor = resolveAccentColor(context)
-    private val strokePx = dp(3.5f)
+    private val strokePx = ToolsUtil.dp2px(RoundGaugeGeometry.STROKE_DP).toFloat()
+    private val insetPx = ToolsUtil.dp2px(RoundGaugeGeometry.INSET_DP).toFloat()
+    private val edgeInsetPx = RoundGaugeGeometry.edgeInsetPx(insetPx, strokePx)
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -56,17 +58,34 @@ class RoundDownloadGauge @JvmOverloads constructor(
     }
 
     private val arcRect = RectF()
+    private val winLoc = IntArray(2)
+    private val rootLoc = IntArray(2)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width
         val h = height
         if (w <= 0 || h <= 0) return
-        val radius = RoundGaugeGeometry.arcRadiusPx(w, h)
+
+        val root = rootView
+        val hasRoot = root != null && root.width > 0 && root.height > 0
+        val refW = (if (hasRoot) root!!.width else w).toFloat()
+        val refH = (if (hasRoot) root!!.height else h).toFloat()
+        val diameter = minOf(refW, refH)
+        val radius = RoundGaugeGeometry.arcRadiusPx(diameter, edgeInsetPx)
         if (radius <= 0f) return
 
-        val cx = RoundGaugeGeometry.centerXPx(w)
-        val cy = RoundGaugeGeometry.centerYPx(h, radius)
+        val cx: Float
+        val cy: Float
+        if (hasRoot) {
+            getLocationInWindow(winLoc)
+            root!!.getLocationInWindow(rootLoc)
+            cx = RoundGaugeGeometry.centerXPx(refW) - (winLoc[0] - rootLoc[0])
+            cy = RoundGaugeGeometry.centerYPx(refH) - (winLoc[1] - rootLoc[1])
+        } else {
+            cx = w * 0.5f
+            cy = h - diameter * 0.5f
+        }
         arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
 
         canvas.drawArc(
@@ -76,16 +95,12 @@ class RoundDownloadGauge @JvmOverloads constructor(
             false,
             trackPaint
         )
-        // 扫角直接由进度换算，跟普通进度条一样是线性的：progress=1 时铺满整段弧。
-        // 起点固定在左端（END_ANGLE）、扫角取负，于是进度是从左边往右涨的；若从 START_ANGLE
-        // 正着画，填出来的那头会停在右端，看起来就是「走反了」。
+        // 起点固定在左端（END_ANGLE）、扫角取负，与普通进度条一致从左向右涨。
         val sweep = RoundGaugeGeometry.progressSweepDeg(progress)
         if (sweep > 0f) {
             canvas.drawArc(arcRect, RoundGaugeGeometry.END_ANGLE, -sweep, false, progressPaint)
         }
     }
-
-    private fun dp(value: Float): Float = value * resources.displayMetrics.density
 
     private companion object {
         /** 跟随主题强调色（与 App 其它进度条同源）；主题里没定义时退回白色。 */
