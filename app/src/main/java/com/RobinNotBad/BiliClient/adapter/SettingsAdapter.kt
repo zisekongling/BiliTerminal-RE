@@ -502,6 +502,7 @@ class SettingsAdapter(
          * 现在监听器只在 [init] 装一次，写回目标由 [boundSection] 决定。
          */
         private var boundSection: SettingSection? = null
+        private val enterGuard = NumericSettingEnterGuard(input)
 
         private val watcher = object : TextWatcher {
             override fun beforeTextChanged(charSequence: CharSequence, i: Int, i1: Int, i2: Int) {}
@@ -540,6 +541,7 @@ class SettingsAdapter(
 
             // 灌值与切 inputType 之前先摘掉绑定：否则 watcher 会把「显示出来的值」当用户输入落盘，
             // 首次进入就悄悄写满默认值（原本「不改就不写」的语义会被打破）。
+            enterGuard.rebind()
             boundSection = null
             val text: String
             when (settingSection.type) {
@@ -597,6 +599,7 @@ class SettingsAdapter(
 
         /** 当前绑定的设置项；`null` = 正在灌值，此时两个 watcher 都不上报。 */
         private var boundSection: SettingSection? = null
+        private val enterGuards = listOf(first, second).map(::NumericSettingEnterGuard)
 
         /** 兜底（对齐 [ChooseHolder]）：万一被旧监听器串到别的行，宁可本次不报，也不写错键。 */
         private var boundId: String? = null
@@ -631,6 +634,7 @@ class SettingsAdapter(
 
             // 先摘绑定再灌值：setText 会触发 watcher，不能让「显示出来的值」被当成用户输入报上去。
             // 顺带把上一行彻底解绑——即使本行 extra 不合法，也不能再往上一行的键上写。
+            enterGuards.forEach { it.rebind() }
             boundSection = null
             boundId = null
 
@@ -661,6 +665,7 @@ class SettingsAdapter(
 
         /** 当前绑定的设置项；`null` = 正在灌值，此时三个 watcher 都不上报。 */
         private var boundSection: SettingSection? = null
+        private val enterGuards = listOf(first, second, third).map(::NumericSettingEnterGuard)
 
         /** 兜底（对齐 [ChooseHolder]）：万一被旧监听器串到别的行，宁可本次不报，也不写错键。 */
         private var boundId: String? = null
@@ -696,6 +701,7 @@ class SettingsAdapter(
             name.text = SettingText.resolve(itemView.context, settingSection.name)
 
             // 先摘绑定再灌值：setText 会触发 watcher，不能让「显示出来的值」被当成用户输入报上去。
+            enterGuards.forEach { it.rebind() }
             boundSection = null
             boundId = null
 
