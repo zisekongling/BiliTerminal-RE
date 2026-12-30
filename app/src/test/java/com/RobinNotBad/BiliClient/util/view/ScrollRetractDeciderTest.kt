@@ -93,4 +93,67 @@ class ScrollRetractDeciderTest {
         // 没收回就没有「展开」这回事，返回 EXPAND 只会让调用方白白重置累加值
         assertEquals(ScrollRetractDecider.NONE, action(-100, collapsed = false))
     }
+
+    // ---------- 边界守卫与 dp 阈值（方案 B） ----------
+
+    @Test
+    fun 阈值按密度换算且保底不低于默认像素阈值() {
+        assertEquals(24, ScrollRetractDecider.thresholdPx(0f))
+        assertEquals(ScrollRetractDecider.THRESHOLD, ScrollRetractDecider.thresholdPx(0.25f))
+        assertEquals(24, ScrollRetractDecider.thresholdPx(1f))
+        assertEquals(48, ScrollRetractDecider.thresholdPx(2f))
+        assertEquals(72, ScrollRetractDecider.thresholdPx(3f))
+    }
+
+    @Test
+    fun 临界短列表余量不足时拒绝收起() {
+        // 视口 220px、总高 260px，最多滚 40px；工具条高 36px + 余量 16px = 52px → 拒绝收起
+        assertEquals(
+            false,
+            ScrollRetractDecider.hasEnoughScrollRoom(
+                scrollRange = 260,
+                scrollExtent = 220,
+                barHeight = 36,
+                minSlackPx = 16
+            )
+        )
+        // 总高 273px，最多滚 53px > 52px → 允许收起
+        assertEquals(
+            true,
+            ScrollRetractDecider.hasEnoughScrollRoom(
+                scrollRange = 273,
+                scrollExtent = 220,
+                barHeight = 36,
+                minSlackPx = 16
+            )
+        )
+        assertEquals(
+            ScrollRetractDecider.NONE,
+            ScrollRetractDecider.action(
+                accumulated = 60,
+                collapsed = false,
+                canScrollUp = true,
+                threshold = 48,
+                canCollapse = false
+            )
+        )
+    }
+
+    @Test
+    fun 动画期间或冷却窗内忽略滚动回调() {
+        assertEquals(true, ScrollRetractDecider.shouldIgnoreScrollEvent(animating = true, nowMs = 500L, cooldownUntilMs = 100L))
+        assertEquals(true, ScrollRetractDecider.shouldIgnoreScrollEvent(animating = false, nowMs = 150L, cooldownUntilMs = 200L))
+        assertEquals(false, ScrollRetractDecider.shouldIgnoreScrollEvent(animating = false, nowMs = 200L, cooldownUntilMs = 200L))
+        assertEquals(
+            ScrollRetractDecider.NONE,
+            ScrollRetractDecider.action(
+                accumulated = -10,
+                collapsed = true,
+                canScrollUp = false,
+                threshold = 48,
+                canCollapse = true,
+                canExpand = false
+            )
+        )
+    }
 }

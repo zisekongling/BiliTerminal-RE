@@ -2036,7 +2036,7 @@ setOnRefreshListener { load(1) }             // 3. 不注册则 swipeRefresh 永
 setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别再 ++
 ```
 
-**Fragment 版列表页要自带一条随列表滚动的工具条时**（26.11.07 首个：用户主页「TA 的投稿」的搜索栏，`res/layout/fragment_user_video.xml`）：覆写 `onCreateView` 换成 `CoordinatorLayout`，工具条放 `com.google.android.material.appbar.AppBarLayout` 里并标 `app:layout_scrollFlags="scroll|snap"`，列表区套一层 `app:layout_behavior="@string/appbar_scrolling_view_behavior"` 的 `FrameLayout` 再 `include fragment_simple_refresh`（基类按 id 仍找得到 `swipeRefreshLayout` / `recyclerView` / `emptyTip`）。AppBar 必须**透明底 + `elevation=0` + `liftOnScroll=false`**，否则会切断 DecorView 那层氛围背景、并在滚动时冒出一条阴影横条；`snap` 不能省——只写 `scroll` 时手指停在半途松手会长期停在「半收起」，卡片从半透明工具条底下透出来。程序性回到第一页（换关键词 / 换排序）时要 `appBar.setExpanded(true, false)`：列表滚回顶部不会产生嵌套滚动事件，工具条会一直停在收起态、用户点不到它。
+**Fragment 版列表页要自带一条随列表滚动的工具条时**（26.12.29 起统一改为方案 A+B；`res/layout/fragment_user_video.xml` 与 `fragment_user_article.xml` 已由 `CoordinatorLayout + AppBarLayout(scroll|snap)` 迁出）：根容器直接用 `FrameLayout`，底层 `include fragment_simple_refresh`，顶部工具条容器声明 `android:layout_gravity="top"`，在 `onViewCreated` 调用基类 `RefreshListFragment.setupAutoHideBars(bar)`。`BarAutoHideController` 会自动锁定圆屏不展开到顶栏背后、维持 `RecyclerView` 满高并同步固定 `paddingTop`（`clipToPadding=false`），动画只改 `translationY` + `alpha` 并在收起态置 `INVISIBLE`，避免半收起吸附回弹与高度变更引发的进度跳变。程序性回到第一页（换关键词 / 换排序）时调用 `expandAutoHideBars()` 立即展开。
 
 加载完成**必须**调 `setRefreshing(false)`——它是 `isLoading`/`isRefreshing` 的唯一复位信号（只改 `swipeRefreshLayout.isRefreshing` 不算）。失败走 `loadFail(e)`（会 `page--` 并复位）。到底置 `bottom = true`。
 

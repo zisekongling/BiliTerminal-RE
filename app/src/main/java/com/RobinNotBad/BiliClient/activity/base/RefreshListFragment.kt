@@ -15,6 +15,7 @@ import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.view.BarAutoHideController
 import com.RobinNotBad.BiliClient.util.view.ImageAutoLoadScrollListener
 
 open class RefreshListFragment : BaseFragment() {
@@ -22,6 +23,7 @@ open class RefreshListFragment : BaseFragment() {
     lateinit var recyclerView: RecyclerView
     var emptyView: TextView? = null
     var listener: OnLoadMoreListener? = null
+    private var barAutoHide: BarAutoHideController? = null
 
     /**
      * 空态的默认文案（布局里写的那句）。
@@ -59,6 +61,7 @@ open class RefreshListFragment : BaseFragment() {
         swipeRefreshLayout.isEnabled = false
         swipeRefreshLayout.isRefreshing = true
         recyclerView = view.findViewById(R.id.recyclerView)
+        barAutoHide = BarAutoHideController(recyclerView)
         recyclerView.setHasFixedSize(true)
         recyclerView.recycledViewPool.setMaxRecycledViews(0, 20)
         recyclerView.layoutManager = getLayoutManager()
@@ -71,6 +74,7 @@ open class RefreshListFragment : BaseFragment() {
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 super.onScrollStateChanged(recyclerView, newState)
+                barAutoHide?.handleScrollStateChanged(newState)
                 if (listener != null && !recyclerView.canScrollVertically(1) && !isRefreshing() && newState == RecyclerView.SCROLL_STATE_DRAGGING && !bottom) {
                     goOnLoad()
                 }
@@ -78,6 +82,7 @@ open class RefreshListFragment : BaseFragment() {
 
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 super.onScrolled(recyclerView, dx, dy)
+                barAutoHide?.handleScroll(dy)
                 if (listener != null) {
                     val manager = recyclerView.layoutManager as LinearLayoutManager
                     val lastItemPosition = manager.findLastVisibleItemPosition()
@@ -89,6 +94,14 @@ open class RefreshListFragment : BaseFragment() {
             }
         })
         ImageAutoLoadScrollListener.installIfEnabled(recyclerView)
+    }
+
+    fun setupAutoHideBars(vararg bars: View?) {
+        barAutoHide?.setup(*bars)
+    }
+
+    fun expandAutoHideBars() {
+        barAutoHide?.expand()
     }
 
     fun setAdapter(adapter: RecyclerView.Adapter<*>) {

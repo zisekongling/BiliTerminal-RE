@@ -88,6 +88,7 @@ open class RefreshListActivity : BaseActivity() {
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 super.onScrollStateChanged(recyclerView, newState)
+                barAutoHide.handleScrollStateChanged(newState)
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                     checkLoadMore()
                 }

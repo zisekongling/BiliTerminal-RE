@@ -94,6 +94,7 @@ class UserArticleFragment : RefreshListFragment() {
 
         articleList = ArrayList()
         initSearchBar(view)
+        setupAutoHideBars(view.findViewById(R.id.articleSearchAppBar))
         setOnLoadMoreListener { continueLoading() }
         // 注册下拉刷新：基类默认禁用且此前未注册，失败后只能退出重进；失败空态靠它重试
         setOnRefreshListener { loadFirstPage() }
@@ -191,6 +192,7 @@ class UserArticleFragment : RefreshListFragment() {
         val query = keyword
         val pager = SpaceArticlePager(oldestFirst) { servicePage -> UserInfoApi.getUserArticlePage(mid, servicePage) }
         if (resetList) {
+            expandAutoHideBars()
             displayedPager = null
             articleList.clear()
             adapter?.notifyDataSetChanged()

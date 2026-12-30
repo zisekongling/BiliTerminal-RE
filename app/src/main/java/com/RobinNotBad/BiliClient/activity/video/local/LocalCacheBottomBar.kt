@@ -32,21 +32,31 @@ internal class LocalCacheBottomBar(
     private val listenCurrentPageAll: () -> Unit,
 ) {
     fun expandIfVisible() {
-        if (::multiSelectBar.isInitialized && multiSelectBar.visibility == View.VISIBLE) {
+        if (::multiSelectBar.isInitialized && (multiSelectBar.visibility == View.VISIBLE || selectionBarMotion.isCollapsed)) {
             selectionBarMotion.expandNow()
         }
     }
 
     private lateinit var multiSelectBar: ViewGroup
     private val selectionBarMotion by lazy(LazyThreadSafetyMode.NONE) {
-        LocalCacheSelectionBarMotion(multiSelectBar)
+        LocalCacheSelectionBarMotion(
+            multiSelectBar,
+            activity.findViewById(R.id.recyclerView)
+        )
     }
 
     fun handleSelectionBarScroll(dy: Int) {
         if (!::multiSelectBar.isInitialized) return
-        if (multiSelectBar.visibility != View.VISIBLE || selectionMode() || sortMode()) return
+        if (multiSelectBar.visibility == View.GONE || selectionMode() || sortMode()) return
         if (searchKeyword().isNotEmpty()) return
         selectionBarMotion.handleScroll(dy) { canScrollUp() }
+    }
+
+    fun handleSelectionBarScrollStateChanged(newState: Int) {
+        if (!::multiSelectBar.isInitialized) return
+        if (multiSelectBar.visibility == View.GONE || selectionMode() || sortMode()) return
+        if (searchKeyword().isNotEmpty()) return
+        selectionBarMotion.handleScrollStateChanged(newState) { canScrollUp() }
     }
 
     /** 圆屏下的底部条收敛器；方屏为 null（见 [RoundBottomBar]）。 */
@@ -72,6 +82,7 @@ internal class LocalCacheBottomBar(
 
     fun setupSelectionBar() {
         multiSelectBar = activity.findViewById(R.id.multiSelectBar)
+        selectionBarMotion.attachOverlay()
         textSelectedCount = activity.findViewById(R.id.textSelectedCount)
         btnMultiSelect = activity.findViewById(R.id.btnMultiSelect)
         btnMultiSelectAll = activity.findViewById(R.id.btnMultiSelectAll)
@@ -151,13 +162,16 @@ internal class LocalCacheBottomBar(
             exitSortMode()
             return
         }
-        // 从「整条藏起来」变回可见时先把高度还原：收回时被压成 0 的高度会留在 LayoutParams 上，
-        // 不还原就是一条 0 高度、点不到的隐形条
-        val wasHidden = multiSelectBar.visibility != View.VISIBLE
-        multiSelectBar.visibility = View.VISIBLE
-        // 多选 / 排序 / 搜索中用户正在用这条，收起来就点不到了（与顶部条「别把正在用的操作条放进来」
-        // 同一考虑）；搜索中尤其如此——列表可能一条都没有，底部「清除」是唯一出口
-        if (wasHidden || selectionMode() || sortMode() || searchKeyword().isNotEmpty()) selectionBarMotion.expandNow()
+        // 仅在「业务隐藏(GONE)」恢复可见或进入多选/排序/搜索态时展开；
+        // 自动收起态(INVISIBLE)在普通数据刷新时保持收起，避免无故弹回。
+        val wasGone = multiSelectBar.visibility == View.GONE
+        val mustExpand = wasGone || selectionMode() || sortMode() || searchKeyword().isNotEmpty()
+        if (mustExpand) {
+            multiSelectBar.visibility = View.VISIBLE
+            selectionBarMotion.expandNow()
+        } else if (!selectionBarMotion.isCollapsed) {
+            multiSelectBar.visibility = View.VISIBLE
+        }
         if (sortMode()) {
             // 拖动模式只需要「提示 + 完成」两个东西：左边复用计数 TextView 显示提示，
             // 右边把「拖动」换成「完成」（26.12.03 起「排序」腾给了字段菜单）

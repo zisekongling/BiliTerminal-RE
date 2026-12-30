@@ -380,6 +380,10 @@ open class LocalListActivity : InstanceActivity() {
 
         // 底部条随列表收回：判据与顶部工具条共用 ScrollRetractDecider（见 handleSelectionBarScroll）
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                bottomBar.handleSelectionBarScrollStateChanged(newState)
+            }
+
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 bottomBar.handleSelectionBarScroll(dy)
             }

@@ -2,11 +2,15 @@ package com.RobinNotBad.BiliClient.activity.search
 
 import com.RobinNotBad.BiliClient.util.UiText
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Bundle
 import android.os.Handler
+import android.os.SystemClock
+import com.RobinNotBad.BiliClient.util.view.ScrollRetractDecider
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.Log
@@ -78,7 +82,10 @@ class SearchActivity : InstanceActivity() {
     private var hasSearched = false
 
     private var refreshing = false
-    private var animate_last: Long = 0
+    private var searchBarAnimator: ObjectAnimator? = null
+    private var searchScrollAccum = 0
+    private var searchCooldownUntilMs = 0L
+    private var searchBarHeightCache = 0
     lateinit var handler: Handler
     lateinit var searchHistory: ArrayList<String>
     lateinit var searchSuggestions: ArrayList<String>
@@ -849,28 +856,92 @@ class SearchActivity : InstanceActivity() {
      * 收放真实高度」（`applyTopChrome`），现在排序入口挪进搜索框内部，不需要那套联动了。
      */
     fun onScrolled(dy: Int) {
-        val height = searchBar.height + ToolsUtil.dp2px(2f)
-
-        if (System.currentTimeMillis() - animate_last > 200) {
-            if (dy > 0 && searchBarVisible) {
-                animate_last = System.currentTimeMillis()
-                this.searchBarVisible = false
-                @SuppressLint("ObjectAnimatorBinding")
-                val animator = ObjectAnimator.ofFloat(searchBar, "translationY", 0f, (-height).toFloat())
-                animator.start()
-                handler.postDelayed({ searchBar.visibility = View.GONE }, 200)
-            }
-            if (dy < -1 && !searchBarVisible) {
-                animate_last = System.currentTimeMillis()
-                this.searchBarVisible = true
-                searchBar.visibility = View.VISIBLE
-                @SuppressLint("ObjectAnimatorBinding")
-                val animator_show = ObjectAnimator.ofFloat(searchBar, "translationY", (-height).toFloat(), 0f)
-                animator_show.start()
+        val measured = searchBar.height
+        if (measured > 0) searchBarHeightCache = measured
+        val height = (if (measured > 0) measured else searchBarHeightCache) + ToolsUtil.dp2px(2f)
+        if (height > 0) {
+            val nowMs = SystemClock.uptimeMillis()
+            val explicitExpand = dy <= -100
+            if (explicitExpand) {
+                if (!searchBarVisible) {
+                    searchScrollAccum = 0
+                    animateSearchBar(show = true, height = height)
+                }
+            } else if (!ScrollRetractDecider.shouldIgnoreScrollEvent(searchBarAnimator != null, nowMs, searchCooldownUntilMs)) {
+                val density = resources.displayMetrics.density
+                val threshold = ScrollRetractDecider.thresholdPx(density)
+                val minSlack = ScrollRetractDecider.minSlackPx(density)
+                val activeRv = findCategoryFragment(viewPager.currentItem)?.view?.findViewById<RecyclerView>(R.id.recyclerView)
+                val canScrollUp = activeRv?.canScrollVertically(-1) ?: false
+                val canCollapse = if (activeRv != null) {
+                    ScrollRetractDecider.hasEnoughScrollRoom(
+                        scrollRange = activeRv.computeVerticalScrollRange(),
+                        scrollExtent = activeRv.computeVerticalScrollExtent(),
+                        barHeight = height,
+                        minSlackPx = minSlack
+                    )
+                } else {
+                    true
+                }
+                searchScrollAccum += dy
+                if (searchBarVisible) {
+                    if (searchScrollAccum > threshold && canCollapse) {
+                        searchScrollAccum = 0
+                        animateSearchBar(show = false, height = height)
+                    } else if (!canCollapse && searchScrollAccum > threshold) {
+                        searchScrollAccum = 0
+                    } else if (searchScrollAccum < 0) {
+                        searchScrollAccum = 0
+                    }
+                } else {
+                    if (!canScrollUp && searchScrollAccum <= 0) {
+                        searchScrollAccum = 0
+                        animateSearchBar(show = true, height = height)
+                    } else if (searchScrollAccum < -threshold) {
+                        searchScrollAccum = 0
+                        animateSearchBar(show = true, height = height)
+                    } else if (searchScrollAccum > threshold) {
+                        searchScrollAccum = 0
+                    }
+                }
             }
         }
 
         requestFragmentFocus()
+    }
+
+    @SuppressLint("ObjectAnimatorBinding")
+    private fun animateSearchBar(show: Boolean, height: Int) {
+        if (show == searchBarVisible) return
+        val running = searchBarAnimator
+        searchBarAnimator = null
+        running?.cancel()
+
+        searchBarVisible = show
+        if (show) {
+            searchBar.visibility = View.VISIBLE
+        }
+        val fromY = searchBar.translationY
+        val toY = if (show) 0f else (-height).toFloat()
+        val animator = ObjectAnimator.ofFloat(searchBar, "translationY", fromY, toY)
+        animator.duration = 180L
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (searchBarAnimator !== animation) return
+                searchBarAnimator = null
+                searchCooldownUntilMs = SystemClock.uptimeMillis() + ScrollRetractDecider.COOLDOWN_MS
+                if (!show) {
+                    searchBar.translationY = (-height).toFloat()
+                    // 保留测量高度且不触发重排，避免与 200ms postDelayed 竞态
+                    searchBar.visibility = View.INVISIBLE
+                } else {
+                    searchBar.translationY = 0f
+                    searchBar.visibility = View.VISIBLE
+                }
+            }
+        })
+        searchBarAnimator = animator
+        animator.start()
     }
 
     private fun requestFragmentFocus() {

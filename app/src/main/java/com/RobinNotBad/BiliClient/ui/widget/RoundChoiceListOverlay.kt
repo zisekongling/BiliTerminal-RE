@@ -59,8 +59,29 @@ object RoundChoiceListOverlay {
 
     // 临时分离不会注销挂载监听，保留弱键以免重新挂载时重复安装。
     private val owned = WeakHashMap<View, Boolean>()
-    // 页面可撤销的浮层留白（下载总进度）；独立于视口首次记录的基础 padding。
+    // 页面可撤销的浮层留白（下载总进度、自动收起底栏）；独立于视口首次记录的基础 padding。
     private val floatingBottomInsets = WeakHashMap<View, Int>()
+    private val floatingBottomOwners = WeakHashMap<View, Boolean>()
+    // 顶部自动收起浮层的留白；独立于视口首次记录的基础 padding。
+    private val floatingTopInsets = WeakHashMap<View, Int>()
+    private val floatingTopOwners = WeakHashMap<View, Boolean>()
+
+    internal fun markFloatingTopOverlay(view: RecyclerView) {
+        floatingTopOwners[view] = true
+    }
+
+    internal fun hasFloatingTopOverlay(view: View): Boolean = floatingTopOwners.containsKey(view)
+
+    internal fun setFloatingTopInset(view: RecyclerView, insetPx: Int) {
+        val inset = insetPx.coerceAtLeast(0)
+        if ((floatingTopInsets[view] ?: 0) == inset) return
+        if (inset == 0) floatingTopInsets.remove(view) else floatingTopInsets[view] = inset
+        view.requestLayout()
+    }
+
+    internal fun markFloatingBottomOverlay(view: RecyclerView) {
+        floatingBottomOwners[view] = true
+    }
 
     internal fun setFloatingBottomInset(view: RecyclerView, insetPx: Int) {
         val inset = insetPx.coerceAtLeast(0)
@@ -766,12 +787,15 @@ object RoundChoiceListOverlay {
                     val margin = tip.layoutParams as? ViewGroup.MarginLayoutParams
                     tip.height + (margin?.topMargin ?: 0) + (margin?.bottomMargin ?: 0)
                 } ?: 0
+            val floatingTop = floatingTopInsets[view] ?: 0
+            val floatingBottom = floatingBottomInsets[view] ?: 0
             val fixedBottom = RoundListEffectMath.hasFixedBottomChrome(
                 bottomSpacePx = parent.height - bottom,
                 transientBottomTipPx = loadMoreTipHeight,
                 hasExplicitActionBar = hasActionBar(R.id.multiSelectBar) ||
                     hasActionBar(R.id.manageBar) ||
-                    hasActionBar(R.id.multiEntryBar),
+                    hasActionBar(R.id.multiEntryBar) ||
+                    floatingBottomOwners.containsKey(view),
                 thresholdPx = ToolsUtil.dp2px(12f)
             )
             val inset = (activity as? BaseActivity)?.prepareRoundViewport(parent, top, fixedBottom) ?: 0
@@ -783,16 +807,17 @@ object RoundChoiceListOverlay {
                 val side = horizontalInsetRatio?.let { (parent.width * it).toInt() }
                 val left = side ?: view.paddingLeft
                 val right = side ?: view.paddingRight
-                val start = maxOf(originalTop, edges.start)
-                val end = maxOf(originalBottom, edges.end, inset, floatingBottomInsets[view] ?: 0)
+                val start = maxOf(originalTop, edges.start, floatingTop)
+                val end = maxOf(originalBottom, edges.end, inset, floatingBottom)
                 if (left != view.paddingLeft || start != view.paddingTop ||
                     right != view.paddingRight || end != view.paddingBottom) {
                     view.setPadding(left, start, right, end)
                 }
             }
-            if (swipe != null && progressTop != title) {
-                progressTop = title
-                swipe.setProgressViewOffset(false, title + ToolsUtil.dp2px(2f), title + ToolsUtil.dp2px(44f))
+            val spinnerTop = title + floatingTop
+            if (swipe != null && progressTop != spinnerTop) {
+                progressTop = spinnerTop
+                swipe.setProgressViewOffset(false, spinnerTop + ToolsUtil.dp2px(2f), spinnerTop + ToolsUtil.dp2px(44f))
             }
             return edges
         }

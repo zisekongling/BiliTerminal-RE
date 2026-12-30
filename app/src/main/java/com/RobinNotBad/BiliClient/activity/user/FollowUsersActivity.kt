@@ -292,19 +292,11 @@ class FollowUsersActivity : RefreshListActivity() {
         if (normalized.isEmpty()) exitSearch() else enterSearch()
     }
 
-    /** 搜索行本身也可能正被"一滚就收起"压成 GONE，改关键词时先确保它看得见 */
+    /** 搜索行本身也可能正被"一滚就收起"滑出隐藏，改关键词时先确保它看得见 */
     private fun showSearchRow() {
         if (groupMode) return
         val filterBar = findViewById<View>(R.id.filterBar) ?: return
-        if (filterBar.visibility != View.VISIBLE) {
-            filterBar.alpha = 1f
-            val lp = filterBar.layoutParams
-            if (lp != null) {
-                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                filterBar.layoutParams = lp
-            }
-            filterBar.visibility = View.VISIBLE
-        }
+        filterBar.visibility = View.VISIBLE
         expandAutoHideBars()
     }
 

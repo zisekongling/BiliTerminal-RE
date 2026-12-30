@@ -110,7 +110,7 @@ class RoundEdges internal constructor(view: View, private val listEffect: Boolea
         if (host !== view && host !== swipe && !pager && !listColumn) return
         // 固定页签、相册工具条等仍占用上方空间，只把下端延伸到可用边缘。
         val anchored = lp.rules[RelativeLayout.BELOW] == R.id.top || RoundChoiceListOverlay.isPromoted(host)
-        if (listColumn && offset > 0) lockedNoExpand = true
+        if ((listColumn && offset > 0) || RoundChoiceListOverlay.hasFloatingTopOverlay(view)) lockedNoExpand = true
         // 渐隐关闭或存在顶部筛选条时保留顶栏下方约束，避免滚动文字叠印或自动收放时震荡跳变。
         val expand = RoundListEffectMath.shouldExpandBehindTitle(
             listEffect = listEffect,

@@ -29,7 +29,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.YearFilter
-import com.google.android.material.appbar.AppBarLayout
+import kotlin.math.roundToInt
 
 /** 空间投稿的一个排序档位：[labelRes] 是弹窗里的文案，[order] 直接就是接口参数值。 */
 private data class SpaceVideoSortOption(@StringRes val labelRes: Int, val order: String)
@@ -55,7 +55,7 @@ class UserVideoFragment : RefreshListFragment() {
     private var keywordInput: EditText? = null
     private var sortButton: AppCompatImageButton? = null
     private var yearChip: TextView? = null
-    private var appBar: AppBarLayout? = null
+    private var appBar: View? = null
 
     /** 当前关键词（已 trim）：空串 = 不过滤，等于「全部投稿」 */
     private var keyword = ""
@@ -132,6 +132,7 @@ class UserVideoFragment : RefreshListFragment() {
         videoList = ArrayList()
         appBar = view.findViewById(R.id.videoSearchAppBar)
         initSearchBar(view)
+        setupAutoHideBars(appBar)
         setOnLoadMoreListener { page -> continueLoading(page) }
         // 注册下拉刷新：基类默认禁用且此前未注册，失败后只能退出重进；空态/失败态靠它重试
         setOnRefreshListener { loadFirstPage() }
@@ -185,7 +186,9 @@ class UserVideoFragment : RefreshListFragment() {
             }
         }
         (activity as? BaseActivity)?.let { host ->
-            RoundSearchBar.install(host, view.findViewById(R.id.videoSearchbar)) { appBar?.top ?: 0 }
+            RoundSearchBar.install(host, view.findViewById(R.id.videoSearchbar)) {
+                appBar?.translationY?.roundToInt() ?: 0
+            }
         }
         sortButton = view.findViewById(R.id.sortButton)
         yearChip = view.findViewById(R.id.yearChip)
@@ -500,7 +503,7 @@ class UserVideoFragment : RefreshListFragment() {
         }
         if (scrollToTop) {
             recyclerView.scrollToPosition(0)
-            appBar?.setExpanded(true, false)
+            expandAutoHideBars()
         }
         if (videoList.isEmpty()) showEmptyView(emptyMessage(0, keyword))
         else hideEmptyView()
