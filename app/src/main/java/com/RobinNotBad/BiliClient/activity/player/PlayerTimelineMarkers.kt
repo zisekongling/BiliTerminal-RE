@@ -370,7 +370,7 @@ internal fun PlayerActivity.applyCoverTint() {
 }
 
 internal fun PlayerActivity.loadHighEnergyData() {
-    if (!SharedPreferencesUtil.getBoolean("player_high_energy", false)) {
+    if (!SharedPreferencesUtil.getBoolean("player_high_energy", true)) {
         Logu.d("高能进度条", "功能已禁用")
         return
     }

@@ -55,7 +55,7 @@ internal fun PlayerActivity.refreshQuickScaleSettings() {
 internal fun PlayerActivity.setVideoGestures() {
     val levels = PlayerLevelGesture(this)
     val doubleTapSeekEnabled = SharedPreferencesUtil.getBoolean("player_doubletap_seek", false)
-    swipeSeekEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SWIPE_SEEK, false)
+    swipeSeekEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SWIPE_SEEK, true)
 
     // 反馈 #479：双击判定只留这一条链路。以前 clickUI 还用自己记的时间戳再判一次，
     // 两套判据会对同一次点击给出不同结论（比如两下隔着大半个屏幕也算双击）；

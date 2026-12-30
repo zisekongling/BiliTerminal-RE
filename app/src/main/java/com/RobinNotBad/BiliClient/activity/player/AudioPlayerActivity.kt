@@ -232,7 +232,7 @@ class AudioPlayerActivity : BaseActivity() {
 
     /** 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688）。每次现读，设置改完即生效。 */
     private fun isSystemVolumeMode(): Boolean =
-        SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_SYSTEM_VOLUME, false)
+        SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_SYSTEM_VOLUME, true)
 
     /**
      * 系统音量模式下，把一次「音量 ±」交给手表系统媒体音量：一按一档，写入后读回校验。

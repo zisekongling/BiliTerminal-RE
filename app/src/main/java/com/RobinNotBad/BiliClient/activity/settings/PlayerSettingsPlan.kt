@@ -141,11 +141,11 @@ internal object PlayerSettingsPlan {
             }
             K.SHORTVIDEO_DANMAKU_MAXLINE, K.SHORTVIDEO_DANMAKU_ALLOW_OVERLAP ->
                 requires(K.SHORTVIDEO_DANMAKU_SEPARATE, true)
-            K.PLAYER_BG_AUTO_AUDIO -> requires(K.PLAYER_BACKGROUND) ?: requires(K.PLAYBACK_NOTIFICATION, true)
+            K.PLAYER_BG_AUTO_AUDIO -> requires(K.PLAYER_BACKGROUND, true) ?: requires(K.PLAYBACK_NOTIFICATION, true)
             K.AUDIO_PREFETCH_MAX_MB -> requires(K.AUDIO_PREFETCH_ENABLE, true)
             K.PLAYER_UI_BATTERY_PERCENT -> requires(K.PLAYER_UI_SHOW_BATTERY, true)
             K.PLAYER_DOUBLETAP_SEEK_SECONDS -> requires(K.PLAYER_DOUBLETAP_SEEK)
-            K.PLAYER_SWIPE_SEEK_SCALE -> requires(K.PLAYER_SWIPE_SEEK)
+            K.PLAYER_SWIPE_SEEK_SCALE -> requires(K.PLAYER_SWIPE_SEEK, true)
             K.PLAYER_QUICK_SCALE, K.PLAYER_ZOOM_BOUNDARY_HINT -> requires(K.PLAYER_SCALE, true)
             K.PLAYER_QUICK_SCALE_HOLD_MS -> requires(K.PLAYER_SCALE, true) ?: requires(K.PLAYER_QUICK_SCALE, true)
             PlayerLongPressPolicy.KEY, K.PLAYER_SPEED_LOCK, K.PLAYER_LONGPRESS_SWITCH, K.PLAYER_LONGPRESS_HINT_SCALE ->

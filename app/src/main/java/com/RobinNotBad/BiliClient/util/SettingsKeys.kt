@@ -332,7 +332,7 @@ object SettingsKeys {
     const val BACK_TO_MENU = "back_to_menu"
     /** 主页面双击返回退出（反馈 #502）：开启后在主页面需 2 秒内按两次返回才退出，默认关。 */
     const val BACK_DOUBLE_EXIT = "back_double_exit"
-    /** 主页面按返回退到后台不关闭（反馈 #502）：开启后用 moveTaskToBack 保留页面与列表，默认关。 */
+    /** 主页面按返回退到后台不关闭（反馈 #502）：开启后用 moveTaskToBack 保留页面与列表，默认开。 */
     const val EXIT_TO_BACKGROUND = "exit_to_background"
 
     /**
@@ -683,7 +683,7 @@ object SettingsKeys {
     const val SHORTVIDEO_DANMAKU_MAXLINE = "shortvideo_danmaku_maxline"
     const val SHORTVIDEO_DANMAKU_ALLOW_OVERLAP = "shortvideo_danmaku_allowoverlap"
     /**
-     * 短视频音量键改调**系统媒体音量**（反馈 #191，默认关＝保持现在的 App 内增益）。
+     * 短视频音量键改调**系统媒体音量**（反馈 #191，默认开）。
      *
      * 关着的时候音量键调的是 ijk 软件增益（0~100%，1% 一档，不影响其它应用）；
      * 打开后改成调手表的系统媒体音量，退出本 App 后音量变化对其它应用同样有效。
@@ -865,7 +865,7 @@ object SettingsKeys {
      */
     const val DEV_AGENT_MODE = "dev_agent_mode"
 
-    /** 切换后台且开启后台播放时自动转为纯音频（省电，回前台恢复画面），默认 false。 */
+    /** 切换后台且开启后台播放时自动转为纯音频（省电，回前台恢复画面），默认 true。 */
     const val PLAYER_BG_AUTO_AUDIO = "player_bg_auto_audio"
 
     /** 弹幕刷新帧率模式（auto / 60 / 30 / 24），见 `player/DanmakuRenderPolicy`。 */
@@ -904,7 +904,7 @@ object SettingsKeys {
     const val AUDIO_CROWN_VOLUME = "audio_crown_volume"
 
     /**
-     * 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688），默认 false。
+     * 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688），默认 true。
      *
      * 关：沿用 App 内软件音量（10% 一档，最高 150%）；开：一按改系统媒体音量一档，
      * App 内软件音量保持原值不动（默认 100%）。系统写入被 ROM 吞掉时该页退回软件音量。

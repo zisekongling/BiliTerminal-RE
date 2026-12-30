@@ -69,7 +69,7 @@ internal fun PlayerActivity.onPauseImpl(callSuper: () -> Unit) {
     // 只有「继续播放」且已就绪、正在播、不在收尾时才起前台服务保活。
     val wasPlayingBeforePause = isPlaying
     when (PlaybackNotificationPolicy.decideOnPause(
-        backgroundPlaybackEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BACKGROUND, false),
+        backgroundPlaybackEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BACKGROUND, true),
         notificationEnabled = playbackNotificationEnabled(),
         canKeepAlive = !isFinishing && isPrepared && !finishWatching && isPlaying
     )) {
@@ -88,7 +88,7 @@ internal fun PlayerActivity.onPauseImpl(callSuper: () -> Unit) {
             PlaybackService.start(this, this)
             // 可选「切后台自动转听视频」：停掉视频解码，节省后台熄屏解码功耗，回前台再恢复画面
             if (PlayerBackgroundAudioPolicy.shouldSwitchToAudioOnBackground(
-                    autoAudioEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BG_AUTO_AUDIO, false),
+                    autoAudioEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BG_AUTO_AUDIO, true),
                     keepAliveAction = true,
                     isAudioOnly = isAudioOnlyMode,
                     isLocalAudioFile = isLocalAudioFile,
@@ -235,7 +235,7 @@ internal fun PlayerActivity.onStopImpl(callSuper: () -> Unit) {
     // 别的应用起播、本应用退化成非焦点音频（真实表现是两个应用同时出声）。
     // 判据在 AudioFocusPolicy.shouldAbandonOnStop（纯函数、有单测）。
     if (AudioFocusPolicy.shouldAbandonOnStop(
-            backgroundPlaybackEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BACKGROUND, false),
+            backgroundPlaybackEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BACKGROUND, true),
             isPlaying = isPlaying,
             isFinishing = isFinishing
         )

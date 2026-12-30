@@ -197,7 +197,7 @@ class DanmakuManager(
                 speedFactor = SharedPreferencesUtil.getFloat("player_danmaku_speed", 1.0f),
                 textSizeScale = SharedPreferencesUtil.getFloat("player_danmaku_size", 0.7f),
                 transparency = SharedPreferencesUtil.getFloat("player_danmaku_transparency", 0.5f),
-                mergeDuplicate = SharedPreferencesUtil.getBoolean("player_danmaku_mergeduplicate", false),
+                mergeDuplicate = SharedPreferencesUtil.getBoolean("player_danmaku_mergeduplicate", true),
                 allowOverlap = config?.allowOverlap
                     ?: SharedPreferencesUtil.getBoolean("player_danmaku_allowoverlap", true),
                 // E2：设置项一直存在（SettingTerminalPlayerActivity「强制为滚动弹幕」），这里接上消费方。

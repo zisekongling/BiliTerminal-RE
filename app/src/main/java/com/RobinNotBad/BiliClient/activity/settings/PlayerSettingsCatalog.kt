@@ -81,7 +81,7 @@ internal object PlayerSettingsCatalog {
         else -> section
     }
 
-    fun backgroundBlocked() = Prefs.getBoolean(K.PLAYER_BACKGROUND, false) &&
+    fun backgroundBlocked() = Prefs.getBoolean(K.PLAYER_BACKGROUND, true) &&
         !Prefs.getBoolean(K.PLAYBACK_NOTIFICATION, true)
 
     fun prerequisite(key: String) = PlayerSettingsPlan.prerequisite(key, Prefs::getBoolean, Prefs::getString)

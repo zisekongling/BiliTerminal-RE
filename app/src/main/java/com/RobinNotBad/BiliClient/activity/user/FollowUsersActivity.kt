@@ -124,7 +124,7 @@ class FollowUsersActivity : RefreshListActivity() {
 
         val currentUserMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)
         pickingCacheAuthors = mode == 0 && mid > 0 && mid == currentUserMid && intent.getBooleanExtra("smart_pick", false)
-        groupMode = !pickingCacheAuthors && mode == 0 && mid == currentUserMid && SharedPreferencesUtil.getBoolean("follow_group_mode", false)
+        groupMode = !pickingCacheAuthors && mode == 0 && mid == currentUserMid && SharedPreferencesUtil.getBoolean("follow_group_mode", true)
         selfFans = mode == 1 && mid == currentUserMid && currentUserMid > 0
 
         // 标题：自己的粉丝列表从消息页进来叫「关注了我」，别人的仍叫「粉丝列表」

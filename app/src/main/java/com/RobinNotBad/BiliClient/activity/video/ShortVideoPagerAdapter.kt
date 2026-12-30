@@ -1069,7 +1069,7 @@ class ShortVideoPagerAdapter(
 
         /** 反馈 #191 的开关（每次现读，改完即生效）。 */
         private fun systemVolumeEnabled(): Boolean =
-            SharedPreferencesUtil.getBoolean(SettingsKeys.SHORTVIDEO_SYSTEM_VOLUME, false)
+            SharedPreferencesUtil.getBoolean(SettingsKeys.SHORTVIDEO_SYSTEM_VOLUME, true)
 
         /**
          * 当前音量百分比，给「更多」网格的底注显示。

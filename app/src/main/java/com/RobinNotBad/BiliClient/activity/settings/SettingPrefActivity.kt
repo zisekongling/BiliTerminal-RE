@@ -148,7 +148,7 @@ class SettingPrefActivity : RefreshListActivity() {
             add(SettingSection("switch", "禁用返回键", SettingsKeys.BACK_DISABLE, getString(R.string.desc_back_disable), "false"))
             add(NonPlayerSettings.row(SettingsKeys.BACK_TO_MENU).switch(this@SettingPrefActivity))
             add(SettingSection("switch", getString(R.string.setting_back_double_exit), SettingsKeys.BACK_DOUBLE_EXIT, getString(R.string.desc_back_double_exit), "false"))
-            add(SettingSection("switch", getString(R.string.setting_exit_to_background), SettingsKeys.EXIT_TO_BACKGROUND, getString(R.string.desc_exit_to_background), "false"))
+            add(SettingSection("switch", getString(R.string.setting_exit_to_background), SettingsKeys.EXIT_TO_BACKGROUND, getString(R.string.desc_exit_to_background), "true"))
             // 默认值必须与消费方 OptionalFeatures.toySwipeBackDisabled() 一致（那边是 true）：
             // 写 "false" 会显示「关」实际按「开」走，与「翻动时不加载图片」同款的坑。
             add(SettingSection("switch", getString(R.string.setting_toy_no_swipe), SettingsKeys.TOY_NO_SWIPE,
@@ -189,7 +189,7 @@ class SettingPrefActivity : RefreshListActivity() {
 
             add(SettingSection("title", "视觉", "", "", ""))
             add(SettingSection("switch", "我的关注列表分组", SharedPreferencesUtil.FOLLOW_GROUP_MODE,
-                getString(R.string.desc_follow_group_mode), "false"))
+                getString(R.string.desc_follow_group_mode), "true"))
 
             // 表冠滑动总开关与三档灵敏度由公开仓统一提供，仅保留可选私有缩放与圆屏兜底行。
             addAll(RotaryScrollSettings.buildSections(this@SettingPrefActivity))

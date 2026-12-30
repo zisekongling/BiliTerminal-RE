@@ -255,7 +255,7 @@ object PlayerSettingsGroups {
         SettingSection("switch", context.getString(R.string.setting_player_swipe_levels),
             SettingsKeys.PLAYER_SWIPE_LEVELS, context.getString(R.string.desc_setting_player_swipe_levels), "false"),
         SettingSection("switch", context.getString(R.string.setting_player_swipe_seek),
-            SettingsKeys.PLAYER_SWIPE_SEEK, context.getString(R.string.desc_setting_player_swipe_seek), "false"),
+            SettingsKeys.PLAYER_SWIPE_SEEK, context.getString(R.string.desc_setting_player_swipe_seek), "true"),
         // #449：只调整上一项的画面横滑手势，不改变底部进度条。
         SettingSection("switch", context.getString(R.string.setting_player_seek_damping),
             SettingsKeys.PLAYER_SEEK_DAMPING, context.getString(R.string.desc_player_seek_damping), "true"),
@@ -290,13 +290,13 @@ object PlayerSettingsGroups {
         // 用 SwitchExtra 的 onChange 而不是新开 Activity：落盘在 SettingsAdapter 里已经先做完，
         // 回调只读新值，不回滚用户的选择。
         SettingSection("switch", context.getString(R.string.setting_player_background),
-            SettingsKeys.PLAYER_BACKGROUND, context.getString(R.string.desc_setting_player_background), "false",
+            SettingsKeys.PLAYER_BACKGROUND, context.getString(R.string.desc_setting_player_background), "true",
             SettingsAdapter.SwitchExtra { enabled ->
                 if (enabled) PlaybackKeepAliveGuide.onBackgroundPlaybackEnabled(context)
             }),
         SettingSection("switch", context.getString(R.string.setting_player_bg_auto_audio),
             SettingsKeys.PLAYER_BG_AUTO_AUDIO,
-            context.getString(R.string.desc_setting_player_bg_auto_audio), "false"),
+            context.getString(R.string.desc_setting_player_bg_auto_audio), "true"),
         // 反馈 #241：小天才这类手表上，后台播放挂出的常驻通知条很容易被误触，一点就把应用关掉了。
         // 默认开（老行为不变）；关掉后通知条与后台保活一起去掉，见 PlaybackNotificationPolicy。
         SettingSection("switch", context.getString(R.string.setting_player_playback_notification),
@@ -305,7 +305,7 @@ object PlayerSettingsGroups {
         // 反馈 #191：短视频的音量键默认仍调 App 内增益（1% 一档），想要联动系统音量的人打开这一项。
         SettingSection("switch", context.getString(R.string.player_port_system_volume_name),
             SettingsKeys.SHORTVIDEO_SYSTEM_VOLUME,
-            context.getString(R.string.player_port_system_volume_desc), "false"),
+            context.getString(R.string.player_port_system_volume_desc), "true"),
         // 调音面板的两条配套开关（26.12.08 曾放在「静音播放」组，26.12.10 挪回来）。
         // 它们改的是**调音**：打开调音面板要不要先暂停、音量键能不能微调，跟「静不静音」无关。
         // 放在这一组末尾，紧挨着上面那条「短视频音量键联动系统音量」——都是「音量怎么调」。
@@ -448,7 +448,7 @@ object PlayerSettingsGroups {
             SettingsKeys.PLAYER_DOUBLEMOVE, context.getString(R.string.desc_doublemove),
             "true"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_high_energy),
-            SettingsKeys.PLAYER_HIGH_ENERGY, context.getString(R.string.desc_player_high_energy), "false"))
+            SettingsKeys.PLAYER_HIGH_ENERGY, context.getString(R.string.desc_player_high_energy), "true"))
         // 缩放诊断的「一键取证」入口（反馈 #128 / #102）。只在「互动视频调试」打开时出现：
         // 这是给复现问题后收集现场用的，正常用户不需要，也不该在设置里多出一行看不懂的东西。
         // 复制的内容由 PlayerZoomDiagnostics.report() 拼装，快照是播放页留的最后一次现场。
@@ -542,7 +542,7 @@ object PlayerSettingsGroups {
         SettingSection("switch", context.getString(R.string.setting_player_danmaku_allow_overlap),
             SettingsKeys.PLAYER_DANMAKU_ALLOW_OVERLAP, "", "true"),
         SettingSection("switch", context.getString(R.string.setting_player_danmaku_merge_duplicate),
-            SettingsKeys.PLAYER_DANMAKU_MERGE_DUPLICATE, "", "false"),
+            SettingsKeys.PLAYER_DANMAKU_MERGE_DUPLICATE, "", "true"),
         // 弹幕数量保护：超过阈值不自动加载（可在播放器里点弹幕按钮强制加载）。
         // 判据/阈值在 player/DanmakuLoadPolicy，这里只落开关。
         SettingSection("switch",
@@ -712,7 +712,7 @@ object PlayerSettingsGroups {
                 context.getString(R.string.setting_audio_system_volume),
                 SettingsKeys.AUDIO_SYSTEM_VOLUME,
                 context.getString(R.string.desc_audio_system_volume),
-                "false"
+                "true"
             )
         ) + OptionalFeatures.audioLyricSettingsSections(context)
     }

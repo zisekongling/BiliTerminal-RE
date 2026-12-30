@@ -58,7 +58,7 @@ internal class MainBackHandler(private val activity: BaseActivity) :
             isRoot || (backToMenu && isMenuEntry()) -> Page.MAIN
             else -> Page.CHILD
         }
-        val toBackground = SharedPreferencesUtil.getBoolean(SettingsKeys.EXIT_TO_BACKGROUND, false)
+        val toBackground = SharedPreferencesUtil.getBoolean(SettingsKeys.EXIT_TO_BACKGROUND, true)
         val decision = BackExitPolicy.decide(
             backDisabled = SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false),
             isTaskRoot = isRoot,
