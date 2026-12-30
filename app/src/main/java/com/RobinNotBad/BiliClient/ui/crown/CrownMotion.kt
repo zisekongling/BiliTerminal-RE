@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.crown
 
+import com.RobinNotBad.BiliClient.ui.appearance.FocusPickerPolicy
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
 import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
 import kotlin.math.abs
@@ -7,7 +8,7 @@ import kotlin.math.abs
 /** 一个窗口最多有一段未完成的旋转。没有补帧或延迟吸附，静默后只清余量。 */
 internal class CrownMotion {
     enum class Action(val interval: Long) {
-        SCROLL(0), MENU(200), PAGE(350), VIDEO(60), IMAGE(60), VOLUME(100)
+        SCROLL(0), MENU(FocusPickerPolicy.ROTARY_STEP_MIN_INTERVAL_MS), PAGE(350), VIDEO(60), IMAGE(60), VOLUME(100)
     }
     enum class Feedback { NONE, TICK, EDGE }
 
@@ -33,6 +34,7 @@ internal class CrownMotion {
         lastTime = -1L
         edge = false
         lastStep = -1L
+        direction = 0
         clearCarry()
     }
 
@@ -40,7 +42,6 @@ internal class CrownMotion {
         pixels.reset()
         pending = 0f
         distance = 0f
-        direction = 0
     }
 
     fun select(root: Any, view: Any, next: Action, settings: CrownPlan, source: Long, time: Long, sensitivity: Int) {
@@ -80,7 +81,8 @@ internal class CrownMotion {
             lastStep = -1L
             direction = next
         }
-        if (lastStep >= 0L && lastTime - lastStep < action.interval) return 0
+        val interval = if (action == Action.VOLUME && plan?.base == CrownProfile.XIAOMI) 80L else action.interval
+        if (lastStep >= 0L && lastTime - lastStep < interval) return 0
         pending += (abs(axis) * percent / 100f).coerceAtMost(1f)
         if (pending < 1f) return 0
         pending -= 1f
@@ -93,7 +95,7 @@ internal class CrownMotion {
         if (plan?.haptics != true || plan?.mode == CrownMode.SYSTEM) return Feedback.NONE
         if (boundary) {
             distance = 0f
-            if (edge) return Feedback.NONE
+            if (edge && moved == 0) return Feedback.NONE
             edge = true
             if (!RotaryEventPolicy.shouldEmitHaptic(lastEdge, lastTime, 500L)) return Feedback.NONE
             lastEdge = lastTime

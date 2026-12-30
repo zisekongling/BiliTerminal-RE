@@ -1,5 +1,8 @@
 package com.RobinNotBad.BiliClient.util
 
+import com.RobinNotBad.BiliClient.ui.crown.CrownPlan
+import com.RobinNotBad.BiliClient.ui.crown.CrownTurn
+import com.RobinNotBad.BiliClient.ui.crown.CrownWindow
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.app.Activity
@@ -129,6 +132,47 @@ object TerminalDialog {
         sheet.setHint(UiText.of("点空白处取消"))
         sheet.prepareLayout()
         return sheet.dialog
+    }
+
+    /** 实时采样与试滚继续使用统一弹窗。状态优先固定在标题栏，草稿只对这个窗口生效。 */
+    internal fun crownPanel(
+        context: Context,
+        plan: CrownPlan,
+        title: String,
+        message: String,
+        status: String,
+        examples: List<String> = emptyList(),
+        secondary: String,
+        primary: String,
+        retry: () -> Unit,
+        ready: () -> Boolean = { true },
+        next: () -> Unit,
+        onTurn: (CrownTurn, ScrollView, (String) -> Unit) -> Unit
+    ) {
+        val sheet = Sheet(context, status)
+        val instructions = "$title\n$message"
+        sheet.addMessage(instructions)
+        fun update(value: String) = sheet.setStatus(value, instructions)
+        for (example in examples) sheet.makeReadOnly(sheet.addItem(example) {})
+        sheet.addButton(secondary, sheet.secondaryColor()) {
+            sheet.dialog.dismiss()
+            retry()
+        }
+        sheet.addButton(primary, sheet.primaryColor()) {
+            if (ready()) {
+                sheet.dialog.dismiss()
+                next()
+            } else update(context.getString(R.string.rotary_continue))
+        }
+        val dialog = sheet.dialog as SafeAlertDialog
+        dialog.crownDraft = plan
+        dialog.crownHandler = { turn ->
+            onTurn(turn, sheet.scrollArea, ::update)
+            true
+        }
+        sheet.prepareLayout()
+        update(status)
+        dialog.show()
     }
 
     /**
@@ -844,6 +888,27 @@ object TerminalDialog {
     private class SafeAlertDialog(context: Context) : AlertDialog(context, 0) {
 
         private val hostContext = context
+        private val crown = CrownWindow()
+        var crownDraft: CrownPlan? = null
+        var crownHandler: ((CrownTurn) -> Boolean)? = null
+
+        override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+            val root = window?.decorView ?: return super.dispatchGenericMotionEvent(event)
+            if (crown.dispatch(root, event, crownDraft) { turn ->
+                    crownHandler?.invoke(turn) ?: turn.scroll(root)
+                }) return true
+            return super.dispatchGenericMotionEvent(event)
+        }
+
+        override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+            crown.touch(event)
+            return super.dispatchTouchEvent(event)
+        }
+
+        override fun onWindowFocusChanged(hasFocus: Boolean) {
+            super.onWindowFocusChanged(hasFocus)
+            if (!hasFocus) crown.reset()
+        }
 
         override fun show() {
             val activity = findHostActivity(hostContext)
@@ -1585,6 +1650,12 @@ object TerminalDialog {
 
         private fun dividerWidthPx(): Int =
             (dialog.context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+
+        /** 极小圆屏可能隐藏标题，此时把采样进度放在正文首行，不能挤掉操作栏。 */
+        internal fun setStatus(status: String, instructions: String) {
+            if (titleView.visibility == View.VISIBLE) titleView.text = status
+            else messageRow?.text?.text = "$status\n$instructions"
+        }
 
         internal fun setHint(hint: String) {
             hintView.text = hint

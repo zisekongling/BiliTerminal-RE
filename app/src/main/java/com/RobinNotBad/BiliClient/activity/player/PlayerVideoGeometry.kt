@@ -4,7 +4,6 @@ import android.content.pm.PackageManager
 import android.graphics.Matrix
 import android.os.Build
 import android.util.DisplayMetrics
-import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
@@ -15,11 +14,8 @@ import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.PlayerDisplayModePolicy
 import com.RobinNotBad.BiliClient.player.PlayerSoftwareRotatePolicy
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
-import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
-import com.RobinNotBad.BiliClient.ui.widget.RotaryZoomPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
@@ -359,66 +355,6 @@ internal fun PlayerActivity.clampVideoOffset() {
     videoMoveBy(0f, 0f, trackGesture = false)
     // 手势捏合到 1 倍或又放大，都会从这里过一遍，放大按钮的图标跟着换（反馈 #293）
     refreshZoomIcon()
-}
-
-/**
- * 表冠缩放的实际处理体，返回 true 表示这一格已被消费。
- *
- * 只认「旋转表冠」这一种来源（[RotaryEventPolicy.isRotaryEvent]）：滚轮鼠标、手写笔悬停、
- * 摇杆都不算，一律不消费。倍率落在 `layout_video`（R.id.videoArea）的 `scaleX/scaleY` 上
- * ——与双指捏合、放大按钮同一条落地路径，所以位移夹取与按钮图标直接复用 [clampVideoOffset] /
- * [refreshZoomIcon]，不另开一套。
- *
- * 比捏合拦得更严的三条（都不消费，交回上层）：「手势缩放」总开关关着（与放大按钮同一口径，
- * 不给表冠开后门）、锁定态（捏合在锁定时被挡，表冠同样不该能缩放）、卡片遮罩开着
- * （与 [dispatchTouchEvent] 的补喂一致，免得缩放穿透到视频上）。
- *
- * 到顶/到底时算出的倍率与当前**字面相同**（两边都来自同一个 [PlayerZoomPolicy] 区间），
- * 这时不消费，避免把「已经没得放大了」的那一格算成我们的。
- */
-internal fun PlayerActivity.rotaryZoom(event: MotionEvent): Boolean {
-    // 开关关着：完全不改变现状（一次判断之外什么都不做，等价于没有这段代码）
-    if (!com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomEnabled(
-            com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_VIDEO
-        )
-    ) {
-        return false
-    }
-    if (!hasBound_layout_video) return false
-    if (!RotaryEventPolicy.isRotaryEvent(event.actionMasked, event.source)) {
-        return false
-    }
-    // 画面被藏起来时（纯音频页等）没有可缩的对象
-    if (layout_video.visibility != View.VISIBLE) return false
-    if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SCALE, true)) {
-        return false
-    }
-    if (!PlayerLockPolicy.scaleAllowed(lockPhase)) return false
-    if (hasBound_layout_card_bg && layout_card_bg.visibility == View.VISIBLE) {
-        return false
-    }
-    val rawAxis = RotaryEventPolicy.rawScrollRatio(
-        event.getAxisValue(MotionEvent.AXIS_SCROLL),
-        event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-    )
-    // 这一格没有滚动量（表冠转到头时有的机型报 0）：不消费
-    if (rawAxis == 0f) return false
-    val axis = com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomAxis(rawAxis)
-    val step = com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomStep(
-        com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_VIDEO
-    )
-    // clampScale 先把「别的路径写进来的 NaN/越界值」收回区间，再按格步进
-    val current = PlayerZoomPolicy.clampScale(layout_video.scaleX)
-    val target = PlayerZoomPolicy.clampScale(
-        RotaryZoomPolicy.nextScale(
-            current,
-            axis,
-            step,
-            PlayerZoomPolicy.MIN_SCALE,
-            PlayerZoomPolicy.MAX_SCALE
-        )
-    )
-    return applyVideoScale(current, target)
 }
 
 internal fun PlayerActivity.applyVideoScale(current: Float, target: Float): Boolean {

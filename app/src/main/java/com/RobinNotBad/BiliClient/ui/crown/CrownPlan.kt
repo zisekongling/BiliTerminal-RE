@@ -54,9 +54,18 @@ internal data class CrownPlan(
 
 internal object CrownPreferences {
     fun detected(context: Context): CrownProfile {
+        // 型号白名单只用于默认手感，不能据此认定任何鼠标事件都是表冠。
+        if (Build.BRAND.equals("OPPO", true) && Build.MODEL.equals("OWW211", true)) return CrownProfile.OPPO
         val watch = context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
             Configuration.UI_MODE_TYPE_WATCH || context.packageManager.hasSystemFeature("android.hardware.type.watch")
-        return CrownProfile.detect(Build.BRAND, Build.MANUFACTURER, watch)
+        val profile = CrownProfile.detect(Build.BRAND, Build.MANUFACTURER, watch)
+        // 同品牌国行和海外系统可能不同。未标定的 OPPO / 小米设备沿用标准滚动，可手动选档。
+        return when (profile) {
+            CrownProfile.OPPO -> CrownProfile.GENERIC
+            CrownProfile.XIAOMI -> if (Build.DEVICE.lowercase(java.util.Locale.ROOT) in
+                setOf("axolotlte", "baiji", "grass")) profile else CrownProfile.GENERIC
+            else -> profile
+        }
     }
 
     fun enabled() = Prefs.getBoolean(Keys.UI_ROTATORY_ENABLE, Prefs.getBoolean(Keys.CROWN_AUTO_ENABLE, true))
@@ -68,7 +77,8 @@ internal object CrownPreferences {
         val stored = Prefs.getString(Keys.CROWN_MODE, null)
         val mode = CrownMode.entries.firstOrNull { it.name == stored } ?: when {
             legacy != null -> CrownMode.MANUAL
-            old == "off" && !Prefs.contains(Keys.UI_ROTATORY_ENABLE) -> CrownMode.SYSTEM
+            old == "off" -> if (Prefs.getBoolean(Keys.UI_ROTATORY_ENABLE, false))
+                CrownMode.MANUAL else CrownMode.SYSTEM
             else -> CrownMode.AUTO
         }
         val base = when (mode) {
@@ -96,6 +106,12 @@ internal object CrownPreferences {
             ?.putBoolean(Keys.CROWN_HAPTICS, plan.haptics)
             ?.putBoolean(Keys.CROWN_COMPAT, plan.compat)
             ?.apply()
+    }
+
+    fun zoomEnabled(image: Boolean): Boolean {
+        // 旧品牌档默认接管缩放。仅调整速度或校准时不能悄悄打开独立操作。
+        val key = if (image) Keys.CROWN_IMAGE_ZOOM else Keys.CROWN_VIDEO_ZOOM
+        return Prefs.getBoolean(key, CrownProfile.parse(Prefs.getString(Keys.CROWN_LEGACY_PROFILE, null)) != null)
     }
 
     fun zoomStep(image: Boolean): Float {

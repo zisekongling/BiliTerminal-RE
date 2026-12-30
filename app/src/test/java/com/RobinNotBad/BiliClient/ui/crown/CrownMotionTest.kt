@@ -38,6 +38,7 @@ class CrownMotionTest {
         assertTrue(wheel("internal wheel"))
         assertFalse(wheel("mouse", external = true))
         assertFalse(wheel("Bluetooth Crown Mouse", external = true))
+        assertFalse(wheel("Bluetooth Crown Mouse", known = false))
         assertFalse(wheel("unknown", known = false))
         assertFalse(wheel("unknown", model = "OWW261"))
         assertFalse(wheel("unknown", model = "OWW251"))
@@ -92,6 +93,35 @@ class CrownMotionTest {
         assertEquals(3f, CrownPreferences.zoomStep(false), 0f)
         assertEquals(1f, draft.select(CrownMode.SYSTEM).calibration, 0f)
         assertEquals(.25f, draft.select(CrownMode.CUSTOM).calibration, 0f)
+    }
+
+    @Test fun upgradingAnExplicitlyDisabledPresetNeverSelectsABrand() {
+        Prefs.putString(Keys.CROWN_LEGACY_PROFILE, "off")
+        assertEquals(CrownMode.SYSTEM, CrownPreferences.load(CrownProfile.OPPO).mode)
+        Prefs.putBoolean(Keys.UI_ROTATORY_ENABLE, true)
+        assertEquals(CrownProfile.GENERIC, CrownPreferences.load(CrownProfile.OPPO).base)
+        assertFalse(CrownPreferences.zoomEnabled(true))
+        CrownPreferences.save(plan.copy(speed = 4))
+        assertFalse(CrownPreferences.zoomEnabled(true))
+        assertFalse(CrownPreferences.zoomEnabled(false))
+        Prefs.putString(Keys.CROWN_LEGACY_PROFILE, "oppo")
+        Prefs.putBoolean(Keys.CROWN_IMAGE_ZOOM, false)
+        assertFalse(CrownPreferences.zoomEnabled(true))
+        assertTrue(CrownPreferences.zoomEnabled(false))
+    }
+
+    @Test fun pageCooldownOutlivesSubpixelCarryAndHasNoDeferredStep() {
+        fun page(time: Long, axis: Float): Int {
+            select(time, action = Action.PAGE)
+            return state.step(axis)
+        }
+        assertEquals(1, page(0, -16f))
+        assertEquals(0, page(210, -1f))
+        assertEquals(0, page(350, -.3f))
+        assertEquals(1, page(370, -.75f))
+        assertEquals(-1, page(400, 1f))
+        assertEquals(0, page(405, 1f))
+        assertEquals(0, page(1000, .75f))
     }
 
     @Test fun wheelFollowsPagePercentageAndReversalWithoutOverflow() {
