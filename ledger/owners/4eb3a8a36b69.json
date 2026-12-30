@@ -2,7 +2,7 @@
   "identity": {"uuid": "49dea48b-b67a-45fb-88ef-e6afc75898f5"},
   "tasks": {
     "20261210-0014-3c91-按审查报告修复界面一致性问题": {"category": "缺陷修复", "created": "2026-12-10 00:14:32", "creator": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "creator_name": "紫色空灵", "finished": null, "owner": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "owner_name": "紫色空灵", "started": "2026-12-10 00:14:32", "status": "doing", "tags": ["一致性", "交互", "视觉", "审查报告", "批量修复"], "title": "按审查报告修复界面一致性问题", "updated": "2026-12-11 08:44:04", "worklog": "worklog/202612/10-0014-3c91-按审查报告修复界面一致性问题.md"},
-    "20261230-0503-e966-重启这个社区": {"category": "运营", "created": "2026-12-30 05:03:55", "creator": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "creator_name": "紫色空灵", "finished": null, "owner": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "owner_name": "紫色空灵", "started": "2026-12-30 05:14:29", "status": "doing", "tags": ["社区", "运营"], "title": "重启这个社区", "updated": "2026-12-30 05:14:29", "worklog": "worklog/202612/30-0503-e966-重启这个社区.md"}
+    "20261230-0503-e966-重启这个社区": {"category": "运营", "created": "2026-12-30 05:03:55", "creator": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "creator_name": "紫色空灵", "finished": null, "owner": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "owner_name": "紫色空灵", "started": "2026-12-30 05:14:29", "status": "doing", "tags": ["社区", "运营"], "title": "重启这个社区", "updated": "2026-12-30 05:15:27", "worklog": "worklog/202612/30-0503-e966-重启这个社区.md"}
   },
   "version": "20261022000000"
 }
