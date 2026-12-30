@@ -37,7 +37,13 @@ internal class VideoBatchGateway(private val owner: Long) : VideoBatch.Gateway {
         if (!active()) return Result.STOPPED
         val data = info.toPlayerData(0)
         data.qn = quality
-        if (quality <= 64) PlayerApi.getVideo(data, true) else PlayerApi.getVideoDash(data)
+        try {
+            if (quality <= 64) PlayerApi.getVideo(data, true) else PlayerApi.getVideoDash(data)
+        } catch (e: PlayerApi.NoPlayUrlException) {
+            // 87008 = 充电专属，无播放地址：批量缓存直接跳过该稿件，计入「不支持」，不阻断后续稿件。
+            if (e.code == PlayerApi.CODE_UPOWER_EXCLUSIVE) return Result.UNSUPPORTED
+            throw e
+        }
         if (!BatchQuality.matches(data, quality)) return Result.QUALITY
         if (!active()) return Result.STOPPED
         return when (DownloadEnqueueWork.enqueueSingleNow(info.title, aid, info.cids[0],

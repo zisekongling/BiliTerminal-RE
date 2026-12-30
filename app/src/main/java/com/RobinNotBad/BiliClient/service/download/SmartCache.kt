@@ -24,7 +24,8 @@ internal object SmartCache {
     private val busy = AtomicBoolean()
     @Volatile private var visible = false
     @Volatile private var next = 0L
-    private var cursor = 0
+    private var authorCursor = 0
+    private var laterCursor = 0
     private val enabled get() = P.getBoolean(K.SMART_CACHE, false)
     private val limit get() = P.getInt(K.SMART_LIMIT, 512)
     private val user get() = P.getLong("mid", 0L)
@@ -94,12 +95,33 @@ internal object SmartCache {
 
     private fun matches(row: DownloadSection) = row.id == id && row.aid == prefs.getLong("aid", -1L)
 
+    /** 是否是智能缓存的自动任务；成功时不弹提示、不把提示让给手动缓存。 */
+    fun isAutomatic(row: DownloadSection): Boolean = SmartCachePolicy.isAutomaticTask(
+        row.id, row.aid, id, prefs.getLong("aid", -1L), prefs.getLong("owner", -1L), user)
+
+    private fun clearOwnership() {
+        prefs.edit().remove("id").remove("aid").apply()
+    }
+
+    /** 这个任务已经被删除（用户手动删或失败被重下替换）时忘掉认领关系，避免 id 复用后误判。 */
+    fun forget(task: Long) {
+        if (prefs.getLong("id", -1L) == task) clearOwnership()
+    }
+
+    /** 自动任务已失败收尾：解除认领，之后手动重下同一稿件按手动缓存正常提示。 */
+    fun failed(row: DownloadSection) {
+        if (!matches(row)) return
+        clearWait()
+        clearOwnership()
+    }
+
     private val recycle get() = P.getBoolean(K.SMART_RECYCLE, false)
     private val records by lazy { app.getSharedPreferences("smart_completed", Context.MODE_PRIVATE) }
 
     fun completed(row: DownloadSection) {
         if (!matches(row)) return
         clearWait()
+        clearOwnership()
         runCatching {
             val dir = row.peekPath()
             val files = snapshot(dir) ?: return
@@ -184,7 +206,8 @@ internal object SmartCache {
         }
         next = SystemClock.elapsedRealtime() + 300000
         if (FileUtil.resolveVideoDownloadDir(app) == null || !fits(1)) return
-        val cards = mutableListOf<VideoCard>()
+        val upCards = mutableListOf<VideoCard>()
+        val laterCards = mutableListOf<VideoCard>()
         fun active() = visible && user == owner && ready()
         val authors = SmartCachePolicy.authors(P.getString(K.SMART_UP, "").orEmpty())
         val offsetKey = "author_offset:$owner"
@@ -193,24 +216,34 @@ internal object SmartCache {
             if (!active()) return
             val list = ArrayList<VideoCard>()
             runCatching { UserInfoApi.getUserVideos(mid, 1, "", list) }
+                .onFailure { android.util.Log.w("SmartCache", "author $mid ${it.javaClass.simpleName}") }
             offset = (offset % authors.size + 1) % authors.size
             prefs.edit().putInt(offsetKey, offset).apply()
-            cards += list.filter { SmartCachePolicy.recent(it.created, System.currentTimeMillis() / 1000) }
+            upCards += list.filter { SmartCachePolicy.recent(it.created, System.currentTimeMillis() / 1000) }
         }
         if (owner > 0 && P.getBoolean(K.SMART_LATER, true) && active()) {
-            runCatching { cards.addAll(WatchLaterApi.getWatchLaterList(WatchLaterApi.VIEWED_UNFINISHED)) }
+            runCatching { laterCards.addAll(WatchLaterApi.getWatchLaterList(WatchLaterApi.VIEWED_UNFINISHED)) }
+                .onFailure { android.util.Log.w("SmartCache", "watchLater ${it.javaClass.simpleName}") }
         }
         val queued = rows.map { it.aid }.toSet()
-        val candidates = cards.distinctBy { it.aid }.filter {
-            it.aid > 0 && it.aid !in queued && !FileUtil.isVideoCached(it.title) &&
-                System.currentTimeMillis() - records.getLong("skip:$owner:${it.aid}", 0) > 604800000L
-        }
-        // 每轮至多查五条详情，轮转避免列表头部的多 P 或失效稿件长期挡住后续视频。
-        for (attempt in 0 until minOf(5, candidates.size)) {
-            cursor %= candidates.size
-            val card = candidates[cursor++]
+        fun eligible(card: VideoCard) = card.aid > 0 && card.aid !in queued && !FileUtil.isVideoCached(card.title) &&
+            System.currentTimeMillis() - records.getLong("skip:$owner:${card.aid}", 0) > 604800000L
+        // 两个来源分开收集：此前共用一个游标 + 合并列表，开启缓存后再选 UP 主时游标停在稍后再看区段，
+        // UP 主的投稿会被名单更长的稍后再看一直挤掉。现在各自轮转，UP 来源优先、稍后再看只补位。
+        val upCandidates = upCards.distinctBy { it.aid }.filter(::eligible)
+        val upAids = upCandidates.mapTo(HashSet<Long>()) { it.aid }
+        val laterCandidates = laterCards.distinctBy { it.aid }.filter { it.aid !in upAids && eligible(it) }
+        // 每轮至多查五条详情，两个来源按各自游标轮转，避免列表头部的多 P 或失效稿件长期挡住后续视频。
+        for ((source, index) in SmartCachePolicy.plan(upCandidates.size, authorCursor,
+                laterCandidates.size, laterCursor, 5)) {
             if (!active()) return
-            val info = runCatching { VideoInfoApi.getVideoInfo(card.aid) }.getOrNull() ?: continue
+            val isAuthor = source == 0
+            val cards = if (isAuthor) upCandidates else laterCandidates
+            if (isAuthor) authorCursor = (index + 1) % cards.size else laterCursor = (index + 1) % cards.size
+            val card = cards[index]
+            val info = runCatching { VideoInfoApi.getVideoInfo(card.aid) }
+                .onFailure { android.util.Log.w("SmartCache", "detail ${card.aid} ${it.javaClass.simpleName}") }
+                .getOrNull() ?: continue
             if (info.cids.size != 1 || FileUtil.getVideoDownloadPath(info.title, null).exists()) continue
             val type = if (P.getBoolean(K.SMART_AUDIO, false)) "audio_only" else "video"
             if (!active()) return
@@ -236,6 +269,26 @@ internal object SmartCache {
     }
 
     @Volatile private var monitored = -1L
+
+    /**
+     * 取流返回 87008（充电专属）时跳过当前自动缓存任务：
+     * 记 7 天内不再选取、删掉错误任务与临时残留，并尽快选下一个候选。
+     * 只对当前智能缓存任务生效；手动下载等其它任务返回 false，保持原有失败提示。
+     */
+    fun skipExclusive(row: DownloadSection, code: Int): Boolean {
+        if (code != 87008 || !matches(row) || user <= 0 || prefs.getLong("owner", -1L) != user) return false
+        records.edit().putLong("skip:$user:${row.aid}", System.currentTimeMillis()).apply()
+        clearWait()
+        clearOwnership()
+        DownloadRepository.deleteSection(row.id)
+        row.peekPath()?.let { dir ->
+            DownloadFileArtifacts.cleanFailedResidue(dir)
+            if (dir.isDirectory && dir.list().isNullOrEmpty()) dir.delete()
+        }
+        next = 0L
+        handler.post { foreground(visible) }
+        return true
+    }
 
     fun finished(task: Long) {
         if (monitored == task) monitored = -1L

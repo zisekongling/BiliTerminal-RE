@@ -335,7 +335,10 @@ class DownloadService : Service() {
         fun getAll(): ArrayList<DownloadSection>? = DownloadRepository.getAll()
 
         @JvmStatic
-        fun deleteSection(id: Long) = DownloadRepository.deleteSection(id)
+        fun deleteSection(id: Long) {
+            com.RobinNotBad.BiliClient.service.download.SmartCache.forget(id)
+            DownloadRepository.deleteSection(id)
+        }
 
         @JvmStatic
         fun clear() = DownloadRepository.clear()
@@ -943,7 +946,10 @@ class DownloadService : Service() {
             batchStats.recordFailure()
             DownloadProgressStore.retireSection(downloadSection.id, false)
             removeDownloadProgress(downloadSection.id)
-            if (first.partCount == 0) DownloadRepository.setState(downloadSection.id, "error")
+            if (first.partCount == 0) {
+                DownloadRepository.setState(downloadSection.id, "error")
+                com.RobinNotBad.BiliClient.service.download.SmartCache.failed(downloadSection)
+            }
             // 顺手把"为什么失败"落库（#87/#90）：列表不再只显示一句「下载出错」。
             // 原因由 processDownloadSection 的各个失败点写入（HTTP 码 / 第几段失败 / 校验不过）；
             // 没写过的回落到通用文案，与改动前的显示完全一致。
@@ -1102,6 +1108,18 @@ class DownloadService : Service() {
                 DownloadRepository.updateVideoMetaQualityLists(downloadPath, data.qnStrList, data.qnValueList)
             }
         } catch (e: JSONException) {
+            // 87008：充电专属视频拿不到播放地址。智能缓存的自动任务直接跳过本视频
+            // （记 7 天跳过、删任务与残留、不弹失败提示），返回 true 让串行队列继续取下一个；
+            // 手动下载仍走下面的原失败路径，保留「充电专属」提示。
+            if (downloadSection.partCount == 0 &&
+                (e as? PlayerApi.NoPlayUrlException)?.code == PlayerApi.CODE_UPOWER_EXCLUSIVE &&
+                com.RobinNotBad.BiliClient.service.download.SmartCache.skipExclusive(
+                    downloadSection, PlayerApi.CODE_UPOWER_EXCLUSIVE)) {
+                removeDownloadProgress(downloadSection.id)
+                section = null
+                refreshDownloadList()
+                return true
+            }
             // NoPlayUrlException 的消息本身就点明了原因（大会员专享 / 地区限制 / 需要登录），
             // 直接把它写进失败原因，比笼统的"取流失败"有用得多——番剧会员集就靠它说清楚为什么下不动
             val reason = (e as? PlayerApi.NoPlayUrlException)?.message?.takeIf { it.isNotEmpty() }
@@ -1358,7 +1376,11 @@ class DownloadService : Service() {
             finishAllProgress(downloadSection.id, getString(R.string.text_update_download_complete))
 
             if (downloadSection.partCount == 0) {
-                notifier.notifyCompletion(getString(R.string.text_download_success, downloadSection.name_short), downloadSection.id.toInt())
+                // 智能缓存是后台自动任务，成功时静默落盘，不弹 toast 也不发完成通知；
+                // 用户自己点的缓存仍照常提醒。
+                notifier.notifyCompletion(getString(R.string.text_download_success, downloadSection.name_short),
+                    downloadSection.id.toInt(),
+                    automatic = com.RobinNotBad.BiliClient.service.download.SmartCache.isAutomatic(downloadSection))
                 removeDownloadProgress(downloadSection.id)
             }
 
