@@ -47,6 +47,7 @@ class DownloadHttpSessionTest {
                         .code(302)
                         .message("Found")
                         .header("Location", "https://edge.bilivideo.cn/chunk.m4s?token=ok")
+                        .body(ResponseBody.create(null, ByteArray(0)))
                         .build()
                 } else {
                     Response.Builder()
@@ -88,6 +89,7 @@ class DownloadHttpSessionTest {
                     .code(302)
                     .message("Found")
                     .header("Location", "http://insecure.bilivideo.cn/chunk.m4s")
+                    .body(ResponseBody.create(null, ByteArray(0)))
                     .build()
             }
             .build()
