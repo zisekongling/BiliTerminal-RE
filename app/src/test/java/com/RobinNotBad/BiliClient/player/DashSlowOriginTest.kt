@@ -207,6 +207,36 @@ class DashSlowOriginTest {
         }
     }
 
+    /** 真实 206 宣告完整区间，只交付前缀；IJK 可把随后的回环 EOF 当正常完播。 */
+    @Test fun exhaustedMediaDemandIsRememberedEvenWithUnknownDuration() {
+        Origin("missing.invalid", "stall").use { broken ->
+            Origin("healthy.invalid", "plain").use { audio ->
+                val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+                    .dns { listOf(InetAddress.getByName("127.0.0.1")) }
+                    .readTimeout(400, TimeUnit.MILLISECONDS).build()
+                try {
+                    DashPlaybackProxy(listOf(broken.url), listOf(audio.url), 0, null, client = client).use { relay ->
+                        fun read(url: String, end: Int): ByteArray {
+                            val c = URL(url).openConnection(Proxy.NO_PROXY) as HttpURLConnection
+                            c.readTimeout = 8000
+                            c.setRequestProperty("Range", "bytes=0-$end")
+                            try {
+                                assertEquals(206, c.responseCode)
+                                return c.inputStream.use { it.readBytes() }
+                            } finally { c.disconnect() }
+                        }
+                        val video = relay.url().substringBeforeLast('/') + "/video.mp4"
+                        assertArrayEquals(broken.data.copyOf(1024), read(video, broken.data.lastIndex))
+                        assertArrayEquals(audio.data, read(relay.audioUrl(), audio.data.lastIndex))
+                        assertTrue("另一轨的成功不能把已证实的视频需求缺口抹掉", relay.demandInterrupted())
+                        relay.discardDemandBeforeSeek()
+                        assertFalse("显式定位（包括 0）必须退休旧需求", relay.demandInterrupted())
+                    }
+                } finally { client.connectionPool().evictAll() }
+            }
+        }
+    }
+
     @Test fun prematureUpstreamEndStillReopensAtFirstMissingByte() {
         Origin("broken.invalid", "cut").use { o ->
             assertArrayEquals(o.data, readThrough(o))

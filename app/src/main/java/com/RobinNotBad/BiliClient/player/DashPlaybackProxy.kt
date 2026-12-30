@@ -100,6 +100,10 @@ class DashPlaybackProxy(
     private val audio = Track("audio", audio, preload?.audioTotal ?: -1L, preload?.audioPrefix)
     private val readAhead = cacheDir?.takeUnless { liveFlv }?.let { DashReadAheadCache(it) }
 
+    internal fun demandInterrupted(): Boolean = false
+
+    internal fun discardDemandBeforeSeek() = Unit
+
     /** 只交接已完整读入的首片，连接、播放器和后台预读仍归旧代理。 */
     internal fun snapshot() = DashPreload(video.snapshot(), audio.snapshot())
 
