@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.player
 
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.player.DashDemandRecovery
 import com.RobinNotBad.BiliClient.player.DashPreloadManager
 import com.RobinNotBad.BiliClient.player.DashRequest
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
@@ -37,6 +38,37 @@ internal fun PlayerActivity.restartDashWindow(targetMs: Long, play: Boolean = is
     val target = targetMs.coerceIn(0L, (video_all - 1L).coerceAtLeast(0L))
     playUrlOnUi(route.original, null, "DASH 定位", route, resume = target, pause = !play)
     return true
+}
+
+/** 完播、暂停后续播、显式跳转共用同一判据；在记录完播或 start 旧解码器之前调用。 */
+internal fun PlayerActivity.handleDashDemandGap(play: Boolean, explicit: Long? = null): Boolean {
+    val owner = ijkPlayer ?: return false
+    val route = vodRouting.route ?: return false
+    if (owner !== vodRouting.owner || isFinishing || destroyed) return false
+    if (!vodRouting.heldDemandEof && vodRouting.proxy?.demandInterrupted() != true) return false
+    // 旧 IJK 到 EOF 可能把 native 时钟归零。手动 seek 的落点（包含 0）优先于旧读数。
+    val sampled = if (!isPlaying) video_now.toLong() else
+        maxOf(video_now.toLong(), runCatching { owner.currentPosition + dashStartMs }.getOrDefault(0L))
+    val landing = intendedSeekTargetMs.takeIf {
+        it >= 0 && android.os.SystemClock.elapsedRealtime() <= seekSettleUntilMs
+    }?.toLong()
+    val plan = route.demandRecovery.plan(true, play, explicit, landing ?: sampled, video_all)
+    when (plan.action) {
+        DashDemandRecovery.Action.NORMAL -> return false
+        DashDemandRecovery.Action.HOLD -> {
+            // 即便并发补读随后到齐，旧内核已经交付 EOF；恢复时不可只 start 它。
+            vodRouting.heldDemandEof = true
+            return true
+        }
+        DashDemandRecovery.Action.REOPEN, DashDemandRecovery.Action.FALLBACK -> {
+            val retry = plan.action == DashDemandRecovery.Action.REOPEN
+            finishWatching = false
+            playUrlOnUi(route.original, null, if (retry) "DASH 需求断流续播" else "DASH 需求断流回退合流",
+                route = route.takeIf { retry }, resolved = true, resume = plan.position, pause = !play,
+                awaitOldRelease = true)
+            return true
+        }
+    }
 }
 
 internal fun PlayerActivity.rendererName(mp: IjkMediaPlayer): String = when (mp.getReBiliRenderer()) {

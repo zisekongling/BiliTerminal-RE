@@ -427,7 +427,7 @@ private fun PlayerActivity.stopSeekDrag(bar: SeekBar, target: Long, fromDrag: Bo
     isSeeking = false
     newPlayerUi?.setSeekPreview(false, 0L, 0L, 0L)
     if (bar.progress.toLong() != target) bar.progress = target.toInt()
-    if (isPrepared && !destroyed) seekToVideo(target)
+    if (!destroyed) seekToPosition(target)
     if (fromDrag) {
         newPlayerUi?.requestManualHide()
         hidecon.run()
@@ -444,6 +444,12 @@ private fun PlayerActivity.stopSeekDrag(bar: SeekBar, target: Long, fromDrag: Bo
  *   真正该跳的片段就被吃掉了（26.10.22「乱跳」的成因之一，见 [SkipCancelPolicy]）。
  */
 internal fun PlayerActivity.seekToPosition(position: Long, userInitiated: Boolean = true) {
+    vodRouting.demandHandoff?.takeIf { userInitiated }?.let { handoff ->
+        // 旧 IJK 释放或新实例准备期间，最后一次用户意图覆盖恢复时采样的旧位置。
+        pendingExplicitSeekMs = 0L // 起播 extra 的旧目标不再优先于刚完成的手势
+        pendingInternalResumeMs = handoff.userSeek(position)
+        return
+    }
     if (ijkPlayer != null && isPrepared) {
         seekToVideo(position, userInitiated)
     }
@@ -481,6 +487,11 @@ internal fun PlayerActivity.seekToVideo(position: Long, userInitiated: Boolean =
     markSeekTarget(position)
     pendingSeekIsAutoSkip = false
 
+    val atEnd = video_all > 0 && position >= video_all
+    if (!atEnd && handleDashDemandGap(play = isPlaying, explicit = position)) return
+    // 不让 seek 前还在收尾的 TCP 连接向新位置写入旧缺口。
+    vodRouting.heldDemandEof = false
+    vodRouting.proxy?.discardDemandBeforeSeek()
     if (!restartDashWindow(position)) ijkPlayer?.seekTo(position)
     // 反馈 #215：IJK 的 seek 是异步的，落点有没有生效只能过一会儿再看。1.5 秒后实测一次，
     // 偏离目标就留一条 W 日志（进崩溃报告带的内存缓冲），把"松手后跳到别的点"这类投诉变成证据。

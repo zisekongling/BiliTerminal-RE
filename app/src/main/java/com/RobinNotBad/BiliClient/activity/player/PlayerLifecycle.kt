@@ -350,16 +350,20 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
  * 播放器的 native 资源会迟迟不释放；这里要的是「立刻开始释放」。
  * 切换点播时，新实例最迟在等待上限后接管显示面。退出时直接释放。
  */
-internal fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
-    if (player == null) return
+internal fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?, afterRelease: ((Boolean) -> Unit)? = null) {
+    if (player == null) { afterRelease?.invoke(true); return }
     val handler = mainHandler
     val done = if (!destroyed && !isLiveMode && handler != null) {
         surfaceBinder?.cancelAwait()
         surfaceHandoff.beginRelease().also { handler.postDelayed(it, PlayerSurfaceHandoff.RELEASE_TIMEOUT_MS) }
     } else null
     Thread({
+        var released = false
         try {
+            // 断流时 stop 自己也可能等待 native 读循环，不能在 UI 线程调用。
+            if (afterRelease != null) runCatching { player.stop() }
             player.release()
+            released = true
             Logu.v("播放器", "后台释放播放器完成")
         } catch (t: Throwable) {
             // 已销毁的播放器在 native 层抛异常不奇怪，别让线程带着异常死掉、也别外传
@@ -369,6 +373,7 @@ internal fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
                 handler.removeCallbacks(done)
                 handler.post(done)
             }
+            if (afterRelease != null) runOnUiThread { afterRelease(released) }
         }
     }, "ijk-player-release").start()
 }

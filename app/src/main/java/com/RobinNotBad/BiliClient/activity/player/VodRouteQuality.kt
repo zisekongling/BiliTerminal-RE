@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.player.DashDemandHandoff
+import com.RobinNotBad.BiliClient.player.DashDemandRecovery
 import com.RobinNotBad.BiliClient.player.DashAudioFollower
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
 import com.RobinNotBad.BiliClient.player.DashPreload
@@ -21,7 +23,9 @@ internal class DashRoute(
     val tracks: DashTracks,
     val compat: Boolean = DashPlaybackProxy.needsCompat(),
     var preload: DashPreload? = null
-)
+) {
+    val demandRecovery = DashDemandRecovery()
+}
 
 /** 每个播放器独立持有一路点播。只在主线程更改，异步回调必须校验发起时的代次。 */
 internal class VodRoutingState {
@@ -45,6 +49,10 @@ internal class VodRoutingState {
 
     private data class QualityFallback(val aid: Long, val cid: Long, val requested: Int, val actual: Int)
     var bypassRelayFor: String? = null
+    var heldDemandEof = false
+    // 直到当前替换实例准备完成。期间的暂停与最新用户定位不可被恢复开始时的旧快照覆盖。
+    var demandHandoff: DashDemandHandoff? = null
+    val demandHandoffPending get() = demandHandoff != null
     var pauseOnPrepared = false
     var resolvedUrl: String? = null
     var fetchingUrl: String? = null
@@ -57,6 +65,7 @@ internal class VodRoutingState {
     @Volatile var navigationToken = 0
 
     fun detach() {
+        heldDemandEof = false
         owner = null
         audioFollower = null
         proxy?.close()
@@ -64,6 +73,7 @@ internal class VodRoutingState {
     }
 
     fun invalidate() {
+        demandHandoff = null
         prepareToken++
         switchToken++
         recoveryToken++
