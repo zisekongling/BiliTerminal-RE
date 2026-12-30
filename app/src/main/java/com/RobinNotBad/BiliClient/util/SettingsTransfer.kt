@@ -190,6 +190,7 @@ object SettingsTransfer {
 
         bool(n, SettingsKeys.PRIVATE_MSG_INTERCEPT_TIP_ENABLE,
             SettingsKeys.DOWNLOAD_PROGRESS_NOTIFY_ENABLE, SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE,
+            SettingsKeys.PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE,
             SettingsKeys.BATTERY_LOW_ALERT_ENABLE, SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE,
             SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE, SharedPreferencesUtil.NIGHT_REMINDER_ENABLE)
         enum(n, SettingsKeys.BATTERY_LOW_THRESHOLD, "5", "10", "15", "20", "30")

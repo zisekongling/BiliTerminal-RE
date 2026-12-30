@@ -6,6 +6,8 @@ import com.RobinNotBad.BiliClient.player.DashPreload
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.DashTracks
 import com.RobinNotBad.BiliClient.player.VodRequest
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
 
 /** 用户请求的档位与合流实际提供的档位独立保存，回退时再切换显示值。 */
@@ -36,7 +38,9 @@ internal class VodRoutingState {
             QualityFallback(aid, cid, quality.requested, actual) else null
         val changed = lastFallback != next
         lastFallback = next
-        return changed && next != null
+        // 即使关闭提示也记录当前档位；重连仍走原有去重，开关不改变实际播放状态。
+        return changed && next != null &&
+            SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE, true)
     }
 
     private data class QualityFallback(val aid: Long, val cid: Long, val requested: Int, val actual: Int)

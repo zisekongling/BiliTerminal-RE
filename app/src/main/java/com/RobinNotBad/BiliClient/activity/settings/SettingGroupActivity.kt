@@ -1592,8 +1592,8 @@ class SettingGroupActivity : RefreshListActivity() {
      * 既不会丢设置，也不会被重新打开。旧位置（`SettingPrefActivity` 的「更新提醒」段）
      * 已同步移除，避免两个入口指向同一开关、状态还不同步。
      *
-     * 这里只放「会让通知栏响」的开关；「新动态数量检查」「消息数量检查」等只影响应用内红点、
-     * 不产生系统通知的项仍留在通用偏好，不搬过来——搬了会让用户以为关掉它们就不会有通知了。
+     * 这里汇总系统通知与独立可关闭的播放画质提示；「新动态数量检查」「消息数量检查」等
+     * 只影响应用内红点的项仍留在通用偏好，避免混淆。
      */
     private fun buildNotifyGroup() {
         title("通知开关")
@@ -1616,6 +1616,9 @@ class SettingGroupActivity : RefreshListActivity() {
         switch(getString(R.string.setting_audio_notification),
             getString(R.string.desc_audio_notification),
             SettingsKeys.AUDIO_NOTIFICATION, AudioNotificationPolicy.DEFAULT_ENABLED)
+        switch(getString(R.string.setting_player_actual_quality_notify),
+            getString(R.string.desc_player_actual_quality_notify),
+            SettingsKeys.PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE, true)
 
         // 低电量提醒（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：电量掉到阈值以下发一条通知，
         // 插上电或回到「阈值+5%」以上才重置，避免在阈值边缘反复响。

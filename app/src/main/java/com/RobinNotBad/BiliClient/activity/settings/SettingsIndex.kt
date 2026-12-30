@@ -401,6 +401,8 @@ object SettingsIndex {
                 SettingsKeys.DOWNLOAD_PROGRESS_NOTIFY_ENABLE, "下载通知 下载进度通知 下载完成通知 缓存通知")
             item(GROUP_NOTIFY, "download_failed", R.string.setting_download_fail_notify_name, R.string.desc_download_fail_notify,
                 SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE)
+            item(GROUP_NOTIFY, "actual_quality_notify", R.string.setting_player_actual_quality_notify, R.string.desc_player_actual_quality_notify,
+                SettingsKeys.PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE, "画质提示 清晰度提示 请求画质 实际画质 降档提示 降清提示")
             item(GROUP_NOTIFY, "battery", R.string.setting_battery_low_name, R.string.desc_battery_low, SettingsKeys.BATTERY_LOW_ALERT_ENABLE)
             item(GROUP_NOTIFY, "battery_level", R.string.setting_battery_low_threshold_name, R.string.desc_battery_low_threshold, SettingsKeys.BATTERY_LOW_THRESHOLD)
         }
