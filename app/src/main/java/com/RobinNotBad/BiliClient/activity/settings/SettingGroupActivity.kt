@@ -1597,6 +1597,8 @@ class SettingGroupActivity : RefreshListActivity() {
      */
     private fun buildNotifyGroup() {
         title("通知开关")
+        // 搜索及旧入口都指向这个分组；从同一份目录渲染迁入行，沿用原键和默认值。
+        buildNonPlayerGroup(GROUP_NOTIFY)
         switch("新消息通知", getString(R.string.desc_private_msg_notify_enable),
             SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, true)
         switch("追番更新提醒", getString(R.string.desc_bangumi_update_notify_enable),
