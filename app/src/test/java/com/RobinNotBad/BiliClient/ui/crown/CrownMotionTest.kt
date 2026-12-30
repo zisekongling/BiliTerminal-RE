@@ -95,6 +95,20 @@ class CrownMotionTest {
         assertEquals(.25f, draft.select(CrownMode.CUSTOM).calibration, 0f)
     }
 
+    @Test fun zoomDirectionDefaultsToReversedAndRetainsAnExplicitOptOut() {
+        for (image in listOf(true, false)) {
+            prefs.edit().clear().apply()
+            val step = CrownPreferences.zoomStep(image)
+            assertEquals(step, CrownPreferences.zoomFactor(image, 1), 0f)
+            assertEquals(1f / step, CrownPreferences.zoomFactor(image, -1), 0f)
+            assertFalse(prefs.contains(Keys.CROWN_ZOOM_REVERSE))
+            Prefs.putBoolean(Keys.CROWN_ZOOM_REVERSE, false)
+            CrownPreferences.save(plan.copy(reverse = true, speed = 4))
+            assertEquals(step, CrownPreferences.zoomFactor(image, -1), 0f)
+            assertEquals(1f / step, CrownPreferences.zoomFactor(image, 1), 0f)
+        }
+    }
+
     @Test fun upgradingAnExplicitlyDisabledPresetNeverSelectsABrand() {
         Prefs.putString(Keys.CROWN_LEGACY_PROFILE, "off")
         assertEquals(CrownMode.SYSTEM, CrownPreferences.load(CrownProfile.OPPO).mode)

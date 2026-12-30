@@ -89,7 +89,7 @@ internal object RotaryScrollSettings {
         toggle(Keys.AUDIO_CROWN_VOLUME, true, R.string.desc_audio_crown_volume, R.string.setting_audio_crown_volume)
         toggle(Keys.CROWN_IMAGE_ZOOM, CrownPreferences.zoomEnabled(true))
         toggle(Keys.CROWN_VIDEO_ZOOM, CrownPreferences.zoomEnabled(false), R.string.rotary_video_zoom_desc)
-        toggle(Keys.CROWN_ZOOM_REVERSE, false)
+        toggle(Keys.CROWN_ZOOM_REVERSE, CrownPreferences.DEFAULT_ZOOM_REVERSE)
         step(Keys.CROWN_IMAGE_STEP, 1.15f)
         step(Keys.CROWN_VIDEO_STEP, 1.08f)
         addAll(optionalRows(context))

@@ -53,6 +53,9 @@ internal data class CrownPlan(
 }
 
 internal object CrownPreferences {
+    // 图片和视频共用默认方向。存档中明确关闭的用户继续沿用原选择。
+    const val DEFAULT_ZOOM_REVERSE = true
+
     fun detected(context: Context): CrownProfile {
         // 型号白名单只用于默认手感，不能据此认定任何鼠标事件都是表冠。
         if (Build.BRAND.equals("OPPO", true) && Build.MODEL.equals("OWW211", true)) return CrownProfile.OPPO
@@ -123,6 +126,7 @@ internal object CrownPreferences {
 
     fun zoomFactor(image: Boolean, direction: Int): Float {
         val step = zoomStep(image)
-        return if ((direction < 0) xor Prefs.getBoolean(Keys.CROWN_ZOOM_REVERSE, false)) step else 1f / step
+        val reverse = Prefs.getBoolean(Keys.CROWN_ZOOM_REVERSE, DEFAULT_ZOOM_REVERSE)
+        return if ((direction < 0) xor reverse) step else 1f / step
     }
 }
