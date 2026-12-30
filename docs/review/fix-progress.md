@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.30 合入 Fork `Steve16234/BiliTerminal-RE` `1b710ee` 并修复审查发现的 3 处问题（短视频极端弱网优化，L0 已验，L2 待真机人工）**：保留原始提交历史合入 `1b710ee`（代理备线相对测速交接、短视频准备/停滞看门狗、恢复 `packet-buffering=1`、默认源预取接入弱网预算、媒体吞吐判档与清晰度封顶、媒体请求不污染 API RTT），并紧随修复 `f758bde`：① 新增 `WeakNetworkPolicy.isFreshQualityAcceptable`，修复弱网封顶降清与 `resolvePlaybackSource(fresh=true)` 严格相等校验冲突（好网仍保持严格相等）；② `ShortVideoPagerAdapter` 新增 `resetStallBaseline()`，在 `newUi.seekTo`、`SeekBar` 拖动结束、重播 `seekTo(0)`、`resume()` 与 `setActive(true)` 恢复播放时重置基准，并让 `recoverPlayback()` 重建前通过 `requestInitialSeek` 保留有效播放进度；③ `DashPlaybackProxy.pumpWithBackup` 将 3s 换线冷却判断提前至遍历备线建连探测之前，修正 `minAcceptableKbps` 注释，并在 `probeSpeed()` 循环内检查 `!server.isClosed`。**L0**：`assembleStandardDebug` 通过，公开侧定向单测 8 套件 / 87 项全部通过（0 失败/错误/跳过，含新增 `WeakNetworkPolicyTest.isFreshQualityAcceptable_allowsWeakNetworkDowngradeAndKeepsGoodStrict` 与 `DashSlowOriginTest.cooldownSkipsBackupProbing`）。**未验证（L2，交人工）**：限速弱网（几十 KB/s）下短视频起播、降清自动恢复后是否续回原进度、`packet-buffering=1` 缓冲转圈与起播等待体感、回拖进度条与长时间暂停恢复是否无误触发重载。
+
 - **26.12.30 听歌圆屏进度弧（反馈 #961）**：圆弧与拖动触点共用安全区底边，分开底弧与操作行，保留圆形按钮大小和用户边距；原表仍待复测。
 
 - **26.12.30 本地缓存分 P 标记与外部来源去重**：缓存卡片和选集页按分 P 列表顺序取最后一集有效进度，回看前集不回退；枚举外部来源时排除本机根及子目录，扫描父目录时保留真实同级缓存并跳过本机根，旧索引升级后重建。未验证：真机从播放器返回后的自动定位、文件夹内二级选集及存储降级后的显示（需多分 P 样本和对应设备目录）。
