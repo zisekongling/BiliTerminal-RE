@@ -92,6 +92,7 @@ class DownloadNotificationPolicyTest {
             "SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE",
             "SettingsKeys.PLAYBACK_NOTIFICATION",
             "SettingsKeys.AUDIO_NOTIFICATION",
+            "SettingsKeys.PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE",
             "SettingsKeys.BATTERY_LOW_ALERT_ENABLE"
         )
         for (key in expectedNotifyKeys) {

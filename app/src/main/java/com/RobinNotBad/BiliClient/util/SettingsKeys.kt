@@ -399,6 +399,8 @@ object SettingsKeys {
      * 纯逻辑见 `util/BangumiUpdateChecker.findUpdated`，项目不做后台定时检查。
      */
     const val BANGUMI_UPDATE_NOTIFY_ENABLE = "bangumi_update_notify_enable"
+    /** 实际播放画质低于请求档位时的应用内提示，默认开；关闭仅隐藏提示，不影响取流。 */
+    const val PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE = "player_actual_quality_notify_enable"
     /**
      * 低电量提醒开关（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：**默认开**——
      * 手表掉电快，提醒一次比省一条通知更有用。监听只注册 ACTION_BATTERY_CHANGED 粘性广播，

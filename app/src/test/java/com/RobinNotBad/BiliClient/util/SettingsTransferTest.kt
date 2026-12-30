@@ -118,6 +118,19 @@ class SettingsTransferTest {
         assertEquals(false, target.values[round])
     }
 
+    @Test fun actualQualityNoticeIsPortableAndMissingKeyKeepsDestinationChoice() {
+        val key = SettingsKeys.PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE
+        val source = Store(mapOf(key to false))
+        val target = Store(mapOf(key to true))
+        val plan = SettingsTransfer.plan(SettingsTransfer.decode(SettingsTransfer.export(source).json), target)
+        assertEquals(1, plan.changedCount)
+        assertEquals(SettingsTransfer.WriteResult.APPLIED, SettingsTransfer.apply(plan, target))
+        assertEquals(false, target.values[key])
+        val oldPlan = SettingsTransfer.plan(SettingsTransfer.decode(json()), target)
+        assertEquals(SettingsTransfer.WriteResult.UNCHANGED, SettingsTransfer.apply(oldPlan, target))
+        assertEquals(false, target.values[key])
+    }
+
     @Test fun pageRoundOptionsAreNeitherExportedNorImported() {
         val keys = listOf(
             SettingsKeys.UI_ROUND_TOPBAR,

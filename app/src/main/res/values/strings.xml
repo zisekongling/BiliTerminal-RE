@@ -5080,6 +5080,8 @@
     <string name="player_progress_saved">%1$s / %2$s (%3$s)</string>
     <string name="player_prepare_wait">视频仍在加载中</string>
     <string name="msg_player_actual_quality">请求 %1$s，实际播放 %2$s</string>
+    <string name="setting_player_actual_quality_notify">实际播放画质提示</string>
+    <string name="desc_player_actual_quality_notify">实际画质低于请求档位时显示提示；关闭仅隐藏此提示，不影响播放、画质选择或错误提示</string>
     <string name="player_prepare_retry">加载时间较长，可以继续等待或重试</string>
     <string name="short_video_play_landscape">横屏播放</string>
     <string name="short_video_play_portrait">竖屏播放</string>
