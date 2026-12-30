@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.BiliTerminal
@@ -283,6 +284,8 @@ open class LocalListActivity : InstanceActivity() {
     private var collectionRanks: Map<Long, CacheCollectionOrder.Rank> = emptyMap()
     private var collectionSyncRequest = 0L
     private var collectionSyncInProgress = false
+    private var lastCollectionScope: Set<Long>? = null
+    private var pendingCollectionRanks: Map<Long, CacheCollectionOrder.Rank>? = null
 
     /** 未分类视频的持久化顺序（标题列表）；进页面时从 [CacheListOrderStore] 读，拖动后由适配器就地更新。 */
     private var unclassifiedOrder: List<String> = emptyList()
@@ -387,6 +390,7 @@ open class LocalListActivity : InstanceActivity() {
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 bottomBar.handleSelectionBarScrollStateChanged(newState)
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) recyclerView.post { applyPendingCollectionRanks() }
             }
 
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
@@ -473,6 +477,7 @@ open class LocalListActivity : InstanceActivity() {
                         adapter?.virtualFolderNames = currentVirtualFolderNames()
                         adapter?.setUnclassifiedOrder(unclassifiedOrder)
                         adapter?.setData(ArrayList(folderList), ArrayList(videoList), folderPageName)
+                        discoverCollectionOrder()
                         resumeVersionAtDisplay = scanResumeVersion
                         refreshResumeMarkers()
                         pruneSelection()
@@ -886,8 +891,8 @@ open class LocalListActivity : InstanceActivity() {
     private fun setupAdapter(sourceResumeVersion: Long) {
         Logu.i("cache-page", "setupAdapter 夹数=" + folderList.size + " 条目数=" + videoList.size)
         // 进页面读一次排序方式：全局一份（[CacheSortStore]），与夹内 / 未分类那两套按根路径存的顺序不同
-        cacheSortSpec = CacheSortStore.load()
-        collectionRanks = if (cacheSortSpec.field == CacheSortOrder.Field.COLLECTION) CacheCollectionOrderStore.ranks() else emptyMap()
+        cacheSortSpec = CacheSortStore.load(folderPageName.isNotEmpty())
+        collectionRanks = CacheCollectionOrderStore.ranks()
         adapter = CacheListAdapter(this)
 
         // 文件夹操作回调
@@ -938,6 +943,7 @@ open class LocalListActivity : InstanceActivity() {
             adapter!!.touchHelper = touchHelper
             bottomBar.updateSelectionBar()
             swipeRefreshLayout.setRefreshing(false)
+            discoverCollectionOrder()
         }
     }
 
@@ -963,7 +969,11 @@ open class LocalListActivity : InstanceActivity() {
             adoptCurrentOrderAsManual()
             applyCacheSort(CacheSortOrder.Spec.MANUAL)
             persistOrderChange(foldersChanged = false, videosChanged = true)
+        } else {
+            // 原先就处于手动档的用户明确拖动，也记下偏好，之后不能被默认自动排序覆盖。
+            CacheSortStore.save(CacheSortOrder.Spec.MANUAL)
         }
+        pendingCollectionRanks = null
         sortMode = true
         adapter?.sortMode = true
         bottomBar.updateSelectionBar()
@@ -1003,8 +1013,10 @@ open class LocalListActivity : InstanceActivity() {
      * 新下载的条目在字段档里按字段自然落位（「下载时间 新→旧」就排在最前），
      * 手动档仍然由 orderByStoredTitles 按扫描序补在末尾，不会丢条目。
      */
-    private fun applyCacheSort(spec: CacheSortOrder.Spec, invalidateSync: Boolean = true) {
-        if (invalidateSync) collectionSyncRequest++
+    private fun applyCacheSort(spec: CacheSortOrder.Spec) {
+        collectionSyncRequest++
+        lastCollectionScope = null
+        pendingCollectionRanks = null
         cacheSortSpec = spec
         CacheSortStore.save(spec)
         val ad = adapter ?: return
@@ -1036,58 +1048,62 @@ open class LocalListActivity : InstanceActivity() {
         ) { sheet, which ->
             val field = fields.getOrNull(which) ?: return@singleChoice
             sheet.dialog.dismiss()
-            if (field == CacheSortOrder.Field.COLLECTION) syncCollectionOrder()
-            else applyCacheSort(CacheSortOrder.pick(cacheSortSpec, field))
+            applyCacheSort(CacheSortOrder.pick(cacheSortSpec, field))
+            discoverCollectionOrder()
         }.show()
     }
 
-    /** 用户主动选择时同步历史缓存的原合集；离线时保留已确认的旧快照，找不到顺序不改当前排序。 */
-    private fun syncCollectionOrder() {
-        if (collectionSyncInProgress) return
+    /** 按默认合集档自动补查未知稿件。首帧使用本地快照，不等待网络；只在范围变化时发起。 */
+    private fun discoverCollectionOrder() {
+        if (cacheSortSpec.field != CacheSortOrder.Field.COLLECTION || collectionSyncInProgress ||
+            isFinishing || isDestroyed || sortMode) return
         val ad = adapter ?: return
-        val aids = ad.scopeVideoAids()
-        if (aids.size < 2) {
-            MsgUtil.showMsg(getString(R.string.msg_cache_collection_order_unavailable))
-            return
-        }
+        val aids = ad.scopeVideoAids().filter { it > 0L }.toSet()
+        if (aids.size < 2 || aids == lastCollectionScope) return
+        lastCollectionScope = aids
         val request = ++collectionSyncRequest
         val folder = ad.currentFolderName
         collectionSyncInProgress = true
-        MsgUtil.showMsg(getString(R.string.msg_cache_collection_order_syncing))
         CenterThreadPool.run {
-            val cached = CacheCollectionOrderStore.ranks()
-            // 已有下载快照时立即可用，离线也不必等网络超时；联网刷新仍由主动点击触发。
-            runOnUiThread {
-                if (!acceptCollectionSort(request, folder) || matchedCollectionRows(cached) == 0) return@runOnUiThread
-                collectionRanks = cached
-                applyCacheSort(CacheSortOrder.Spec.of(CacheSortOrder.Field.COLLECTION), invalidateSync = false)
-            }
-            val ranks = CacheCollectionOrderStore.sync(aids)
+            val ranks = CacheCollectionOrderStore.sync(aids.toList())
             runOnUiThread {
                 collectionSyncInProgress = false
-                if (!acceptCollectionSort(request, folder)) return@runOnUiThread
-                val matched = matchedCollectionRows(ranks)
-                if (matched == 0) {
-                    MsgUtil.showMsg(getString(R.string.msg_cache_collection_order_unavailable))
-                    return@runOnUiThread
+                if (!isFinishing && !isDestroyed && request == collectionSyncRequest &&
+                    adapter?.currentFolderName == folder && cacheSortSpec.field == CacheSortOrder.Field.COLLECTION && !sortMode) {
+                    pendingCollectionRanks = ranks
+                    applyPendingCollectionRanks()
                 }
-                if (cacheSortSpec.field != CacheSortOrder.Field.COLLECTION || collectionRanks != ranks) {
-                    collectionRanks = ranks
-                    applyCacheSort(CacheSortOrder.Spec.of(CacheSortOrder.Field.COLLECTION), invalidateSync = false)
-                }
-                MsgUtil.showMsg(getString(R.string.msg_cache_collection_order_result,
-                    matched, adapter?.scopeVideoAids()?.size ?: 0))
+                // 扫描/切档期间新增了条目时，继续处理最新范围；同范围不会重复查。
+                discoverCollectionOrder()
             }
         }
     }
 
-    private fun acceptCollectionSort(request: Long, folder: String): Boolean =
-        !isFinishing && !isDestroyed && request == collectionSyncRequest &&
-            adapter?.currentFolderName == folder && !sortMode && !selectionMode
-
-    private fun matchedCollectionRows(ranks: Map<Long, CacheCollectionOrder.Rank>): Int =
-        adapter?.scopeVideoAids().orEmpty().mapNotNull { ranks[it] }.groupBy { it.groupId }
-            .values.filter { group -> group.map { it.position }.distinct().size >= 2 }.sumOf { it.size }
+    /** 异步结果不打断滚动、拖动或多选；停稳后保持当前可见卡片和像素偏移，顶部保持顶部。 */
+    private fun applyPendingCollectionRanks() {
+        val ranks = pendingCollectionRanks ?: return
+        if (isFinishing || isDestroyed || cacheSortSpec.field != CacheSortOrder.Field.COLLECTION ||
+            sortMode || selectionMode || recyclerView.scrollState != RecyclerView.SCROLL_STATE_IDLE) return
+        if (recyclerView.isComputingLayout) {
+            recyclerView.post { applyPendingCollectionRanks() }
+            return
+        }
+        pendingCollectionRanks = null
+        if (collectionRanks == ranks) return
+        val ad = adapter ?: return
+        val lm = recyclerView.layoutManager as? LinearLayoutManager
+        val first = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+        val view = lm?.findViewByPosition(first)
+        val title = if (first > 0) ad.videoTitleAtPosition(first) else null
+        val offset = if (view != null && lm != null) lm.getDecoratedTop(view) - recyclerView.paddingTop else 0
+        collectionRanks = ranks
+        val before = ad.displayedVideoTitles
+        ad.updateCollectionRanks(ranks)
+        if (before != ad.displayedVideoTitles && title != null && lm != null) {
+            val anchor = ad.positionOfVideoTitle(title)
+            if (anchor != RecyclerView.NO_POSITION) lm.scrollToPositionWithOffset(anchor, offset)
+        }
+    }
 
     /**
      * 一次拖动结束，把当前顺序落盘。
@@ -1132,13 +1148,14 @@ open class LocalListActivity : InstanceActivity() {
     private fun playbackFolderIndices(folderName: String): List<Int> {
         val scanIndices = videoList.indices.filter { videoList[it].folderName.orEmpty() == folderName }
         // #955 原合集排序应与实际连播一致；其它排序的历史播放行为保持不变。
-        if (cacheSortSpec.field != CacheSortOrder.Field.COLLECTION) return scanIndices
+        val spec = if (adapter?.currentFolderName == folderName) cacheSortSpec else CacheSortStore.load(folderName.isNotEmpty())
+        if (spec.field != CacheSortOrder.Field.COLLECTION) return scanIndices
         val stored = folderList.find { it.name == folderName }?.videoTitles ?: emptyList()
         val manualOrder = LocalListSort.orderByStoredTitles(scanIndices, stored) { videoList[it].title }
         // 与 CacheListAdapter 共用原合集重排规则，搜索只影响展示，不丢失整夹连播的条目。
         val order = CacheSortOrder.order(
             scanIndices = manualOrder,
-            spec = cacheSortSpec,
+            spec = spec,
             titleAt = { videoList[it].title },
             timeAt = { videoList[it].lastModified },
             sizeAt = { videoList[it].size },
@@ -1871,6 +1888,7 @@ open class LocalListActivity : InstanceActivity() {
             ad.notifyDataSetChanged()
         }
         bottomBar.updateSelectionBar()
+        applyPendingCollectionRanks()
     }
 
     private fun toggleVideoSelection(videoIndex: Int) {
@@ -1951,6 +1969,8 @@ open class LocalListActivity : InstanceActivity() {
                 adapter?.virtualFolderNames = currentVirtualFolderNames()
                 adapter?.setUnclassifiedOrder(unclassifiedOrder)
                 adapter?.setData(ArrayList(folderList), ArrayList(videoList), currentFolder)
+                lastCollectionScope = null
+                discoverCollectionOrder()
                 resumeVersionAtDisplay = scanResumeVersion
                 refreshResumeMarkers()
                 // 重扫后可能有条目已经不在了（删掉 / 被移走）：勾选集合跟着收缩，底部计数才不会虚高

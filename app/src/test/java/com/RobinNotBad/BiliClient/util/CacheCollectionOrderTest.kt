@@ -76,4 +76,30 @@ class CacheCollectionOrderTest {
         assertNull(CacheCollectionOrder.group(0L, listOf(1L)))
         assertNull(CacheCollectionOrder.group(1L, listOf(0L, -1L)))
     }
+    @Test fun `分类夹未选过默认合集而已有偏好及根页不被覆盖`() {
+        assertEquals(CacheSortOrder.Field.COLLECTION, CacheSortOrder.fieldForScope(null, true))
+        assertEquals(CacheSortOrder.Field.MANUAL, CacheSortOrder.fieldForScope(null, false))
+        for (field in CacheSortOrder.Field.entries) {
+            assertEquals(field, CacheSortOrder.fieldForScope(field.key, true))
+            assertEquals(field, CacheSortOrder.fieldForScope(field.key, false))
+        }
+        assertEquals(CacheSortOrder.Field.MANUAL, CacheSortOrder.fieldForScope("invalid", true))
+    }
+
+    @Test fun `自动补查跳过已有快照并给失败和非合集条目降频`() {
+        val gate = CacheCollectionOrder.LookupGate()
+        assertEquals(listOf(2L, 3L), gate.candidates(listOf(1L, 2L, 3L, 3L, 0L), setOf(1L), 10))
+        gate.attempted(2L, 10)
+        assertEquals(listOf(3L), gate.candidates(listOf(1L, 2L, 3L), setOf(1L), 20))
+        gate.networkFailed(20)
+        assertEquals(emptyList<Long>(), gate.candidates(listOf(3L), emptySet(), 60_019L))
+        assertEquals(listOf(3L), gate.candidates(listOf(2L, 3L), emptySet(), 60_020L))
+        assertEquals(listOf(2L, 3L), gate.candidates(listOf(2L, 3L), emptySet(), 600_010L))
+    }
+
+    @Test fun `自动补查的尝试缓存有界`() {
+        val gate = CacheCollectionOrder.LookupGate()
+        for (aid in 1L..4097L) gate.attempted(aid, 10)
+        assertEquals(listOf(1L), gate.candidates(listOf(1L, 2L, 4097L), emptySet(), 20))
+    }
 }

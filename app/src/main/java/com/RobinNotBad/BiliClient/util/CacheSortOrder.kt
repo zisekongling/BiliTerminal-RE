@@ -74,6 +74,10 @@ object CacheSortOrder {
         }
     }
 
+    /** 没有选择过排序时：分类夹默认原合集，根页保持原来的手动顺序；已选择的档位不覆盖。 */
+    fun fieldForScope(savedKey: String?, classifiedFolder: Boolean): Field =
+        if (savedKey == null && classifiedFolder) Field.COLLECTION else Field.fromKey(savedKey)
+
     /**
      * 菜单里点了一项之后的新口径。
      *
@@ -82,7 +86,7 @@ object CacheSortOrder {
      */
     fun pick(current: Spec, field: Field): Spec {
         if (field == Field.MANUAL) return Spec.MANUAL
-        if (field == Field.COLLECTION) return Spec.of(field) // 原合集只有自然顺序；再次选择表示重新同步
+        if (field == Field.COLLECTION) return Spec.of(field) // 原合集只有自然顺序。
         return if (current.field == field) Spec(field, !current.ascending) else Spec.of(field)
     }
 

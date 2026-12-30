@@ -58,12 +58,16 @@ class LocalCollectionSortEntryTest {
             }
             CacheCollectionOrderStore.resetMemoryOnlyForTest()
             CacheCollectionOrderStore.remember(CacheCollectionOrder.Group(998800001L, listOf(aids[2], aids[3], aids[0])))
+            // 独立视频已确认单独一组，测试无需发出任何真实网络请求。
+            CacheCollectionOrderStore.remember(CacheCollectionOrder.Group(998800002L, listOf(aids[1])))
             CacheChangeSignal.markChanged()
             val intent = Intent(inst.targetContext, LocalFolderActivity::class.java)
                 .putExtra(LocalFolderActivity.EXTRA_FOLDER_NAME, folder)
 
-            fun checkOrder(spec: CacheSortOrder.Spec, expected: List<String>) {
-                CacheSortStore.save(spec)
+            fun checkOrder(spec: CacheSortOrder.Spec?, expected: List<String>) {
+                if (spec == null) {
+                    check(prefs.edit().remove(SettingsKeys.CACHE_SORT_FIELD).remove(SettingsKeys.CACHE_SORT_ASCENDING).commit())
+                } else CacheSortStore.save(spec)
                 ActivityScenario.launch<LocalFolderActivity>(intent).use { scene ->
                     val deadline = SystemClock.uptimeMillis() + 10_000L
                     var actual = emptyList<String>()
@@ -78,8 +82,11 @@ class LocalCollectionSortEntryTest {
                     assertEquals(expected, actual)
                 }
             }
-            checkOrder(CacheSortOrder.Spec.of(CacheSortOrder.Field.COLLECTION), listOf(titles[2], titles[1], titles[3], titles[0]))
+            // 用户不必选择排序档位，打开分类文件夹即按原合集顺序。
+            checkOrder(null, listOf(titles[2], titles[1], titles[3], titles[0]))
+            check(!prefs.contains(SettingsKeys.CACHE_SORT_FIELD)) { "自动排序不能写成用户手动选择" }
             checkOrder(CacheSortOrder.Spec.MANUAL, titles)
+            checkOrder(null, listOf(titles[2], titles[1], titles[3], titles[0]))
             assertEquals(indexContent, index.readText())
         } finally {
             val editor = prefs.edit()

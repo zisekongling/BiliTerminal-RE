@@ -8,10 +8,10 @@ package com.RobinNotBad.BiliClient.util
  */
 object CacheSortStore {
 
-    /** 读回上次选的排序方式；没选过（或存档认不出）就是手动顺序。 */
-    fun load(): CacheSortOrder.Spec {
-        val field = CacheSortOrder.Field.fromKey(
-            SharedPreferencesUtil.getString(SettingsKeys.CACHE_SORT_FIELD, null)
+    /** 读回上次选的排序方式；未选过时分类文件夹默认原合集，根页保持手动。 */
+    fun load(classifiedFolder: Boolean = false): CacheSortOrder.Spec {
+        val field = CacheSortOrder.fieldForScope(
+            SharedPreferencesUtil.getString(SettingsKeys.CACHE_SORT_FIELD, null), classifiedFolder
         )
         if (field == CacheSortOrder.Field.MANUAL) return CacheSortOrder.Spec.MANUAL
         if (field == CacheSortOrder.Field.COLLECTION) return CacheSortOrder.Spec.of(field)

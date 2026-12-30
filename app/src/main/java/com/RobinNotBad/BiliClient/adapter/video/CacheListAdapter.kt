@@ -129,6 +129,22 @@ class CacheListAdapter(
         it.folderName.orEmpty() == currentFolderName
     }.map { it.aid }
 
+    /** 只在实际改变列表时通知；保留同一张缓存卡片的可见锚点供 Activity 恢复位置。 */
+    fun videoTitleAtPosition(position: Int): String? =
+        flatItems.getOrNull(position)?.takeIf { it.type == TYPE_VIDEO_ITEM }
+            ?.let { videoList.getOrNull(it.videoIndex)?.title }
+
+    fun positionOfVideoTitle(title: String): Int = flatItems.indexOfFirst {
+        it.type == TYPE_VIDEO_ITEM && videoList.getOrNull(it.videoIndex)?.title == title
+    }
+
+    fun updateCollectionRanks(ranks: Map<Long, CacheCollectionOrder.Rank>) {
+        val before = displayedVideoTitles
+        collectionRanks = ranks
+        rebuildFlatList()
+        if (before != displayedVideoTitles) notifyDataSetChanged()
+    }
+
     /** 使用已经展示的同代快照，后台重扫期间也不接触 Activity 正在改动的列表。 */
     fun updateSortSpec(spec: CacheSortOrder.Spec, ranks: Map<Long, CacheCollectionOrder.Rank>) {
         sortSpec = spec

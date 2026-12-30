@@ -2978,10 +2978,7 @@
     <string name="text_cache_sort_size_asc">大小 小→大</string>
     <string name="text_cache_sort_duration_desc">时长 长→短</string>
     <string name="text_cache_sort_duration_asc">时长 短→长</string>
-    <string name="text_cache_sort_collection">原合集顺序（同步）</string>
-    <string name="msg_cache_collection_order_syncing">正在同步原合集顺序…</string>
-    <string name="msg_cache_collection_order_unavailable">没有可确认的合集顺序，保持当前排序</string>
-    <string name="msg_cache_collection_order_result">已知合集顺序 %1$d/%2$d 条，其他条目保持原位</string>
+    <string name="text_cache_sort_collection">原合集顺序（自动）</string>
     <string name="msg_cache_sort_show_all">已显示全部缓存</string>
     <string name="btn_cache_search">搜索</string>
     <string name="btn_cache_search_clear">清除</string>

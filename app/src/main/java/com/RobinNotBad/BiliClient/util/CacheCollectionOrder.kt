@@ -46,7 +46,30 @@ object CacheCollectionOrder {
         return out
     }
 
-    /** 一次用户主动同步；一份详情已给全合集顺序，不再对其中每个稿件重复请求。 */
+    /** 自动查找历史缓存：进程内有界去重，短时间不重复查非合集/失败稿件。调用方串行执行。 */
+    internal class LookupGate {
+        private val attempts = LinkedHashMap<Long, Long>()
+        private var retryAfter = 0L
+
+        fun candidates(aids: List<Long>, known: Set<Long>, now: Long): List<Long> {
+            if (now < retryAfter) return emptyList()
+            return aids.distinct().filter { aid ->
+                aid > 0L && aid !in known && (attempts[aid]?.let { now - it >= 10 * 60_000L } ?: true)
+            }
+        }
+
+        fun attempted(aid: Long, now: Long) {
+            attempts.remove(aid)
+            attempts[aid] = now
+            while (attempts.size > 4096) attempts.remove(attempts.keys.first())
+        }
+
+        fun networkFailed(now: Long) {
+            retryAfter = now + 60_000L
+        }
+    }
+
+    /** 一次有界同步；一份详情已给全合集顺序，不再对其中每个稿件重复请求。 */
     fun fetchGroups(aids: List<Long>, limit: Int = 24, fetch: (Long) -> Group?): List<Group> {
         val found = LinkedHashMap<Long, Group>()
         val covered = HashSet<Long>()
