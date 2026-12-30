@@ -834,7 +834,8 @@ internal fun PlayerActivity.playUrlOnUi(
     route: DashRoute? = null,
     resolved: Boolean = route != null,
     resume: Long? = null,
-    pause: Boolean = if (isPrepared) !isPlaying && !playerError else vodRouting.pauseOnPrepared
+    pause: Boolean = if (isPrepared) !isPlaying && !playerError else vodRouting.pauseOnPrepared,
+    awaitOldRelease: Boolean = false
 ) {
     if (destroyed || isFinishing) return
     val position = resume ?: if (isPrepared) video_now.toLong() else null
@@ -875,8 +876,10 @@ internal fun PlayerActivity.playUrlOnUi(
     syncKeepScreenOn()
     releaseAudioTrack()
     if (isOnlineVideo) audioTrackUrl = null
-    runCatching { oldPlayer?.stop() }
-    releaseIjkPlayerAsync(oldPlayer)
+    if (!awaitOldRelease) {
+        runCatching { oldPlayer?.stop() }
+        releaseIjkPlayerAsync(oldPlayer)
+    }
 
     video_url = url
     if (position != null) {
@@ -886,9 +889,27 @@ internal fun PlayerActivity.playUrlOnUi(
     loading_info.visibility = View.VISIBLE
     anim_loading!!.start()
     loading_text0.text = UiText.of(getString(R.string.player_port_reload))
-    ijkPlayer = createIjkPlayerOrBail() ?: return
-    Logu.d("线路换线", "重试开播（" + note + "）：" + PlayerLineFailoverPolicy.hostOf(url))
-    setDisplay()
+    fun startReplacement() {
+        ijkPlayer = createIjkPlayerOrBail() ?: run { vodRouting.demandHandoff = null; return }
+        Logu.d("线路换线", "重试开播（" + note + "）：" + PlayerLineFailoverPolicy.hostOf(url))
+        setDisplay()
+    }
+    if (!awaitOldRelease) { startReplacement(); return }
+    // 中断的旧 IJK 还可能在 native 读循环里。600ms 显示面兜底不是释放完成的证据。
+    val handoff = com.RobinNotBad.BiliClient.player.DashDemandHandoff()
+    vodRouting.demandHandoff = handoff
+    releaseIjkPlayerAsync(oldPlayer) { released ->
+        if (vodRouting.demandHandoff !== handoff) return@releaseIjkPlayerAsync
+        if (destroyed || isFinishing || ijkPlayer != null) {
+            vodRouting.demandHandoff = null
+            return@releaseIjkPlayerAsync
+        }
+        if (released) startReplacement() else {
+            vodRouting.demandHandoff = null
+            handlePlayerError(android.media.MediaPlayer.MEDIA_ERROR_UNKNOWN,
+                android.media.MediaPlayer.MEDIA_ERROR_IO, nativeResourceFailure = true)
+        }
+    }
 }
 
 /**
