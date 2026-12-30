@@ -49,6 +49,33 @@ class CacheResumeMarkerRegressionTest {
         CacheIndexStore.CacheIndexSnapshot(root.path, 0L, CacheChangeSignal.snapshot(), emptyList(), cards)
 
     @Test
+    fun `按分P顺序标记最后可续播的一集且回看前集不回退`() {
+        val root = temp.newFolder("recent")
+        val series = File(root, "Series")
+        val first = media(File(series, "P1"), 0L)
+        val second = media(File(series, "P2"), 0L)
+        val files = listOf(first, second)
+        assertTrue(PageOrderStore.save(series, listOf("P1", "P2")))
+        val index = File(temp.root, "recent.json")
+        CacheIndexStore.save(snapshot(root, listOf(scan(root))), index, async = false)
+        VideoMetaManager.saveProgress(first.parentFile!!, 90_000L, 180_000L)
+        assertEquals(0, chosenInPicker(files)?.pageIndex)
+        VideoMetaManager.saveProgress(second.parentFile!!, 20_000L, 180_000L)
+        assertEquals(20_000L, VideoMetaManager.readResumeMs(second.parentFile!!))
+        assertEquals(1, chosenInPicker(files)?.pageIndex)
+        VideoMetaManager.saveProgress(first.parentFile!!, 110_000L, 180_000L)
+        assertEquals(1, chosenInPicker(files)?.pageIndex)
+        assertEquals(1, scan(root).resumePageIndex)
+        assertEquals(1, CacheIndexStore.getInMemory(root.path)!!.videos.single().resumePageIndex)
+        CacheIndexStore.flushToDisk(index, async = false)
+        reset()
+        assertEquals(1, CacheIndexStore.load(root.path, index)!!.videos.single().resumePageIndex)
+        VideoMetaManager.saveProgress(second.parentFile!!, 179_000L, 180_000L)
+        assertEquals(0, chosenInPicker(files)?.pageIndex)
+        assertEquals(110_000L, scan(root).resumeMs)
+    }
+
+    @Test
     fun `热索引冷扫和选集采用同一阈值及分P判定且看完后回选其他分P`() {
         val root = temp.newFolder("in")
         val series = File(root, "Series")
@@ -74,7 +101,7 @@ class CacheResumeMarkerRegressionTest {
             writeProgress(file, ms)
             CacheIndexStore.updateProgressInMemory(file.parent!!, ms, 180_000L, index, async = false)
         }
-        assertMatches(0, 55_000L)
+        assertMatches(1, 20_000L)
         update(second, 80_000L)
         assertMatches(1, 80_000L)
 
@@ -130,7 +157,7 @@ class CacheResumeMarkerRegressionTest {
             assertEquals(1, CachePageSources.mergePages(card, source))
         }
         assertEquals(listOf("P1", "P2", "P4"), card.pageList)
-        assertEquals(LocalResumeMarkPolicy.Candidate(1, 70_000L, 180_000L), mark(card))
+        assertEquals(LocalResumeMarkPolicy.Candidate(2, 30_000L, 180_000L), mark(card))
         assertEquals(mark(card), chosenInPicker(listOf(first, second, fourth)))
     }
 
@@ -141,12 +168,12 @@ class CacheResumeMarkerRegressionTest {
         val first = media(File(series, "P1"), 38_000L)
         val second = media(File(series, "P2"), 80_000L)
         val third = media(File(series, "P3"), 61_000L)
-        assertEquals(1, chosenInPicker(listOf(first, second, third))?.pageIndex)
+        assertEquals(2, chosenInPicker(listOf(first, second, third))?.pageIndex)
         assertTrue(first.delete())
+        assertEquals(LocalResumeMarkPolicy.Candidate(1, 61_000L, 180_000L), chosenInPicker(listOf(second, third)))
+        assertTrue(third.delete())
+        assertNull(VideoMetaManager.readResumePage(third.path, 1))
         assertEquals(LocalResumeMarkPolicy.Candidate(0, 80_000L, 180_000L), chosenInPicker(listOf(second, third)))
-        assertTrue(second.delete())
-        assertNull(VideoMetaManager.readResumePage(second.path, 0))
-        assertEquals(LocalResumeMarkPolicy.Candidate(0, 61_000L, 180_000L), chosenInPicker(listOf(third)))
     }
 
     @Test

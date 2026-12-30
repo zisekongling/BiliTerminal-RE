@@ -29,13 +29,9 @@ object LocalResumeMarkPolicy {
         else Candidate(pageIndex, target, durationMs.coerceAtLeast(0L))
     }
 
-    /**
-     * 多页条目里挑一页来标：**位置最靠后的那页**（用户最可能就是在追它），
-     * 位置相同取页码小的，保证同一个盘面每次算出来都一样。
-     */
+    /** 按当前分 P 列表顺序标出最后一个可续播的分 P，不比较不同集的播放秒数。 */
     fun pick(candidates: List<Candidate>): Candidate? =
-        candidates.asSequence().filter { it.positionMs > 0L }
-            .minWithOrNull(compareByDescending<Candidate> { it.positionMs }.thenBy { it.pageIndex })
+        candidates.asSequence().filter { it.positionMs > 0L && it.pageIndex >= 0 }.maxByOrNull { it.pageIndex }
 
     /**
      * [pick] 的下标版：挑不出可标的页时给 -1。

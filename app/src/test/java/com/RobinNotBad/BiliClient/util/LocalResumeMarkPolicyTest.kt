@@ -68,7 +68,7 @@ class LocalResumeMarkPolicyTest {
     }
 
     @Test
-    fun `取位置最靠后的那一页`() {
+    fun `按分P顺序取最后一页而不是播放秒数最多的一页`() {
         val chosen = LocalResumeMarkPolicy.pick(
             listOf(
                 LocalResumeMarkPolicy.Candidate(0, 30_000L, 600_000L),
@@ -76,27 +76,26 @@ class LocalResumeMarkPolicyTest {
                 LocalResumeMarkPolicy.Candidate(2, 90_000L, 600_000L)
             )
         )
-        assertEquals(1, chosen!!.pageIndex)
-        assertEquals(300_000L, chosen.positionMs)
+        assertEquals(2, chosen!!.pageIndex)
+        assertEquals(90_000L, chosen.positionMs)
     }
 
     @Test
-    fun `位置相同取页码小的`() {
-        // 同一位置出现在两页（比如用户在两集里都停在了 2:00），挑前面那页，保证每次算出来一样
+    fun `进度相同且候选逆序时仍取列表位置靠后的分P`() {
         val chosen = LocalResumeMarkPolicy.pick(
             listOf(
                 LocalResumeMarkPolicy.Candidate(2, 120_000L, 600_000L),
                 LocalResumeMarkPolicy.Candidate(0, 120_000L, 600_000L)
             )
         )
-        assertEquals(0, chosen!!.pageIndex)
+        assertEquals(2, chosen!!.pageIndex)
     }
 
     @Test
     fun `多页里只看有位置的页`() {
         val chosen = LocalResumeMarkPolicy.pick(
             listOf(
-                LocalResumeMarkPolicy.Candidate(0, 0L, 600_000L),
+                LocalResumeMarkPolicy.Candidate(4, 0L, 600_000L),
                 LocalResumeMarkPolicy.Candidate(3, 45_000L, 600_000L)
             )
         )

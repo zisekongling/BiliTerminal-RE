@@ -385,7 +385,7 @@ object LocalCacheScanner {
                 list
             }
             if (scannedPages.isEmpty()) return false
-            // 合集里每页各有一份进度，最后按「位置最靠后」挑一页标出来（见 LocalResumeMarkPolicy）
+            // 收集各页进度，按分 P 列表顺序标出最后一个可续播的分 P（见 LocalResumeMarkPolicy）
             val resumeCandidates = ArrayList<LocalResumeMarkPolicy.Candidate>()
             var fallbackAid = 0L
             for (scannedPage in scannedPages) {
