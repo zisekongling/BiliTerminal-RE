@@ -1,19 +1,16 @@
 package com.RobinNotBad.BiliClient.activity.message
 
-import android.annotation.SuppressLint
 import android.os.Bundle
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 import androidx.annotation.NonNull
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.RecyclerView
 
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
-import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgAdapter
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.model.PrivateMessage
@@ -28,9 +25,6 @@ import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import org.json.JSONArray
 import org.json.JSONObject
 
-import java.util.Collections
-import java.util.Timer
-import java.util.TimerTask
 
 /**
  * 私信聊天页 ViewPager 第 0 页：消息列表 + 写私信按钮（26.12.12 从 PrivateMsgActivity 拆出）。
@@ -54,9 +48,14 @@ class PrivateChatFragment : Fragment() {
 
     private fun host(): Host = requireActivity() as Host
 
-    var allMsg = JSONObject()
-    var list: MutableList<PrivateMessage> = Collections.synchronizedList(ArrayList())
-    var emoteArray = JSONArray()
+    companion object { internal const val SENT = "private_chat_sent" }
+
+    private var hasOlder = false
+    private val list = ArrayList<PrivateMessage>()
+    private var emoteArray = JSONArray()
+    private var refreshing = false
+    // 在途时收到的多次刷新合并为下一次，true 表示其中有手动刷新。
+    private var pendingManual: Boolean? = null
     private lateinit var msgView: RecyclerView
     private lateinit var writeMsgBtn: View
     private var adapter: PrivateMsgAdapter? = null
@@ -127,55 +126,46 @@ class PrivateChatFragment : Fragment() {
 
         val uid = host().privateMsgUid()
         val sessionType = host().privateMsgSessionType()
-        val maxSeqno = host().privateMsgMaxSeqno()
-
-        CenterThreadPool.run {
-            try {
-                allMsg = PrivateMsgApi.getPrivateMsg(uid, sessionType, 50, 0, 0)
-                list = PrivateMsgApi.getPrivateMsgList(allMsg)
-                Collections.reverse(list)
-                emoteArray = PrivateMsgApi.getEmoteJsonArray(allMsg)
-                val hostActivity = activity ?: return@run
-                adapter = PrivateMsgAdapter(list, emoteArray, hostActivity)
-                adapter!!.onRecall = { msg -> recallMessage(msg) }
-
-                if (maxSeqno > 0) ackTo(maxSeqno, uid, sessionType)
-                else Log.w("PrivateChatFragment", "缺 max_seqno，跳过自动已读")
-
-                activity?.runOnUiThread {
-                    if (!isAdded || isDetached) return@runOnUiThread
-                    val manager = CustomLinearManager(requireContext())
-                    manager.stackFromEnd = true
-                    msgView.layoutManager = manager
-                    msgView.adapter = adapter
-                    msgView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                        override fun onScrollStateChanged(@NonNull rv: RecyclerView, newState: Int) {
-                            super.onScrollStateChanged(rv, newState)
-                            when (newState) {
-                                RecyclerView.SCROLL_STATE_DRAGGING -> {
-                                    if (!rv.canScrollVertically(-1) && !isLoadingMore) loadMore(uid, sessionType)
-                                }
-                                RecyclerView.SCROLL_STATE_IDLE -> {
-                                    if (!animVisible) {
-                                        writeMsgBtn.removeCallbacks(showWriteBtnRunnable)
-                                        writeMsgBtn.postDelayed(showWriteBtnRunnable, 500)
-                                    }
-                                }
-                            }
+        list.clear()
+        emoteArray = JSONArray()
+        hasOlder = false
+        refreshing = false
+        pendingManual = null
+        isLoadingMore = false
+        adapter = PrivateMsgAdapter(list, emoteArray, requireActivity()).also {
+            it.onRecall = ::recallMessage
+        }
+        val manager = CustomLinearManager(requireContext())
+        manager.stackFromEnd = true
+        msgView.layoutManager = manager
+        msgView.adapter = adapter
+        msgView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(@NonNull rv: RecyclerView, newState: Int) {
+                super.onScrollStateChanged(rv, newState)
+                when (newState) {
+                    RecyclerView.SCROLL_STATE_DRAGGING -> {
+                        if (!rv.canScrollVertically(-1) && !isLoadingMore) loadMore(uid, sessionType)
+                    }
+                    RecyclerView.SCROLL_STATE_IDLE -> {
+                        if (!animVisible) {
+                            writeMsgBtn.removeCallbacks(showWriteBtnRunnable)
+                            writeMsgBtn.postDelayed(showWriteBtnRunnable, 500)
                         }
-
-                        override fun onScrolled(@NonNull rv: RecyclerView, dx: Int, dy: Int) {
-                            super.onScrolled(rv, dx, dy)
-                            if (animVisible && rv.canScrollVertically(0) && dy != 0) {
-                                animVisible = false
-                                writeMsgBtn.startAnimation(getViewAnimation(writeMsgBtn, false, false))
-                            }
-                        }
-                    })
+                    }
                 }
-            } catch (e: Exception) {
-                activity?.runOnUiThread { if (isAdded) MsgUtil.err(e) }
             }
+
+            override fun onScrolled(@NonNull rv: RecyclerView, dx: Int, dy: Int) {
+                super.onScrolled(rv, dx, dy)
+                if (animVisible && rv.canScrollVertically(0) && dy != 0) {
+                    animVisible = false
+                    writeMsgBtn.startAnimation(getViewAnimation(writeMsgBtn, false, false))
+                }
+            }
+        })
+        refresh(manual = false, initial = true)
+        parentFragmentManager.setFragmentResultListener(SENT, viewLifecycleOwner) { _, _ ->
+            refresh(manual = false)
         }
 
         writeMsgBtn.setOnClickListener {
@@ -186,9 +176,6 @@ class PrivateChatFragment : Fragment() {
             }
         }
     }
-
-    /** 写完私信返回由宿主 launcher 驱动，这里只负责重拉消息。 */
-    fun refreshAfterSend() = refresh(manual = false)
 
     /** 顶栏手动刷新：无新消息也要提示一句。 */
     fun refreshManually() = refresh(manual = true)
@@ -246,55 +233,55 @@ class PrivateChatFragment : Fragment() {
         return anim
     }
 
-    private fun refresh(manual: Boolean) {
-        val uid = host().privateMsgUid()
-        val sessionType = host().privateMsgSessionType()
+    /** 请求只解析自己的页面；列表、游标与适配器通知只在当前视图的主线程提交。 */
+    private class Page(raw: JSONObject) {
+        val messages = PrivateMsgApi.getPrivateMsgList(raw).apply { reverse() }
+        val emotes = PrivateMsgApi.getEmoteJsonArray(raw)
+        val hasOlder = raw.optInt("has_more") == 1
+    }
+
+    private fun fetch(uid: Long, type: Int, size: Int, begin: Long, end: Long,
+                      apply: (Result<Page>) -> Unit) {
+        val ownerView = view ?: return
+        val ownerActivity = requireActivity()
         CenterThreadPool.run {
-            try {
-                val oldSize = list.size
-                if (oldSize == 0) {
-                    val firstMsg = PrivateMsgApi.getPrivateMsg(uid, sessionType, 50, 0, 0)
-                    val firstList = PrivateMsgApi.getPrivateMsgList(firstMsg)
-                    val emotes = PrivateMsgApi.getEmoteJsonArray(firstMsg)
-                    Collections.reverse(firstList)
-                    allMsg = firstMsg
-                    activity?.runOnUiThread {
-                        if (!isAdded) return@runOnUiThread
-                        for (i in 0 until emotes.length()) emoteArray.put(emotes.getJSONObject(i))
-                        list.clear()
-                        list.addAll(firstList)
-                        adapter?.notifyDataSetChanged()
-                        if (firstList.isNotEmpty()) msgView.smoothScrollToPosition(list.size - 1)
-                        else if (manual) MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("已是最新消息"))
-                    }
-                    if (firstList.isNotEmpty()) ackTo(firstList.last().msgSeqno, uid, sessionType)
-                    return@run
-                }
-                val lastSeqno = list.getOrNull(oldSize - 1)?.msgSeqno ?: return@run
-                val result = PrivateMsgApi.getPrivateMsg(uid, sessionType, 50, lastSeqno, 0)
-                val newList = PrivateMsgApi.getPrivateMsgList(result)
-                if (newList.isEmpty()) {
-                    if (manual) activity?.runOnUiThread { MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("已是最新消息")) }
-                    return@run
-                }
-                val emotes = PrivateMsgApi.getEmoteJsonArray(result)
-                Collections.reverse(newList)
-                activity?.runOnUiThread {
-                    if (!isAdded) return@runOnUiThread
-                    for (i in 0 until emotes.length()) emoteArray.put(emotes.getJSONObject(i))
-                    for (msg in newList) {
-                        list.add(msg)
-                        adapter?.notifyItemInserted(list.size - 1)
-                    }
-                    adapter?.notifyItemRangeChanged(oldSize - 1, list.size)
-                    msgView.smoothScrollToPosition(list.size - 1)
-                }
-                ackTo(newList.last().msgSeqno, uid, sessionType)
-            } catch (e: Exception) {
-                activity?.runOnUiThread {
-                    if (!isAdded) return@runOnUiThread
-                    if (manual) MsgUtil.err(e) else Log.e("PrivateChatFragment", "刷新私信失败", e)
-                }
+            val result = try {
+                Result.success(Page(PrivateMsgApi.getPrivateMsg(uid, type, size, begin, end)))
+            } catch (e: Exception) { Result.failure<Page>(e) }
+            ownerActivity.runOnUiThread { if (view === ownerView) apply(result) }
+        }
+    }
+
+    private fun addEmotes(page: Page) {
+        for (i in 0 until page.emotes.length()) emoteArray.put(page.emotes.opt(i))
+    }
+
+    private fun refresh(manual: Boolean, initial: Boolean = false) {
+        if (refreshing) {
+            pendingManual = manual || pendingManual == true
+            return
+        }
+        val uid = host().privateMsgUid()
+        val type = host().privateMsgSessionType()
+        val begin = list.lastOrNull()?.msgSeqno ?: 0L
+        val initialAck = if (initial) host().privateMsgMaxSeqno() else 0L
+        refreshing = true
+        fetch(uid, type, 50, begin, 0) { result ->
+            refreshing = false
+            result.onSuccess { page ->
+                if (begin == 0L) hasOlder = page.hasOlder
+                addEmotes(page)
+                // 翻旧消息可能已在头部插入，必须在提交处取当前尾部位置。
+                adapter?.appendMessages(page.messages)
+                if (!initial && page.messages.isNotEmpty()) msgView.smoothScrollToPosition(list.lastIndex)
+                if (manual && page.messages.isEmpty()) MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("已是最新消息"))
+                ackTo(if (initial) initialAck else page.messages.lastOrNull()?.msgSeqno ?: 0L, uid, type)
+            }.onFailure {
+                if (manual || initial) MsgUtil.err(it) else Log.e("PrivateChatFragment", "刷新私信失败", it)
+            }
+            pendingManual?.let { next ->
+                pendingManual = null
+                refresh(manual = next)
             }
         }
     }
@@ -318,34 +305,22 @@ class PrivateChatFragment : Fragment() {
         }
     }
 
-    @SuppressLint("SuspiciousIndentation")
     private fun loadMore(uid: Long, sessionType: Int) {
+        val end = list.firstOrNull()?.msgSeqno ?: return
+        if (!hasOlder) {
+            MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("没有更多消息了"))
+            return
+        }
         isLoadingMore = true
         MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("加载更多中..."))
-        CenterThreadPool.run {
-            try {
-                if (allMsg.getInt("has_more") == 1) {
-                    allMsg = PrivateMsgApi.getPrivateMsg(uid, sessionType, 15, 0, list[0].msgSeqno)
-                    val newList = PrivateMsgApi.getPrivateMsgList(allMsg)
-                    Collections.reverse(newList)
-                    val emotes = PrivateMsgApi.getEmoteJsonArray(allMsg)
-                    for (i in 0 until emotes.length()) {
-                        emoteArray.put(emotes.getJSONObject(i))
-                    }
-                    activity?.runOnUiThread {
-                        if (!isAdded) return@runOnUiThread
-                        adapter!!.addItem(newList)
-                        MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("已加载更多消息！"))
-                    }
-                    isLoadingMore = false
-                } else activity?.runOnUiThread {
-                    isLoadingMore = false
-                    if (isAdded) MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("没有更多消息了"))
-                }
-            } catch (e: Exception) {
-                isLoadingMore = false
-                activity?.runOnUiThread { if (isAdded) MsgUtil.err(e) }
-            }
+        fetch(uid, sessionType, 15, 0, end) { result ->
+            isLoadingMore = false
+            result.onSuccess { page ->
+                hasOlder = page.hasOlder
+                addEmotes(page)
+                adapter?.addItem(page.messages)
+                MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("已加载更多消息！"))
+            }.onFailure { MsgUtil.err(it) }
         }
     }
 
@@ -353,6 +328,8 @@ class PrivateChatFragment : Fragment() {
         if (::writeMsgBtn.isInitialized) {
             writeMsgBtn.removeCallbacks(showWriteBtnRunnable)
         }
+        msgView.adapter = null
+        adapter = null
         super.onDestroyView()
     }
 }

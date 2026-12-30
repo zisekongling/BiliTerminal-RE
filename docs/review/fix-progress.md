@@ -26,6 +26,8 @@
 
 - **26.12.30 取消 UP 主投稿近七天限制**：`SmartCache.checkQueue` 选取所选 UP 主投稿时不再按 `created` 过滤近七天，第一页投稿全部进入候选；只保留容量（MB）与条数上限规则。`SmartCachePolicy.recent` 与对应单测删除。**未验证（L2，交人工）**：真机选中超过七天投稿的 UP 主后能自动缓存到旧投稿。
 
+- **反馈 #965 私信发送返回**：用 Fragment 结果交给当前聊天页；新消息按主线程提交时的尾部一次追加，翻旧页与合并的后续刷新不重插。API 27/33 离线实际页面回放：旧版复现宿主重建后未挂载异常、越界的变更通知与重复追加，新版通过。原 OPPO OWW211（API 30）暂无崩溃栈，尚不能确定其偶现闪退就是以上原因。
+
 - **26.12.30 智能缓存成功时静默不弹提示（L0 纯逻辑已验，L2 待真机人工）**：`DownloadService` 单任务完成时调用 `notifyCompletion` 带上 `automatic = SmartCache.isAutomatic(downloadSection)`，`DownloadNotifier.notifyCompletion` 对自动任务直接返回（不弹成功 toast、不发完成通知）；手动缓存仍走原提示。自动任务的识别由 `SmartCachePolicy.isAutomaticTask` 判定（任务 id、aid 与认领账号三者都匹配），排除 SQLite 复用 rowid 把后续手动任务误当自动任务；`SmartCache` 在 `completed` / `failed` / `skipExclusive` / 任务被删除时解除认领。`SmartCachePolicyTest` 新增用例。**未验证（L2，交人工）**：真机开启智能缓存后自动缓存成功不出现成功提示，手动点缓存仍弹「下载成功」toast 与通知。
 
 - **26.12.30 智能缓存新增缓存数量上限（条）**：新增设置项「缓存数量上限（条）」（`SettingsKeys.SMART_COUNT`，默认 0 表示不限，按本账号自动缓存成功且文件未变的记录计数，手动缓存不计入）。`SmartCache.fits` 同时校验容量（MB）与条数上限：超限且开启「超限时自动删除旧缓存」时由 `SmartCachePolicy.victimsFor` 取字节缺口与条数缺口所需删除条数的较大值，删除最早的自动缓存腾位；未开启回收时达到上限即暂停新增，`canResumeWaiting` 同步阻止反复恢复。`SmartCachePolicyTest` 新增 `countReached` / `victimsFor` 用例。**未验证（L2，交人工）**：真机设置条数上限后自动缓存达到指定条数即停，开启回收时自动删旧腾位，手动缓存仍照常缓存且不计入。
