@@ -32,7 +32,10 @@ internal fun shortVideoOptions(useHardware: Boolean): List<IjkOption> = listOf(
     IjkOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1),
     IjkOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 10L * 1000 * 1000),
     IjkOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "addrinfo_timeout", 5L * 1000 * 1000),
-    IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 0),
+    // packet-buffering 是 IJK 缓冲机制的总开关：设 0 会关掉 MEDIA_INFO_BUFFERING_START/END，
+    // 弱网欠载时不出缓冲回调、画面定住却无转圈提示，且队列一抽空就停帧。短视频是点播语义，
+    // 保持 1 让缓冲态可见、抗一轮网络抖动，配合较小的 max-buffer-size 控制内存。
+    IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 1),
     IjkOption(
         IjkMediaPlayer.OPT_CATEGORY_PLAYER,
         "max-buffer-size",

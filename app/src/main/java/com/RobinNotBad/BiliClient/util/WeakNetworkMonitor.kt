@@ -27,6 +27,9 @@ object WeakNetworkMonitor {
     /** 避免每次网络判定都高频调用 ConnectivityManager。 */
     private const val CONNECTIVITY_CACHE_MS = 1_500L
 
+    /** 媒体吞吐观测窗口有效期（ms）；过期后不再据此判慢网，网络恢复可自动回到 GOOD。 */
+    private const val MEDIA_EXPIRE_MS = 30_000L
+
     private class Sample {
         var rttMs: Long = 0L
         var success: Boolean = true
@@ -47,6 +50,30 @@ object WeakNetworkMonitor {
 
     @Volatile
     private var cachedIsCellular = false
+
+    @Volatile
+    private var lastMediaKbps = -1L
+
+    @Volatile
+    private var lastMediaAtMs = 0L
+
+    /**
+     * 记录媒体流实测吞吐（KB/s）。限速链路 RTT 可能很低，必须靠吞吐才能识别。
+     */
+    @JvmStatic
+    fun recordMediaKbps(kbps: Long) {
+        lastMediaKbps = kbps
+        lastMediaAtMs = elapsedMs()
+    }
+
+    /**
+     * 最近有效的媒体流吞吐（KB/s）；无样本或样本过期返回 -1。
+     */
+    @JvmStatic
+    fun recentMediaKbps(): Long {
+        val at = lastMediaAtMs
+        return if (at > 0L && elapsedMs() - at <= MEDIA_EXPIRE_MS) lastMediaKbps else -1L
+    }
 
     /**
      * 记录一次请求成功及其耗时（毫秒）。
@@ -151,7 +178,8 @@ object WeakNetworkMonitor {
                 recentAvgRttMs = avgRtt,
                 recentErrorRate = errorRate,
                 sampleCount = validCount,
-                consecutiveFailures = localConsecutiveFail
+                consecutiveFailures = localConsecutiveFail,
+                recentMediaKbps = recentMediaKbps()
             )
         } catch (_: Throwable) {
             NetworkQuality.GOOD
@@ -174,6 +202,8 @@ object WeakNetworkMonitor {
             consecutiveFailures = 0
         }
         lastConnectivityCheckMs = 0L
+        lastMediaKbps = -1L
+        lastMediaAtMs = 0L
     }
 
     private fun refreshConnectivity(context: Context?) {

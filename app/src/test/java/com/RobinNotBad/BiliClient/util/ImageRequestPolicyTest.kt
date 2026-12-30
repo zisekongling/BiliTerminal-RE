@@ -35,11 +35,13 @@ class ImageRequestPolicyTest {
         // ImageRequestPolicy 会调用 NetWorkUtil.isBilibiliHost，触发 NetWorkUtil 类初始化
         // （静态字段 webHeaders = buildWebHeaders() 会读 SharedPreferences），先注入假实现。
         SharedPreferencesUtil.sharedPreferences = FakeSharedPreferences()
+        WeakNetworkMonitor.reset()
     }
 
     @After
     fun tearDown() {
         SharedPreferencesUtil.sharedPreferences = null
+        WeakNetworkMonitor.reset()
     }
 
     // ---------------- shouldAttachSession：B 站域返回 true ----------------

@@ -70,6 +70,56 @@ class WeakNetworkPolicyTest {
     }
 
     @Test
+    fun classifyQuality_lowThroughputWithLowRttTriggersSlow() {
+        // 限速链路 RTT 很低、无失败，仅靠吞吐才能识别为弱网
+        assertEquals(
+            NetworkQuality.SLOW,
+            WeakNetworkPolicy.classifyQuality(
+                hasNetwork = true,
+                isCellular = false,
+                recentAvgRttMs = 120L,
+                recentErrorRate = 0.0,
+                sampleCount = 8,
+                consecutiveFailures = 0,
+                recentMediaKbps = 30L
+            )
+        )
+        assertEquals(
+            NetworkQuality.GOOD,
+            WeakNetworkPolicy.classifyQuality(
+                hasNetwork = true,
+                isCellular = false,
+                recentAvgRttMs = 120L,
+                recentErrorRate = 0.0,
+                sampleCount = 8,
+                consecutiveFailures = 0,
+                recentMediaKbps = WeakNetworkPolicy.SLOW_MEDIA_KBPS
+            )
+        )
+        assertEquals(
+            NetworkQuality.GOOD,
+            WeakNetworkPolicy.classifyQuality(
+                hasNetwork = true,
+                isCellular = false,
+                recentAvgRttMs = 120L,
+                recentErrorRate = 0.0,
+                sampleCount = 8,
+                consecutiveFailures = 0,
+                recentMediaKbps = -1L
+            )
+        )
+    }
+
+    @Test
+    fun capShortVideoQuality_downgradesOnWeakNetwork() {
+        assertEquals(80, WeakNetworkPolicy.capShortVideoQuality(80, NetworkQuality.GOOD, 500L))
+        assertEquals(32, WeakNetworkPolicy.capShortVideoQuality(80, NetworkQuality.SLOW, 90L))
+        assertEquals(16, WeakNetworkPolicy.capShortVideoQuality(80, NetworkQuality.SLOW, 30L))
+        assertEquals(16, WeakNetworkPolicy.capShortVideoQuality(32, NetworkQuality.OFFLINE, -1L))
+        assertEquals(-1, WeakNetworkPolicy.capShortVideoQuality(-1, NetworkQuality.SLOW, 30L))
+    }
+
+    @Test
     fun maxIoAttempts_capsRetryAmplification() {
         assertEquals(2, WeakNetworkPolicy.maxIoAttempts(5, NetworkQuality.GOOD))
         assertEquals(1, WeakNetworkPolicy.maxIoAttempts(5, NetworkQuality.SLOW))

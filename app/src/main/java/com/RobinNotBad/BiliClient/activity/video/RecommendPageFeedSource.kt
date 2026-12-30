@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.RecommendPagePolicy
 import com.RobinNotBad.BiliClient.util.VideoPreloadManager
+import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendDedupStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
@@ -319,7 +320,10 @@ class RecommendPageFeedSource(
     }
 
     private fun preloadNext() {
-        for (i in 1..preloadCount) preloadVideoUrl(currentIndex + i)
+        val allowed = VideoPreloadManager.resolveShortVideoPreloadCount(
+            preloadCount, WeakNetworkMonitor.currentQuality(), WeakNetworkMonitor.isCellular()
+        )
+        for (i in 1..allowed) preloadVideoUrl(currentIndex + i)
     }
 
     override fun resolvePlayable(item: ShortVideoItem, qn: Int): ShortVideoItem? {

@@ -65,6 +65,17 @@ object WeakNetworkPolicy {
     /** 统计失败率所需的最小样本数。 */
     const val MIN_SAMPLE_COUNT = 3
 
+    /**
+     * 实测媒体吞吐低于该值（KB/s）视为慢网。
+     *
+     * 限速链路（几十 KB/s）的 RTT 可能很低、也不丢包，仅靠 RTT/失败率会误判 GOOD，
+     * 导致预取与竞速继续抢占唯一带宽。
+     */
+    const val SLOW_MEDIA_KBPS = 120L
+
+    /** 极低带宽门限（KB/s）：低于此值不做 CDN 探测/换线，避免探针白耗稀缺带宽。 */
+    const val CRITICAL_MEDIA_KBPS = 60L
+
     // ----- DNS 缓存阈值 -----
     /** 正常 DNS 解析结果内存缓存 TTL（ms）。 */
     const val DNS_POSITIVE_TTL_MS = 60_000L
@@ -101,9 +112,11 @@ object WeakNetworkPolicy {
         recentAvgRttMs: Long,
         recentErrorRate: Double,
         sampleCount: Int,
-        consecutiveFailures: Int
+        consecutiveFailures: Int,
+        recentMediaKbps: Long = -1L
     ): NetworkQuality {
         if (!hasNetwork) return NetworkQuality.OFFLINE
+        if (recentMediaKbps in 0 until SLOW_MEDIA_KBPS) return NetworkQuality.SLOW
         if (consecutiveFailures >= CONSECUTIVE_FAIL_THRESHOLD) return NetworkQuality.SLOW
         if (sampleCount >= MIN_SAMPLE_COUNT && recentErrorRate >= SLOW_ERROR_RATE) {
             return NetworkQuality.SLOW
@@ -236,6 +249,26 @@ object WeakNetworkPolicy {
             NetworkQuality.GOOD -> PreloadBudget(
                 shortVideoCount = if (isCellular) minOf(safeCount, 1) else safeCount
             )
+        }
+    }
+
+    /**
+     * 弱网下短视频清晰度封顶（qn：16=360P，32=480P）。
+     *
+     * 几十 KB/s 连 360P 都吃紧，若按用户设置的 1080P 取流，首帧会被大码率拖死。
+     */
+    @JvmStatic
+    fun capShortVideoQuality(
+        qn: Int,
+        quality: NetworkQuality,
+        recentMediaKbps: Long
+    ): Int {
+        if (qn <= 0) return qn
+        return when {
+            quality == NetworkQuality.OFFLINE -> minOf(qn, 16)
+            quality == NetworkQuality.SLOW && recentMediaKbps in 0..CRITICAL_MEDIA_KBPS -> minOf(qn, 16)
+            quality == NetworkQuality.SLOW -> minOf(qn, 32)
+            else -> qn
         }
     }
 

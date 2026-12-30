@@ -1634,15 +1634,28 @@ public class NetWorkUtil {
      *   <li>主动取消（Canceled）直接透传，不污染弱网样本。</li>
      * </ul>
      */
-    static class NetworkTelemetryInterceptor implements Interceptor {
+    public static class NetworkTelemetryInterceptor implements Interceptor {
+        private final boolean media;
+
+        public NetworkTelemetryInterceptor() {
+            this(false);
+        }
+
+        /** 媒体流请求的耗时是整段下载时间而非 RTT，成功样本由 DashPlaybackProxy 按吞吐回报。 */
+        public NetworkTelemetryInterceptor(boolean media) {
+            this.media = media;
+        }
+
         @NonNull
         @Override
         public Response intercept(@NonNull Chain chain) throws IOException {
             long startNs = System.nanoTime();
             try {
                 Response response = chain.proceed(chain.request());
-                long rttMs = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
-                WeakNetworkMonitor.recordSuccess(rttMs);
+                if (!media) {
+                    long rttMs = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+                    WeakNetworkMonitor.recordSuccess(rttMs);
+                }
                 return response;
             } catch (IOException e) {
                 if (!isCanceledIoException(e, chain.call().isCanceled())) {
