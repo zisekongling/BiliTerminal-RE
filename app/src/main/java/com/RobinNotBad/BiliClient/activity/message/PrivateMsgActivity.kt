@@ -51,7 +51,10 @@ class PrivateMsgActivity : BaseActivity(),
     }
 
     private lateinit var viewPager: ViewPager
-    private var chatFragment: PrivateChatFragment? = null
+    private val chatFragment: PrivateChatFragment?
+        get() = if (::viewPager.isInitialized)
+            (viewPager.adapter as? ViewPagerFragmentAdapter)?.getFragment(0) as? PrivateChatFragment
+        else null
     private var mainTitle = ""
 
     var uid: Long = 0
@@ -67,7 +70,8 @@ class PrivateMsgActivity : BaseActivity(),
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
                 setResult(RESULT_OK)
-                chatFragment?.refreshAfterSend()
+                // 发送结果可能早于 ViewPager 布局，也可能在宿主重建后交付。
+                supportFragmentManager.setFragmentResult(PrivateChatFragment.SENT, Bundle())
             }
         }
 
@@ -101,12 +105,11 @@ class PrivateMsgActivity : BaseActivity(),
             MsgUtil.showMsg(UiText.of("私信有可能被拦截\n尽量不要用终端发私信喵"))
         }
 
-        chatFragment = PrivateChatFragment()
         // 系统 / 粉丝团会话没有置顶 / 免打扰 / 主页接口，卡片页对它们没意义——只给 1 页，
         // 左滑自然切不动（与旧版「这些会话不响应左滑」口径一致）。真实用户会话才给第 1 页。
         val canShowCard = !isSystemSession && sessionType == PrivateMsgApi.SESSION_TYPE_USER
         val fragments = ArrayList<Fragment>().apply {
-            add(chatFragment!!)
+            add(PrivateChatFragment())
             if (canShowCard) add(PrivateUserCardFragment())
         }
         viewPager = findViewById(R.id.viewPager)

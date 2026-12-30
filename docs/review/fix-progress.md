@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **反馈 #965 私信发送返回**：用 Fragment 结果交给当前聊天页；新消息按主线程提交时的尾部一次追加，翻旧页与合并的后续刷新不重插。API 27/33 离线实际页面回放：旧版复现宿主重建后未挂载异常、越界的变更通知与重复追加，新版通过。原 OPPO OWW211（API 30）暂无崩溃栈，尚不能确定其偶现闪退就是以上原因。
+
 - **26.12.30 智能缓存成功时静默不弹提示（L0 纯逻辑已验，L2 待真机人工）**：`DownloadService` 单任务完成时调用 `notifyCompletion` 带上 `automatic = SmartCache.isAutomatic(downloadSection)`，`DownloadNotifier.notifyCompletion` 对自动任务直接返回（不弹成功 toast、不发完成通知）；手动缓存仍走原提示。自动任务的识别由 `SmartCachePolicy.isAutomaticTask` 判定（任务 id、aid 与认领账号三者都匹配），排除 SQLite 复用 rowid 把后续手动任务误当自动任务；`SmartCache` 在 `completed` / `failed` / `skipExclusive` / 任务被删除时解除认领。`SmartCachePolicyTest` 新增用例。**未验证（L2，交人工）**：真机开启智能缓存后自动缓存成功不出现成功提示，手动点缓存仍弹「下载成功」toast 与通知。
 
 - **26.12.30 缓存遇到 87008（充电专属）直接跳过（L0 纯逻辑已验，L2 待真机人工）**：`PlayerApi.NoPlayUrlException` 新增 `code` 字段并在各取流抛出处带上响应 code；`DownloadService.processDownloadSection` 捕获 `NoPlayUrlException` 且 `code == 87008` 时，`SmartCache.skipExclusive` 仅在当前智能缓存自动任务上生效（记 `skip:<owner>:<aid>` 七天、删除任务行与临时残留、`next=0` 尽快选下一个），随后清理进度并返回 `true` 让串行队列继续取下一个，不弹失败提示；手动下载仍走原失败路径并保留「充电专属」文案。`VideoBatchGateway.enqueue` 捕获 87008 返回 `UNSUPPORTED`，批量下载汇总计入「不支持」且不阻断后续稿件。`PlayerApiPlayUrlTest` 补异常 code 断言、`VideoBatchTest` 补跳过计数用例。**未验证（L2，交人工）**：智能缓存选中充电专属视频时不出现失败任务/失败提示且队列继续；批量下载含充电专属视频时显示「不支持」且后续照常入队。

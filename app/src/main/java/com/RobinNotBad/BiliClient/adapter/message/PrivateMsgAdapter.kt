@@ -41,7 +41,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 class PrivateMsgAdapter(
-    private val mPrivateMsgList: List<PrivateMessage>,
+    private val mPrivateMsgList: MutableList<PrivateMessage>,
     private val emoteArray: JSONArray,
     private val context: Context
 ) : RecyclerView.Adapter<PrivateMsgAdapter.ViewHolder>() {
@@ -435,14 +435,22 @@ class PrivateMsgAdapter(
     fun removeMessage(msg: PrivateMessage) {
         val index = mPrivateMsgList.indexOf(msg)
         if (index < 0) return
-        (mPrivateMsgList as MutableList).removeAt(index)
+        mPrivateMsgList.removeAt(index)
         notifyItemRemoved(index)
+    }
+
+    /** 每行只绑定本条消息。尾部追加没有改动任何旧行，不应发 changed。 */
+    fun appendMessages(messages: List<PrivateMessage>) {
+        if (messages.isEmpty()) return
+        val start = itemCount
+        mPrivateMsgList.addAll(messages)
+        notifyItemRangeInserted(start, messages.size)
     }
 
     fun addItem(list: ArrayList<PrivateMessage>) {
         if (list.isEmpty())
             return
-        (mPrivateMsgList as MutableList).addAll(0, list)
+        mPrivateMsgList.addAll(0, list)
         notifyItemRangeInserted(0, list.size)
     }
 
