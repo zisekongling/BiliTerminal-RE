@@ -5164,7 +5164,7 @@
     <string name="smart_pick_title">已选 %1$d 位</string>
     <string name="smart_pick_uid">UID %1$d</string>
     <string name="smart_up">自动缓存的 UP 主 UID</string>
-    <string name="smart_up_desc">输入 UID，用逗号分隔。检查最新一页中近 7 天的投稿，留空关闭此来源。</string>
+    <string name="smart_up_desc">输入 UID，用逗号分隔。检查最新一页的投稿，留空关闭此来源。</string>
     <string name="smart_limit">缓存上限（MB）</string>
     <string name="smart_limit_desc">按整个视频缓存目录计算。空间不足且无法清理，或大小未知时暂停。默认 512 MB。</string>
     <string name="smart_count">缓存数量上限（条）</string>

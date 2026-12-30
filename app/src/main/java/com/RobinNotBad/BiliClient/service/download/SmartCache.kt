@@ -113,17 +113,21 @@ internal object SmartCache {
     fun completed(row: DownloadSection) {
         if (!matches(row)) return
         clearWait()
-        runCatching {
-            val dir = row.peekPath()
-            val files = snapshot(dir) ?: return
-            val known = setOf("video.mp4", "audio.m4a", "cover.png", ".quality", ".video_meta.json",
-                "danmaku.xml", "segments.json", ".nomedia", "subtitle.json", "subtitle.srt")
-            if (dir.list()?.any { it !in known } != false) return
-            val record = org.json.JSONObject().put("owner", prefs.getLong("owner", -1))
-                .put("aid", row.aid).put("time", System.currentTimeMillis()).put("files", files)
-            records.edit().putString(dir.absolutePath, record.toString()).apply()
+        val claimedOwner = prefs.getLong("owner", -1)
+        try {
+            runCatching {
+                val dir = row.peekPath()
+                val files = snapshot(dir) ?: return@runCatching
+                val known = setOf("video.mp4", "audio.m4a", "cover.png", ".quality", ".video_meta.json",
+                    "danmaku.xml", "segments.json", ".nomedia", "subtitle.json", "subtitle.srt")
+                if (dir.list()?.any { it !in known } != false) return@runCatching
+                val record = org.json.JSONObject().put("owner", claimedOwner)
+                    .put("aid", row.aid).put("time", System.currentTimeMillis()).put("files", files)
+                records.edit().putString(dir.absolutePath, record.toString()).apply()
+            }
+        } finally {
+            clearOwnership()
         }
-        clearOwnership()
     }
 
     private fun snapshot(dir: java.io.File): String? {
@@ -149,15 +153,16 @@ internal object SmartCache {
     /** 本账号自动缓存且文件未被改动过、可回收的记录，按完成时间从早到晚。 */
     private fun autoRecords(owner: Long, root: java.io.File): List<AutoRecord> =
         records.all.mapNotNull { (path, raw) ->
-            val entry = org.json.JSONObject(raw as? String ?: return@mapNotNull null)
+            val entry = runCatching { org.json.JSONObject(raw as? String ?: return@mapNotNull null) }
+                .getOrNull() ?: return@mapNotNull null
             val dir = java.io.File(path)
-            if (entry.getLong("owner") != owner || dir.parentFile != root ||
-                snapshot(dir) != entry.getString("files")) return@mapNotNull null
+            if (entry.optLong("owner", -1L) != owner || dir.parentFile != root ||
+                snapshot(dir) != entry.optString("files", "")) return@mapNotNull null
             val files = dir.listFiles() ?: return@mapNotNull null
             if (files.any { !it.isFile || it.canonicalFile.parentFile != dir.canonicalFile ||
                     it.name == DownloadPathSpec.FILE_DOWNLOADING }) return@mapNotNull null
             AutoRecord(entry, dir, files.toList())
-        }.sortedBy { it.entry.getLong("time") }
+        }.sortedBy { it.entry.optLong("time", 0L) }
 
     private fun canResumeWaiting(): Boolean {
         val now = System.currentTimeMillis()

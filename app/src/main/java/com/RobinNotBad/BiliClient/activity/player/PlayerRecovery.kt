@@ -681,7 +681,9 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResou
             autoQualityFallbackUsed++
             autoRetryBaselineMs = video_now.toLong()
             Logu.d("ijk-err", "自动切换清晰度 $currentQuality -> $next（错误码 $what/$extra）")
-            switchQuality(next)
+            switchQuality(next) {
+                if (!destroyed) showErrorGuide(kind, what, extra, nativeResourceFailure = false)
+            }
             return
         }
     }

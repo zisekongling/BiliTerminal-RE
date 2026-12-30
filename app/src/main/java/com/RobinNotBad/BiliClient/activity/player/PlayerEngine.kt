@@ -1227,13 +1227,22 @@ internal fun PlayerActivity.showQualitySelectorCard() {
     }
 }
 
-internal fun PlayerActivity.switchQuality(requestedQuality: Int) {
-    if (!isOnlineVideo) return
+internal fun PlayerActivity.switchQuality(requestedQuality: Int, onUnavailable: (() -> Unit)? = null) {
+    if (!isOnlineVideo) {
+        onUnavailable?.invoke()
+        return
+    }
     val newQuality = resolveSupportedQuality(requestedQuality)
     val token = ++vodRouting.switchToken
     vodRouting.fetchingTracks = false
-    if (newQuality == currentQuality) return
-    val before = ijkPlayer ?: return
+    if (newQuality == currentQuality) {
+        onUnavailable?.invoke()
+        return
+    }
+    val before = ijkPlayer ?: run {
+        onUnavailable?.invoke()
+        return
+    }
     val request = DashRequest.current(vodRequest(newQuality))
     val playerData = request.source.playerData()
     val wantsDash = nativeVod() && request.eligible
@@ -1257,6 +1266,7 @@ internal fun PlayerActivity.switchQuality(requestedQuality: Int) {
                 if (!valid()) return@runOnUiThread
                 MsgUtil.err(e)
                 MsgUtil.showMsg(UiText.of("清晰度切换失败"))
+                onUnavailable?.invoke()
             }
         }
     }
