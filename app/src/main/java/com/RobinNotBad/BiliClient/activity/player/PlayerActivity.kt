@@ -65,6 +65,7 @@ import com.RobinNotBad.BiliClient.player.VodPrepareTimeoutPolicy
 import com.RobinNotBad.BiliClient.service.PlaybackService
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
 import com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView
+import com.RobinNotBad.BiliClient.ui.widget.RotaryOverlay
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
@@ -1602,11 +1603,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 放大就再也轮不到。所以在 dispatch 层先给缩放一次优先权；没消费就原样交下去，
      * 兜底该滚什么还滚什么（开关关着时 [rotaryZoom] 第一句就返回 false，等价于没写这段）。
      */
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
-        if (rotaryZoom(event)) return true
-        return super.dispatchGenericMotionEvent(event)
-    }
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        RotaryOverlay.dispatch(window.decorView, event) { input ->
+            com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, input, this) ||
+                rotaryZoom(input) || super.dispatchGenericMotionEvent(input)
+        }
 
     /**
      * 常规入口：只有「在第一轮 dispatch 里没被消费」的事件会到这里。
@@ -1631,6 +1632,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 能看到完整的多指序列。卡片打开时（[layout_card_bg] 的遮罩）不补喂，免得捏合穿透到视频上。
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) RotaryOverlay.cancel(window.decorView)
         // 系统取消手势时，GestureDetector 不保证转发 onDoubleTapEvent。
         if (ev.actionMasked == MotionEvent.ACTION_CANCEL) cancelPendingDoubleTap()
         // 组内按钮会消费点击，横向滚动又会中途接管手势。在分发入口统一暂停，直到最后一指松开。

@@ -236,7 +236,10 @@ internal object RotaryEncoderSupport {
             probe("控件级：位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
         }
-        if (scrollTarget === view) smoothScrollBy(dy) else smoothScrollVertically(scrollTarget, dy)
+        if (scrollTarget === view) {
+            RotaryOverlay.observe(view)
+            smoothScrollBy(dy)
+        } else smoothScrollVertically(scrollTarget, dy)
         if (requestFocus) view.requestFocus()
         return true
     }
@@ -276,6 +279,8 @@ internal object RotaryEncoderSupport {
         val crown = CrownSourcePolicy.kindOf(event.action, event.source)
         if (crown == CrownSourcePolicy.NONE) return runFramework()
 
+        // 框架和 App 补位共用一次位移观察；若改滚祖先，下方会切换观察目标。
+        RotaryOverlay.observe(view)
         probeMode(view, event)
         maybeAutoEnableCompat(view, event, crown)
         if (isCompatMode()) {
@@ -477,6 +482,17 @@ internal object RotaryEncoderSupport {
             event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         )
 
+    /** 供可选输入组件读取方向：+1 向下、-1 向上、0 非表冠或无轴值。这里不接管滚动。 */
+    fun crownStepDirection(event: MotionEvent): Int {
+        if (CrownSourcePolicy.kindOf(event.action, event.source) == CrownSourcePolicy.NONE) return 0
+        val ratio = rawScrollRatio(event)
+        return when {
+            ratio < 0f -> 1
+            ratio > 0f -> -1
+            else -> 0
+        }
+    }
+
     /**
      * 本机 `ViewConfiguration` 报上来的竖直滚动缩放值（`config_verticalScrollFactor`，正常机 = 64dp × density）。
      *
@@ -603,6 +619,7 @@ internal object RotaryEncoderSupport {
             probe("兼容：位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
         }
+        RotaryOverlay.observe(view)
         smoothScrollBy(dy)
         if (requestFocus) view.requestFocus()
         return true
@@ -642,6 +659,7 @@ internal object RotaryEncoderSupport {
             )
             return false
         }
+        RotaryOverlay.observe(view)
         smoothScrollBy(dy)
         probe(
             "兼容兜底：滚轮源框架不会处理（NestedScrollView 只认 AXIS_SCROLL），App 接管", event,
@@ -1008,23 +1026,15 @@ internal object RotaryEncoderSupport {
      * ——祖先的类型是运行时才确定的，只能自己分发。[isScrollable] 已把范围限定在这三个类，所以返回
      * false 只是防御（类型判断与滚动能力判断不同步的瞬间）。
      */
-    private fun smoothScrollVertically(view: View, dy: Int): Boolean = when (view) {
-        is RecyclerView -> {
-            view.smoothScrollBy(0, dy)
-            true
+    private fun smoothScrollVertically(view: View, dy: Int): Boolean {
+        RotaryOverlay.observe(view)
+        when (view) {
+            is RecyclerView -> view.smoothScrollBy(0, dy)
+            is NestedScrollView -> view.smoothScrollBy(0, dy)
+            is ScrollView -> view.smoothScrollBy(0, dy)
+            else -> return false
         }
-
-        is NestedScrollView -> {
-            view.smoothScrollBy(0, dy)
-            true
-        }
-
-        is ScrollView -> {
-            view.smoothScrollBy(0, dy)
-            true
-        }
-
-        else -> false
+        return true
     }
 
     /**

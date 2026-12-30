@@ -38,6 +38,7 @@ import com.RobinNotBad.BiliClient.tutorial.TutorialPagerActivity
 import com.RobinNotBad.BiliClient.tutorial.TutorialStore
 import com.RobinNotBad.BiliClient.tutorial.Tutorials
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
+import com.RobinNotBad.BiliClient.ui.widget.RotaryOverlay
 import com.RobinNotBad.BiliClient.ui.widget.TopbarHeightPolicy
 import com.RobinNotBad.BiliClient.ui.widget.TopbarCornerInset
 import com.RobinNotBad.BiliClient.ui.widget.TopbarIsland
@@ -99,10 +100,14 @@ private const val ROUND_CLOCK_TOP_DP = 4f
 private const val ROUND_TITLE_GAP_DP = 3f
 
 open class BaseActivity : AppCompatActivity() {
-    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
-        return super.dispatchGenericMotionEvent(event)
-    }
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        RotaryOverlay.dispatch(window.decorView, event) { input ->
+            com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, input, this) ||
+                onBeforeViewMotion(input) || super.dispatchGenericMotionEvent(input)
+        }
+
+    /** 需要先于焦点链处理输入的页面也使用转换后的事件，不再重复进入窗口分发。 */
+    protected open fun onBeforeViewMotion(event: MotionEvent): Boolean = false
 
     @JvmField var window_width: Int = 0
     @JvmField var window_height: Int = 0
@@ -1151,6 +1156,7 @@ open class BaseActivity : AppCompatActivity() {
      * 关闭时 [ReboundMotion.observe] 直接返回，行为与之前完全一致。
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) RotaryOverlay.cancel(window.decorView)
         ReboundMotion.observe(this, ev)
         return super.dispatchTouchEvent(ev)
     }

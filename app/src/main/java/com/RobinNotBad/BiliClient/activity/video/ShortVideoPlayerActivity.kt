@@ -373,15 +373,14 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     /**
      * 表冠换条只在「新版 UI 激活」时接管，且抢在视图树分发之前——编码器事件沿焦点链下钻，
      * 挂在覆盖层上未必收得到；DecorView 兜底又只会滚容器不会换条。老布局 / 非信息流页 /
-     * 用户关闭表冠时一律走 super，原分发链逐字节不变。
+     * 用户关闭表冠时一律交回基类继续分发。
      */
-    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, ev, this)) return true
+    override fun onBeforeViewMotion(event: MotionEvent): Boolean {
         if (::pager.isInitialized && currentShellPage() == 0) {
             val ui = (pager.adapter as? ShortVideoShellAdapter)?.activeFeedFragment?.activeNewUi()
-            if (ui != null && ui.onRotaryEvent(ev)) return true
+            if (ui != null && ui.onRotaryEvent(event)) return true
         }
-        return super.dispatchGenericMotionEvent(ev)
+        return false
     }
 
     /**

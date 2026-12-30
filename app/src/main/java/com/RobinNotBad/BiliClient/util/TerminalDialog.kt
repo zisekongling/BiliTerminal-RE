@@ -19,6 +19,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
@@ -36,6 +37,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.MonetColorEditor
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
+import com.RobinNotBad.BiliClient.ui.widget.RotaryOverlay
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.DialogDragSelect
@@ -844,6 +846,21 @@ object TerminalDialog {
     private class SafeAlertDialog(context: Context) : AlertDialog(context, 0) {
 
         private val hostContext = context
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) window?.decorView?.let(RotaryOverlay::cancel)
+            return super.dispatchTouchEvent(ev)
+        }
+
+        override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+            val root = window?.decorView ?: return super.dispatchGenericMotionEvent(event)
+            return RotaryOverlay.dispatch(root, event) { input ->
+                if (input.actionMasked == MotionEvent.ACTION_SCROLL) {
+                    root.findViewById<ScrollView>(R.id.terminal_dialog_scroll)?.let(RotaryOverlay::observe)
+                }
+                super.dispatchGenericMotionEvent(input)
+            }
+        }
 
         override fun show() {
             val activity = findHostActivity(hostContext)
