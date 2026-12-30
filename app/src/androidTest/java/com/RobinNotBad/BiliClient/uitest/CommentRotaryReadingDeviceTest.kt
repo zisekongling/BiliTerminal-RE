@@ -60,12 +60,24 @@ class CommentRotaryReadingDeviceTest {
             fun waitIdle() {
                 val deadline = SystemClock.uptimeMillis() + 5000
                 var idle = false
+                var layout = ""
                 while (!idle && SystemClock.uptimeMillis() < deadline) {
-                    scene.onActivity { idle = list.hasWindowFocus() && list.childCount > 1 &&
-                        list.scrollState == RecyclerView.SCROLL_STATE_IDLE && !list.hasPendingAdapterUpdates() }
+                    scene.onActivity {
+                        // 一条长评论可能占满整个表盘，不能用同时挂载两行判定布局是否完成。
+                        val visibleRow = (0 until list.childCount).any { index ->
+                            val row = list.getChildAt(index)
+                            row.height > 0 && row.bottom > list.paddingTop &&
+                                row.top < list.height - list.paddingBottom
+                        }
+                        idle = list.hasWindowFocus() && list.isLaidOut && visibleRow &&
+                            !list.isComputingLayout && !list.isLayoutRequested &&
+                            list.scrollState == RecyclerView.SCROLL_STATE_IDLE && !list.hasPendingAdapterUpdates()
+                        if (!idle) layout = "焦点=${list.hasWindowFocus()}，行数=${list.childCount}，" +
+                            "可见=$visibleRow，滚动状态=${list.scrollState}，更新中=${list.hasPendingAdapterUpdates()}"
+                    }
                     if (!idle) SystemClock.sleep(40)
                 }
-                assertTrue("评论列表未稳定", idle)
+                assertTrue("评论列表未稳定，$layout", idle)
             }
             fun drive(axis: Float, spacing: Long) {
                 scene.onActivity { deltas.clear() }

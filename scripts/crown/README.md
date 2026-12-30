@@ -15,17 +15,20 @@ bash gradlew -I scripts/video-batch/entry.gradle :app:testStandardDebugUnitTest 
 - `OfflineCrownFeed` 只替换动态数据源。真实动态页先请求游标 0，滚到底后请求 42。第二页阻塞期间继续旋转，随后返回末页，再转到底。整个过程只能请求这两次。无须账号或网络。
 - 失焦和锁屏用例在静默清理时间内恢复输入，检查半格不会累加。聚焦菜单通过实际行坐标验证居中与反向。歌词页检查持续翻看时重新计时、两秒后恢复、触边不打断跟行。
 - `BatchEntryTest` 验证多选弹窗退出后继续操作原列表。表冠向导分别验证 180dp 严格 M3 圆屏和常规矩形布局，检查试滚读数、换输入源、重试、取消、应用和旧版缩放方向。布局和请求数据无法量出物理马达强度或表盘裁边。
-- #943 的回归用例区分 OWW211 内置轮、外接鼠标和未知机型。模拟的设备名与幅度用于验证分支，不代表实机每格上报的值。
+- #943 和 #953 的回归用例区分 OWW211 内置轮、OWW251 不明滚轮、明确命名的内置表冠和外接鼠标。即使外设名带有表冠标记，已知外接的鼠标式输入仍交给系统。模拟的设备名与幅度用于验证分支，不代表实机每格上报的值。
+- #958 在 API 34 模拟小米 `axolotlte`，从旧预设和已关闭的表冠视频缩放设置启动。先转冠检查画面不变，开启后验证缩放，关闭后通过实际播放器窗口送入双指手势，再检查表冠不会改动手动倍率。
 - 方向基于 Android 的 [旋转输入](https://developer.android.com/training/wearables/compose/rotary-input) 与 [垂直滚动因子](https://developer.android.com/reference/android/view/ViewConfiguration#getScaledVerticalScrollFactor())。系统没有统一的每圈像素数，试滚显示目标实际移动的像素。应使用同一台表的系统列表校准。
 
 本轮在 API 30 和 34 的 240dp、mdpi 环境模拟 OWW211 内置轮。对相同的 `SOURCE_MOUSE`（`0x2002`）和 `AXIS_VSCROLL=-1`，通用灵敏度 25% 与 100% 分别移动 11 px 与 45 px，外接鼠标进入系统处理一次。这里只比较同一环境下的位移比例，不能把像素数当成其他设备的固定标定值。
 
-有 adb 测试设备时，可安装 Standard Debug 和测试包并运行以下离线用例。测试只覆盖用到的设置，结束后恢复。
+有 adb 测试设备时，可安装 Standard Debug 和测试包并运行以下离线用例。先唤醒并解锁设备，处理系统的首次全屏操作提示。若报告窗口失焦，使用 `adb shell dumpsys window` 核对 `mCurrentFocus`。测试只覆盖用到的设置，结束后恢复。
 
 ```bash
 bash gradlew :app:installStandardDebug :app:installStandardDebugAndroidTest
 adb shell am instrument -w -e class com.RobinNotBad.BiliClient.uitest.RotaryPagingDeviceTest,com.RobinNotBad.BiliClient.uitest.CommentRotaryReadingDeviceTest,com.RobinNotBad.BiliClient.uitest.ImageRotaryPivotDeviceTest com.RobinNotBad.BiliClient.test/androidx.test.runner.AndroidJUnitRunner
 ```
+
+本轮在 Android 8.0 API 26 的 x86 模拟器（320 × 320，240 dpi）分次验证了两项分页、两项图片缩放和一项评论往复测试。Android Wear 镜像的系统服务无响应，未在该镜像完成测试。以上输入均为合成事件。
 
 ## 真机验收单
 

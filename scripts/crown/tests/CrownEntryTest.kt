@@ -35,6 +35,7 @@ import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
 import com.RobinNotBad.BiliClient.activity.player.AudioPlayerActivity
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity
 import com.RobinNotBad.BiliClient.activity.player.PlayerLockPolicy
+import com.RobinNotBad.BiliClient.activity.player.setVideoGestures
 import com.RobinNotBad.BiliClient.activity.settings.SettingGroupActivity
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoFeedSource
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoPlayerActivity
@@ -127,13 +128,13 @@ class CrownEntryTest {
                 val name = when (device) {
                     12 -> "wheel"
                     13 -> "Bluetooth Mouse"
-                    14 -> "oplus_crown"
+                    14, 15 -> "oplus_crown"
                     else -> error("未知测试设备")
                 }
                 val supplied = ShadowInputDevice.makeInputDeviceNamed(name).apply {
                     ReflectionHelpers.setField(this, "mId", device)
                     ReflectionHelpers.setField(this, "mSources", InputDevice.SOURCE_MOUSE)
-                    ReflectionHelpers.setField(this, "mIsExternal", device == 13)
+                    ReflectionHelpers.setField(this, "mIsExternal", device == 13 || device == 15)
                 }
                 Shadow.extract<ShadowInputEvent>(event).setDevice(supplied)
                 val dev = event.device
@@ -141,7 +142,7 @@ class CrownEntryTest {
                 assertSame("应从事件拿到注入的输入设备", supplied, dev)
                 assertEquals("设备编号", device, dev!!.id)
                 assertEquals(InputDevice.SOURCE_MOUSE, dev.sources)
-                assertEquals("外接状态", device == 13, dev.isExternal)
+                assertEquals("外接状态", device == 13 || device == 15, dev.isExternal)
             }
             host.dispatchGenericMotionEvent(event)
         } finally {
@@ -295,6 +296,18 @@ class CrownEntryTest {
         Prefs.putString(Keys.CROWN_MODE, "SYSTEM")
         assertTrue(wheel(14))
         assertEquals("系统优先时仍然只有一次", 3, scroll.nativeEvents)
+
+        // #953 同为鼠标式 VSCROLL，OWW251 的型号本身不能证明滚轮来自表冠。
+        ShadowBuild.setModel("OWW251")
+        Prefs.putString(Keys.CROWN_MODE, "MANUAL")
+        Prefs.putString(Keys.CROWN_BASE, "oppo")
+        val start251 = scroll.scrollY
+        for (device in listOf(12, 13, 15)) assertTrue(wheel(device))
+        assertEquals("普通内置轮和两种外设均只走系统一次", 6, scroll.nativeEvents)
+        assertEquals(start251, scroll.scrollY)
+        assertTrue(wheel(14))
+        assertTrue("明确命名的内置表冠应生效", scroll.scrollY > start251)
+        assertEquals(6, scroll.nativeEvents)
     }
 
     @Test @Config(sdk = [27, 34])
@@ -642,6 +655,10 @@ class CrownEntryTest {
     /** 挂载真实播放窗口和缩放控件，跳过解码器启动。此处测输入和几何，不测媒体播放。 */
     @Test @Config(sdk = [34])
     fun videoZoomRespectsLockCardDirectionAndPreference() {
+        ShadowBuild.setBrand("Xiaomi")
+        ShadowBuild.setDevice("axolotlte")
+        Prefs.putString(Keys.CROWN_LEGACY_PROFILE, "xiaomi")
+        Prefs.putBoolean(Keys.CROWN_VIDEO_ZOOM, false)
         val controller = Robolectric.buildActivity(PlayerActivity::class.java)
         val player = controller.get()
         player.setTheme(R.style.Theme_BiliClient)
@@ -659,9 +676,14 @@ class CrownEntryTest {
         controller.windowFocusChanged(true)
         idle()
         Prefs.putBoolean(Keys.PLAYER_SCALE, true)
-        Prefs.putBoolean(Keys.CROWN_VIDEO_ZOOM, true)
         Prefs.putFloat(Keys.CROWN_VIDEO_STEP, 1.25f)
         try {
+            // #958 旧小米预设的默认值不能盖过用户显式关闭的表冠视频缩放。
+            assertEquals(CrownProfile.XIAOMI, CrownPreferences.load(CrownProfile.GENERIC).base)
+            assertTrue(turn(player, -1f))
+            assertEquals("旧设置关闭时第一格也不得缩放", 1f, player.layout_video.scaleX, .001f)
+            Prefs.putBoolean(Keys.CROWN_VIDEO_ZOOM, true)
+            idle(300)
             assertTrue(turn(player, -1f))
             assertEquals(1.25f, player.layout_video.scaleX, .001f)
             player.lockPhase = PlayerLockPolicy.Phase.LOCKED_HIDDEN
@@ -682,9 +704,43 @@ class CrownEntryTest {
             idle(300)
             assertTrue(turn(player, 1f))
             assertEquals(1f, player.layout_video.scaleX, .001f)
+            player.layout_control = RelativeLayout(player)
+            player.setVideoGestures()
+            pinchVideo(player)
+            val manual = player.layout_video.scaleX
+            assertTrue("只关闭表冠缩放时，双指仍能放大", manual > 1f)
+            idle(300)
+            assertTrue(turn(player, -1f))
+            assertEquals("表冠不得改动手动倍率", manual, player.layout_video.scaleX, .001f)
         } finally {
             player.windowManager.removeViewImmediate(player.window.decorView)
         }
+    }
+
+    /** 将双指按下、拉开和松手交给播放器窗口，由手势层计算缩放比例。 */
+    private fun pinchVideo(player: PlayerActivity) {
+        val down = SystemClock.uptimeMillis()
+        fun touch(action: Int, vararg xs: Float) {
+            idle(16)
+            val ev = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, xs.size,
+                Array(xs.size) { i -> MotionEvent.PointerProperties().apply {
+                    id = i
+                    toolType = MotionEvent.TOOL_TYPE_FINGER
+                } },
+                Array(xs.size) { i -> MotionEvent.PointerCoords().apply {
+                    x = xs[i]
+                    y = 100f
+                    pressure = 1f
+                } }, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            try { player.dispatchTouchEvent(ev) } finally { ev.recycle() }
+        }
+        val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        touch(MotionEvent.ACTION_DOWN, 80f)
+        touch(MotionEvent.ACTION_POINTER_DOWN or second, 80f, 120f)
+        touch(MotionEvent.ACTION_MOVE, 60f, 140f)
+        touch(MotionEvent.ACTION_MOVE, 40f, 160f)
+        touch(MotionEvent.ACTION_POINTER_UP or second, 40f, 160f)
+        touch(MotionEvent.ACTION_UP, 40f)
     }
 
     @Test @Config(sdk = [34])
