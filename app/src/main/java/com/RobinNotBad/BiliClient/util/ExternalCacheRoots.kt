@@ -73,12 +73,18 @@ object ExternalCacheRoots {
         val out = ArrayList<File>()
         val seen = HashSet<String>()
         val seenVolumes = HashSet<String>()
-        if (exclude != null) seen.add(canonical(exclude))
+        val ownPath = exclude?.let(::canonical)
 
         for (volume in volumes) {
             // /sdcard 与 /storage/emulated/0 指向同一块主卷，按规范路径去重避免整卷扫两遍
             if (!seenVolumes.add(canonical(volume))) continue
-            scanVolume(volume, allowAppData, seen, out)
+            scanVolume(volume, allowAppData) { dir ->
+                if (!dir.isDirectory) return@scanVolume
+                val path = canonical(dir)
+                // 本机根下恰好叫 video、download 的合集也不是独立的外部缓存根。
+                if (ownPath != null && CachePathResolver.isUnderRoot(ownPath, path)) return@scanVolume
+                if (seen.add(path)) out.add(dir)
+            }
         }
         return out
     }
@@ -86,8 +92,7 @@ object ExternalCacheRoots {
     private fun scanVolume(
         external: File,
         allowAppData: Boolean,
-        seen: MutableSet<String>,
-        out: MutableList<File>
+        addRoot: (File) -> Unit
     ) {
         // Android/media/<包名>：本仓库自己的下载根就在这一层；再套了 video/ 之类的则钻进去
         val mediaContainer = File(external, "Android/media")
@@ -102,9 +107,9 @@ object ExternalCacheRoots {
             if (!looksLikePackageDir(child.name)) continue
             val nested = containerSubDirs(child)
             if (nested.isEmpty()) {
-                addRoot(child, seen, out)
+                addRoot(child)
             } else {
-                for (sub in nested) addRoot(sub, seen, out)
+                for (sub in nested) addRoot(sub)
             }
         }
 
@@ -119,7 +124,7 @@ object ExternalCacheRoots {
             } ?: emptyArray()
             for (pkgDir in dataChildren) {
                 if (!pkgDir.isDirectory) continue
-                for (sub in DATA_SUBDIRS) addRoot(File(pkgDir, sub), seen, out)
+                for (sub in DATA_SUBDIRS) addRoot(File(pkgDir, sub))
             }
         }
     }
@@ -182,15 +187,6 @@ object ExternalCacheRoots {
         return name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '.' || it == '_' }
     }
 
-    private fun addRoot(dir: File, seen: MutableSet<String>, out: MutableList<File>) {
-        if (!dir.isDirectory) return
-        val path = canonical(dir)
-        // 同一个目录可能被两条路找到（Android/data/<包名>/files 与 .../files/download 互为父子时不会，
-        // 但符号链接会），去重后再交给扫描，免得同一条视频被列两遍
-        if (!seen.add(path)) return
-        out.add(dir)
-    }
-
     /**
      * 收集所有存储卷根：主卷在最前，外置 SD 卡 / OTG 通过应用专属外部目录反推（复用 [SharedFilePolicy]）。
      *
@@ -225,7 +221,7 @@ object ExternalCacheRoots {
         return volumes
     }
 
-    private fun canonical(file: File): String = try {
+    internal fun canonical(file: File): String = try {
         file.canonicalPath
     } catch (e: Exception) {
         file.absolutePath

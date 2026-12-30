@@ -83,12 +83,21 @@ internal object LocalCacheScanRows {
             }
         }
         val externalRoots = preResolvedExternalRoots ?: ExternalCacheRoots.candidateRoots(mainRoot)
+        val own = File(ExternalCacheRoots.canonical(mainRoot))
         Logu.i("cache-page", "appendExternalSources 候选根数=" + externalRoots.size)
         for (dir in externalRoots) {
+            // 降级到 files/video 时，files 本身仍可能有别的缓存。只排除本机根这一项，
+            // 否则整棵 video 会被当作多 P 合集，已下载的每条视频都成了它的分 P。
+            val titles = if (ExternalCacheRoots.canonical(dir) == own.parent) {
+                val allowed = onlyTitles ?: dir.list()?.mapTo(HashSet()) { FileUtil.stringToFile(it) } ?: continue
+                val remaining = allowed - FileUtil.stringToFile(own.name)
+                if (remaining.isEmpty()) continue
+                remaining
+            } else onlyTitles
             Logu.i("cache-page", "appendExternalSources 扫描外部根 " + dir.absolutePath)
             // scanVideos 只往 videoList 尾巴追加，记下起点就能只处理这一批
             val before = videoList.size
-            scanVideos(dir, dir.path, onlyTitles)
+            scanVideos(dir, dir.path, titles)
             // 对方也按文件夹整理过：把它的 .folders_info.json 读成「标题 → 夹名」，
             // 只用来显示和迁移时还原分类，不写进本机的 folderName（见 LocalVideo.externalFolder）
             val folderIndex = CacheMigrator.folderIndex(dir)
