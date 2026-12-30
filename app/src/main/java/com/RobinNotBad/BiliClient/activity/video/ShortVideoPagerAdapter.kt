@@ -44,6 +44,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
+import com.RobinNotBad.BiliClient.util.WeakNetworkPolicy
 import com.RobinNotBad.BiliClient.player.FeedMediaRelay
 import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuManager
@@ -757,6 +758,7 @@ class ShortVideoPagerAdapter(
                 override fun resume() { if (startFailed) retryPlaybackManually() else this@PageHolder.resume() }
                 override fun togglePlayPause() { this@PageHolder.togglePlayPause() }
                 override fun seekTo(positionMs: Long) {
+                    resetStallBaseline()
                     playerBridge.seekTo(positionMs)
                     danmakuManager?.seekTo(positionMs)
                 }
@@ -878,6 +880,7 @@ class ShortVideoPagerAdapter(
                     isSeeking = false
                     if (isPrepared) {
                         val seekPos = seekBar.progress.toLong()
+                        resetStallBaseline()
                         playerBridge.seekTo(seekPos)
                         danmakuManager?.seekTo(seekPos)
                     }
@@ -992,6 +995,7 @@ class ShortVideoPagerAdapter(
                 pause()
             } else {
                 if (videoNow >= videoAll - 250) {
+                    resetStallBaseline()
                     playerBridge.seekTo(0)
                 }
                 resume()
@@ -1427,7 +1431,14 @@ class ShortVideoPagerAdapter(
             bufferingIndicator.visibility = View.VISIBLE
             playIcon.visibility = View.GONE
             val generation = feedRelay.generation
-            val requestedQn = item.currentQuality.takeIf { it > 0 } ?: -1
+            val rawRequestedQn = item.currentQuality.takeIf { it > 0 } ?: -1
+            val requestedQn = if (rawRequestedQn > 0) {
+                WeakNetworkPolicy.capShortVideoQuality(
+                    qn = rawRequestedQn,
+                    quality = WeakNetworkMonitor.currentQuality(),
+                    recentMediaKbps = WeakNetworkMonitor.recentMediaKbps()
+                )
+            } else rawRequestedQn
             val request = item.copy(videoUrl = "", videoUrlCandidates = emptyList())
             CenterThreadPool.run {
                 val playable = try {
@@ -1440,9 +1451,20 @@ class ShortVideoPagerAdapter(
                     if (generation != feedRelay.generation || currentItem != item || !isActive) return@post
                     sourceLoading = false
                     sourceRefreshPending = false
+                    val currentCappedQn = if (rawRequestedQn > 0) {
+                        WeakNetworkPolicy.capShortVideoQuality(
+                            qn = rawRequestedQn,
+                            quality = WeakNetworkMonitor.currentQuality(),
+                            recentMediaKbps = WeakNetworkMonitor.recentMediaKbps()
+                        )
+                    } else rawRequestedQn
                     val valid = playable != null && playable.aid == item.aid &&
                         (item.cid <= 0 || playable.cid == item.cid) &&
-                        (!fresh || requestedQn <= 0 || playable.currentQuality == requestedQn)
+                        (!fresh || WeakNetworkPolicy.isFreshQualityAcceptable(
+                            requestedQn = requestedQn,
+                            currentCappedQn = currentCappedQn,
+                            actualQn = playable.currentQuality
+                        ))
                     val urls = if (valid) startupRecovery.remaining(candidates(playable!!)) else emptyList()
                     if (urls.isNotEmpty() && playable != null) {
                         // Only publish the unfailed candidates from this generation. They all
@@ -1477,6 +1499,12 @@ class ShortVideoPagerAdapter(
             prepareWatchdogJob = null
         }
 
+        /** 重置停滞位置基准（seek、重播、恢复播放时调用），不清空自动恢复预算。 */
+        private fun resetStallBaseline() {
+            stallLastPosition = -1
+            stallLastAdvanceMs = SystemClock.elapsedRealtime()
+        }
+
         /** 换条目/释放时清空看门狗预算；自动恢复路径不调它，否则预算永远耗不完。 */
         private fun resetWatchdog() {
             cancelPrepareWatchdog()
@@ -1507,9 +1535,14 @@ class ShortVideoPagerAdapter(
         private fun recoverPlayback(reason: String) {
             val item = currentItem ?: return
             if (!isActive || sourceLoading || startFailed) return
+            val resumePos = if (isPrepared && !isSeeking) positionMs() else 0L
+            val keepPosition = resumePos > 1000L && (videoAll <= 0 || resumePos < videoAll - 1500L)
             Logu.w("ShortVideo", "自动恢复播放($reason) aid=${item.aid}")
             dropPlaybackForRetry()
             startupRecovery.reset()
+            if (keepPosition && boundPosition >= 0) {
+                requestInitialSeek(boundPosition, resumePos)
+            }
             refreshPlaybackSource(item)
         }
 
@@ -2256,6 +2289,7 @@ class ShortVideoPagerAdapter(
                     playerBridge.seekTo(0)
                     danmakuManager?.seekTo(0)
                 }
+                resetStallBaseline()
                 playerBridge.start()
                 // 回滑回来 / 回前台续播也补发一次：播放器可能在这期间被重建过，增益会是满格（#373）
                 reapplyVolumeGain()
@@ -2293,6 +2327,7 @@ class ShortVideoPagerAdapter(
                 // 这里先把画面通道补好再决定起播，否则 start() 出的是黑帧（反馈 #167）
                 ensureSurfaceReady()
                 if (isPrepared && !isPlaying && !activity.speakerWarnPending) {
+                    resetStallBaseline()
                     playerBridge.start()
                     reapplyVolumeGain()
                     isPlaying = true

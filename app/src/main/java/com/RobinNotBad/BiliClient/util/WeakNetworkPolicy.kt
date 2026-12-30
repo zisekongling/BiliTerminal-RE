@@ -273,6 +273,22 @@ object WeakNetworkPolicy {
     }
 
     /**
+     * 刷新播放源（fresh=true）时判定返回清晰度是否可接受。
+     *
+     * 正常网络保持严格相等（防止混用不同清晰度）；弱网触发清晰度封顶时，
+     * 允许返回发起时封顶档或当前封顶档，避免降清恢复反而被校验拦截。
+     */
+    @JvmStatic
+    fun isFreshQualityAcceptable(
+        requestedQn: Int,
+        currentCappedQn: Int,
+        actualQn: Int
+    ): Boolean {
+        if (requestedQn <= 0) return true
+        return actualQn == requestedQn || (currentCappedQn > 0 && actualQn == currentCappedQn)
+    }
+
+    /**
      * 首屏列表短缓存的读取策略决策。
      *
      * @param ageMs 缓存年龄（当前时间 - 写入时间），若未知或负数返回 [FeedCacheDecision.FETCH_ONLY]

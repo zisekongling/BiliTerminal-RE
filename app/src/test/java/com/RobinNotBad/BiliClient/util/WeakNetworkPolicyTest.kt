@@ -120,6 +120,23 @@ class WeakNetworkPolicyTest {
     }
 
     @Test
+    fun isFreshQualityAcceptable_allowsWeakNetworkDowngradeAndKeepsGoodStrict() {
+        // 正常网络保持严格一致
+        assertTrue(WeakNetworkPolicy.isFreshQualityAcceptable(80, 80, 80))
+        assertFalse(WeakNetworkPolicy.isFreshQualityAcceptable(80, 80, 64))
+        // 发起前已封顶为 32，返回时恢复好网（currentCappedQn=80），actual=32 仍合法
+        assertTrue(WeakNetworkPolicy.isFreshQualityAcceptable(32, 80, 32))
+        // 发起时好网 80，请求途中跌入弱网/极低带宽被 API 降档
+        assertTrue(WeakNetworkPolicy.isFreshQualityAcceptable(80, 32, 32))
+        assertTrue(WeakNetworkPolicy.isFreshQualityAcceptable(32, 16, 16))
+        // 既不等于发起档也不等于当前封顶档则拒绝
+        assertFalse(WeakNetworkPolicy.isFreshQualityAcceptable(80, 32, 64))
+        assertFalse(WeakNetworkPolicy.isFreshQualityAcceptable(32, 16, 80))
+        // 未指定清晰度直接放行
+        assertTrue(WeakNetworkPolicy.isFreshQualityAcceptable(-1, -1, 16))
+    }
+
+    @Test
     fun maxIoAttempts_capsRetryAmplification() {
         assertEquals(2, WeakNetworkPolicy.maxIoAttempts(5, NetworkQuality.GOOD))
         assertEquals(1, WeakNetworkPolicy.maxIoAttempts(5, NetworkQuality.SLOW))

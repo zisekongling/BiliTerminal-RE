@@ -643,15 +643,20 @@ class DashPlaybackProxy(
                 if (!result.second || server.isClosed) return pos
 
                 val currentKbps = result.third
+                if (System.currentTimeMillis() - lastCdnSwitchMs < 3000L) {
+                    Logu.w("ijk-proxy", "$track 换线冷却中，保留当前连接继续出数据")
+                    return pump(out, track, body, pos, end, current.url, false).first
+                }
                 val thresholdKbps = DashSettings.switchKbps().toLong()
                 // 几十 KB/s 下不要求绝对达到 200KB/s，否则永远换不到更快的备线；
-                // 只要求备线绝对过得去（>=60KB/s）且明显跑赢当前线（>=2 倍且 >=50%）。
+                // 下限取 min(配置阈值, max(60KB/s, 当前*2))，且备线至少比当前快 50%。
                 val minAcceptableKbps = minOf(
                     thresholdKbps,
                     maxOf(WeakNetworkPolicy.CRITICAL_MEDIA_KBPS, currentKbps * 2)
                 )
                 var next: SpeedProbe? = null
                 for ((index, candidate) in alternatives) {
+                    if (server.isClosed) return pos
                     if (!tried.add(candidate.host())) continue
                     val opened = openOne(candidate, "bytes=$pos-$end", track) ?: continue
                     val actualHost = opened.url.host()
@@ -663,11 +668,10 @@ class DashPlaybackProxy(
                         continue
                     }
                     val probe = probeSpeed(opened, pos, end, index)
-                    // 备线须读到足够样本、绝对吞吐过得去且比当前快至少 50%，才值得付断连重连代价。
+                    // 备线须读到足够样本、满足绝对吞吐下限且比当前快至少 50%，才值得付断连重连代价。
                     if (probe != null && probe.count >= 2048 &&
                         probe.kbps >= minAcceptableKbps &&
-                        probe.kbps >= currentKbps * 3 / 2 &&
-                        System.currentTimeMillis() - lastCdnSwitchMs >= 3000L) {
+                        probe.kbps >= currentKbps * 3 / 2) {
                         next = probe
                         break
                     }
@@ -703,11 +707,12 @@ class DashPlaybackProxy(
         val buf = ByteArray(max)
         val startNs = System.nanoTime()
         var count = 0
-        while (count < max) {
+        while (count < max && !server.isClosed) {
             val n = try { input.read(buf, count, max - count) } catch (_: IOException) { -1 }
             if (n <= 0) break
             count += n
         }
+        if (server.isClosed) return null
         val elapsedMs = maxOf(1L, (System.nanoTime() - startNs) / 1_000_000L)
         val kbps = count * 1000L / elapsedMs / 1024L
         return SpeedProbe(opened, index, buf, count, kbps)

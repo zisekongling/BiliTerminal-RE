@@ -79,7 +79,9 @@ class DashSlowOriginTest {
                     out.write(data, pos, n)
                     out.flush()
                     pos += n
-                    if (pos <= stop && mode == "slow") Thread.sleep(85)
+                    if (pos <= stop && (mode == "slow" || (mode == "probeFastThenSlow" && pos - lo >= 8192))) {
+                        Thread.sleep(85)
+                    }
                 }
                 if (mode == "stall" && hi > 0) Thread.sleep(1500)
             } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
@@ -154,6 +156,19 @@ class DashSlowOriginTest {
             assertTrue(b.ranges.any { it.first > 0 && it.last == o.data.lastIndex })
             assertTrue(DashPlaybackProxy.isBlacklisted(o.name))
         } }
+    }
+
+    @Test fun cooldownSkipsBackupProbing() {
+        // 首次切到 backup1（探针快、随后降速）后进入 3s 冷却期，backup2 不应被非零偏移探测
+        Origin("primary-cd.invalid", "slow", size = 65536).use { o ->
+            Origin("backup1-cd.invalid", "probeFastThenSlow", size = 65536).use { b1 ->
+                Origin("backup2-cd.invalid", "fast", size = 65536).use { b2 ->
+                    assertArrayEquals(o.data, readThrough(o, b1.url, b2.url))
+                    assertTrue(b1.ranges.any { it.first > 0 && it.last == o.data.lastIndex })
+                    assertFalse("冷却期内不应再探测备线", b2.ranges.any { it.first > 0 })
+                }
+            }
+        }
     }
 
     @Test fun badBackupsCannotTruncateAProgressingPrimary() {
