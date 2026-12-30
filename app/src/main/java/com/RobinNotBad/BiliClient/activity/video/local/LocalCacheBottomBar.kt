@@ -239,7 +239,8 @@ internal class LocalCacheBottomBar(
             com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.NAME,
             com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.TIME,
             com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.SIZE,
-            com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.DURATION
+            com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.DURATION,
+            com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.COLLECTION
         )
 
         /** 一档菜单文案：当前档显示当前方向，其余档显示点下去会变成的默认方向。 */
@@ -260,6 +261,8 @@ internal class LocalCacheBottomBar(
                     context.getString(if (ascending) R.string.text_cache_sort_size_asc else R.string.text_cache_sort_size_desc)
                 com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.DURATION ->
                     context.getString(if (ascending) R.string.text_cache_sort_duration_asc else R.string.text_cache_sort_duration_desc)
+                com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.COLLECTION ->
+                    context.getString(R.string.text_cache_sort_collection)
             }
         }
     }

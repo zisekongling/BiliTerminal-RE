@@ -14,6 +14,7 @@ object CacheSortStore {
             SharedPreferencesUtil.getString(SettingsKeys.CACHE_SORT_FIELD, null)
         )
         if (field == CacheSortOrder.Field.MANUAL) return CacheSortOrder.Spec.MANUAL
+        if (field == CacheSortOrder.Field.COLLECTION) return CacheSortOrder.Spec.of(field)
         // 方向缺失时用该字段的默认方向：从旧版本升上来的用户只有字段、没有方向，
         // 这时给「新的 / 大的在前」比一律 false（旧→新、小→大）更接近直觉。
         val ascending = SharedPreferencesUtil.getBoolean(
