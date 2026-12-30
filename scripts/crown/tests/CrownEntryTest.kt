@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.ui.crown
 import android.app.Activity
 import android.app.Application
 import android.app.Dialog
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
@@ -15,6 +16,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.RelativeLayout
@@ -27,7 +29,9 @@ import androidx.viewpager2.widget.ViewPager2
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
+import com.RobinNotBad.BiliClient.activity.MenuActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshMainActivity
+import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
 import com.RobinNotBad.BiliClient.activity.player.AudioPlayerActivity
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity
 import com.RobinNotBad.BiliClient.activity.player.PlayerLockPolicy
@@ -37,9 +41,11 @@ import com.RobinNotBad.BiliClient.activity.video.ShortVideoPlayerActivity
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoShellAdapter
 import com.RobinNotBad.BiliClient.adapter.ReplyAdapter
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
+import com.RobinNotBad.BiliClient.api.DynamicApi
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
 import com.RobinNotBad.BiliClient.tutorial.TutorialPagerActivity
+import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView
@@ -60,6 +66,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowDialog
@@ -393,6 +400,114 @@ class CrownEntryTest {
         assertEquals(0, menu.scrollY)
     }
 
+    @Test @Config(sdk = [34], qualifiers = "w240dp-h240dp-round-mdpi")
+    fun roundMenuCentersOneRealRowAndHonoursReversal() {
+        Prefs.putString(Keys.UI_STYLE, UiStyle.M3)
+        Prefs.putString(Keys.MENU_STYLE, MenuStyle.FOCUS)
+        Prefs.putBoolean(Keys.UI_ROUND, true)
+        val controller = Robolectric.buildActivity(MenuActivity::class.java)
+        val activity = controller.get()
+        activity.setTheme(R.style.Theme_BiliClient)
+        controller.setup()
+        controller.windowFocusChanged(true)
+        val menu = activity.findViewById<RotaryScrollView>(R.id.menu_scroll)
+        val rows = activity.findViewById<ViewGroup>(R.id.menu_layout)
+        fun centeredRow(): Int {
+            val center = menu.scrollY + menu.height / 2 - menu.paddingTop
+            return (0 until rows.childCount).single {
+                val row = rows.getChildAt(it)
+                row.isShown && kotlin.math.abs(row.top + row.height / 2 - center) <= 1
+            }
+        }
+        try {
+            idle()
+            assertNotNull(menu.rotaryStepHandler)
+            val first = centeredRow()
+            assertTrue(turn(activity, -16f))
+            assertEquals(first + 1, centeredRow())
+            assertTrue(turn(activity, -1f))
+            assertEquals("同一串输入不应连续跳行", first + 1, centeredRow())
+            Prefs.putBoolean(Keys.CROWN_REVERSE, true)
+            assertTrue(turn(activity, -1f))
+            assertEquals(first, centeredRow())
+            idle(250)
+            assertTrue(turn(activity, -1f))
+            assertEquals("首项不能往回绕到末项", first, centeredRow())
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test @Config(sdk = [27, 34])
+    fun blurAndLockDiscardPartialSteps() = withPage { activity ->
+        val menu = reading(activity) as RotaryScrollView
+        menu.rotaryStepHandler = { direction -> menu.scrollBy(0, 30 * direction); true }
+        val root = Shadow.extract<ShadowViewRootImpl>(menu.rootView.parent)
+        val lock = Shadows.shadowOf(activity.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager)
+        try {
+            val start = SystemClock.uptimeMillis()
+            assertTrue(turn(activity, -.6f))
+            root.callWindowFocusChanged(false)
+            idle(15)
+            assertFalse(menu.hasWindowFocus())
+            root.callWindowFocusChanged(true)
+            idle(15)
+            assertTrue(menu.hasWindowFocus())
+            assertTrue("不能用静默超时替代失焦重置", SystemClock.uptimeMillis() - start < CrownMotion.IDLE_MS)
+            assertTrue(turn(activity, -.6f))
+            assertEquals("失焦前的余量不能带到恢复后的第一格", 0, menu.scrollY)
+            lock.setKeyguardLocked(true)
+            assertTrue(turn(activity, -2f))
+            assertEquals(0, menu.scrollY)
+            lock.setKeyguardLocked(false)
+            assertTrue(turn(activity, -.6f))
+            assertEquals("锁屏前的半格不能累积", 0, menu.scrollY)
+            assertTrue(turn(activity, -.45f))
+            assertEquals(30, menu.scrollY)
+        } finally {
+            lock.setKeyguardLocked(false)
+        }
+    }
+
+    @Test @Config(sdk = [34], shadows = [OfflineCrownFeed::class],
+        instrumentedPackages = ["com.RobinNotBad.BiliClient.api"])
+    fun dynamicActivityLoadsOnePageThenStopsAtEnd() {
+        assertTrue("必须先挂载离线数据源", Shadow.extract<Any>(DynamicApi()) is OfflineCrownFeed)
+        Prefs.putString(Keys.CROWN_LEGACY_PROFILE, "xiaomi")
+        val controller = Robolectric.buildActivity(DynamicActivity::class.java)
+        val activity = controller.get()
+        activity.setTheme(R.style.Theme_BiliClient)
+        controller.setup()
+        controller.windowFocusChanged(true)
+        val list = activity.findViewById<RotaryRecyclerView>(R.id.recyclerView)
+        fun waitForCount(count: Int) {
+            repeat(300) {
+                idle(30)
+                if (list.adapter?.itemCount == count && !list.hasPendingAdapterUpdates()) return
+                Thread.sleep(10)
+            }
+            fail("未等到 $count 行，实际 ${list.adapter?.itemCount}，请求 ${OfflineCrownFeed.offsets}")
+        }
+        try {
+            waitForCount(6)
+            assertFalse(activity.bottom)
+            repeat(30) { assertTrue(turn(activity, -1f)); idle(20) }
+            assertFalse(list.canScrollVertically(1))
+            assertTrue("未请求第二页", OfflineCrownFeed.loading.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(listOf(0L, 42L), OfflineCrownFeed.offsets.toList())
+            assertEquals(6, list.adapter!!.itemCount)
+            OfflineCrownFeed.nextPage.countDown()
+            waitForCount(11)
+            assertTrue(activity.bottom)
+            repeat(30) { assertTrue(turn(activity, -1f)); idle(20) }
+            assertFalse(list.canScrollVertically(1))
+            assertEquals("加载中和末页都不能重复请求", listOf(0L, 42L), OfflineCrownFeed.offsets.toList())
+        } finally {
+            OfflineCrownFeed.nextPage.countDown()
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test @Config(sdk = [27, 34])
     fun longListUsesExistingLoadGateForAllPresets() = withPage { activity ->
         val list = activity.findViewById<RotaryRecyclerView>(R.id.recyclerView)
@@ -547,10 +662,11 @@ class CrownEntryTest {
         Prefs.putBoolean(Keys.CROWN_VIDEO_ZOOM, true)
         Prefs.putFloat(Keys.CROWN_VIDEO_STEP, 1.25f)
         try {
-            assertTrue(turn(player, 1f))
+            assertTrue(turn(player, -1f))
             assertEquals(1.25f, player.layout_video.scaleX, .001f)
             player.lockPhase = PlayerLockPolicy.Phase.LOCKED_HIDDEN
-            assertTrue(turn(player, 1f))
+            idle(300)
+            assertTrue(turn(player, -1f))
             assertEquals(1.25f, player.layout_video.scaleX, .001f)
             player.lockPhase = PlayerLockPolicy.Phase.UNLOCKED
             player.layout_card_bg.visibility = View.VISIBLE
@@ -559,11 +675,12 @@ class CrownEntryTest {
             assertTrue(card.scrollY > 0)
             assertEquals(1.25f, player.layout_video.scaleX, .001f)
             player.layout_card_bg.visibility = View.GONE
-            Prefs.putBoolean(Keys.CROWN_ZOOM_REVERSE, true)
-            assertTrue(turn(player, 1f))
+            Prefs.putBoolean(Keys.CROWN_ZOOM_REVERSE, false)
+            assertTrue(turn(player, -1f))
             assertEquals(1f, player.layout_video.scaleX, .001f)
             Prefs.putBoolean(Keys.CROWN_VIDEO_ZOOM, false)
-            assertTrue(turn(player, -1f))
+            idle(300)
+            assertTrue(turn(player, 1f))
             assertEquals(1f, player.layout_video.scaleX, .001f)
         } finally {
             player.windowManager.removeViewImmediate(player.window.decorView)
@@ -596,6 +713,27 @@ class CrownEntryTest {
                 assertTrue(turn(audio, -1f))
                 assertTrue("第 $page 页应滚动当前列表", list.computeVerticalScrollOffset() > 0)
                 assertEquals(initial, service.getStreamVolume(stream))
+                if (page == 2) {
+                    val lyrics = ReflectionHelpers.getField<Any>(audio, "lyricHolder")
+                    fun following() = ReflectionHelpers.callInstanceMethod<Boolean>(lyrics, "isFollowingActiveLine")
+                    assertFalse("手动翻词后不能被下一句拉回", following())
+                    idle(1600)
+                    assertTrue(turn(audio, -1f))
+                    idle(550)
+                    assertFalse("继续转动应重新计算两秒", following())
+                    idle(1500)
+                    assertTrue(following())
+                    list.scrollToPosition(0)
+                    idle()
+                    assertTrue(turn(audio, 1f))
+                    assertTrue("在首行没移动时仍应跟行", following())
+                    Prefs.putString(Keys.CROWN_MODE, CrownMode.SYSTEM.name)
+                    assertTrue(turn(audio, -1f))
+                    assertTrue(list.computeVerticalScrollOffset() > 0)
+                    assertFalse("系统原生滚动歌词也应暂停跟行", following())
+                    Prefs.putString(Keys.CROWN_MODE, CrownMode.AUTO.name)
+                    assertEquals(initial, service.getStreamVolume(stream))
+                }
             }
             pager.setCurrentItem(1, false)
             idle()
@@ -677,14 +815,15 @@ class CrownEntryTest {
                     .filter { it.tag.contains("Glide") || it.tag.contains("image-viewer") }.takeLast(3)
             }
             val initial = view.scale
-            assertTrue(turn(activity, 1f))
+            assertTrue(turn(activity, -1f))
             assertEquals(initial * 1.25f, view.scale, .001f)
             idle(300)
-            Prefs.putBoolean(Keys.CROWN_ZOOM_REVERSE, true)
-            assertTrue(turn(activity, 1f))
+            Prefs.putBoolean(Keys.CROWN_ZOOM_REVERSE, false)
+            assertTrue(turn(activity, -1f))
             assertEquals(initial, view.scale, .001f)
             Prefs.putBoolean(Keys.CROWN_IMAGE_ZOOM, false)
-            assertTrue(turn(activity, -1f))
+            idle(300)
+            assertTrue(turn(activity, 1f))
             assertEquals(initial, view.scale, .001f)
         } finally {
             controller.pause().stop().destroy()
@@ -692,6 +831,8 @@ class CrownEntryTest {
         }
     }
 
+    // 小圆屏需要按 Android 的实际中文字体度量验证读数和操作栏。旧绘制替身使用固定字高。
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test @Config(sdk = [34], qualifiers = "w180dp-h180dp-round-mdpi")
     fun tinyRoundStrictGuide() = guide(round = true)
 
@@ -703,8 +844,8 @@ class CrownEntryTest {
         Prefs.sharedPreferences.edit().putBoolean(Keys.UI_ROUND, round)
             .putString(Keys.UI_STYLE, if (round) UiStyle.STRICT else UiStyle.M3)
             .putFloat("ui_rotatory_comment", .7f)
-            .putString(Keys.CROWN_LEGACY_PROFILE, "samsung")
-            .putBoolean(Keys.CROWN_ZOOM_REVERSE, true).commit()
+            .putString(Keys.CROWN_LEGACY_PROFILE, "samsung").commit()
+        if (!round) Prefs.putBoolean(Keys.CROWN_ZOOM_REVERSE, false)
         val intent = Intent(app, SettingGroupActivity::class.java).putExtra("group_type", "watch_input")
         val controller = Robolectric.buildActivity(SettingGroupActivity::class.java, intent)
         val activity = controller.get()
@@ -754,6 +895,19 @@ class CrownEntryTest {
             assertEquals(1, rows.count { it.id == Keys.CROWN_MODE })
             assertEquals(1, rows.count { it.id == Keys.CROWN_HAPTICS })
             assertEquals(1, rows.count { it.id == Keys.CROWN_ZOOM_REVERSE })
+            val position = rows.indexOfFirst { it.id == Keys.CROWN_ZOOM_REVERSE }
+            list.scrollToPosition(position)
+            idle()
+            val option = requireNotNull(list.findViewHolderForAdapterPosition(position))
+                .itemView.findViewById<CompoundButton>(R.id.setting_switch)
+            assertEquals("新安装默认反转，已关闭的设置应保留", round, option.isChecked)
+            if (round) {
+                assertTrue(option.isEnabled && option.isClickable)
+                // CompoundButton 在调用 View.performClick() 前切换选中状态，只有 checked 监听时返回值可以为 false。
+                option.performClick()
+                assertFalse(option.isChecked)
+            }
+            assertFalse(Prefs.getBoolean(Keys.CROWN_ZOOM_REVERSE, true))
             val before = Prefs.sharedPreferences.all.filterKeys { it.startsWith("ui_rotatory_") }
             clickSetting(Keys.CROWN_MODE)
             click(R.string.rotary_plan_manual)
@@ -765,6 +919,21 @@ class CrownEntryTest {
             assertTrue("试滚列表未移动", scroll.scrollY > 0)
             val measured = activity.getString(R.string.rotary_trial_px, scroll.scrollY)
             assertTrue("试滚应报告实际位移", texts().any { it.text.contains(measured) })
+            val status = requireNotNull(trial.findViewById<TextView>(R.id.terminal_dialog_title))
+            val visible = Rect()
+            assertTrue("位移应固定可见，标题高 ${status.height}，滚动区高 ${scroll.height}",
+                status.getGlobalVisibleRect(visible))
+            assertEquals(status.height, visible.height())
+            assertEquals(measured, status.text.toString())
+            if (round) {
+                for (label in listOf(R.string.rotary_trial_speed, R.string.rotary_next)) {
+                    val action = texts().single { it.text.toString() == activity.getString(label) }
+                    assertEquals(1, action.lineCount)
+                    assertTrue(action.getGlobalVisibleRect(visible))
+                    assertTrue("按钮触控区应完整保留", visible.height() >=
+                        activity.resources.getDimensionPixelSize(R.dimen.touch_min))
+                }
+            }
             assertEquals(background, list.computeVerticalScrollOffset())
             trial.cancel()
             idle()
@@ -778,6 +947,11 @@ class CrownEntryTest {
             click(R.string.rotary_retry)
             val slow = dialog()
             assertTrue(texts().any { it.text.contains(activity.getString(R.string.rotary_progress, 0)) })
+            if (round) {
+                val guide = texts().single { it.text.contains(activity.getString(R.string.rotary_slow_help)) }
+                assertTrue(guide.getGlobalVisibleRect(visible))
+                assertEquals("慢转说明应完整可见", guide.height, visible.height())
+            }
             click(R.string.rotary_next)
             assertSame(slow, dialog())
             repeat(3) {
@@ -785,6 +959,14 @@ class CrownEntryTest {
                 idle(180)
             }
             assertTrue(texts().any { it.text.contains(activity.getString(R.string.rotary_ready)) })
+            click(R.string.rotary_next)
+            assertTrue(turn(dialog(), -2f, device = 7))
+            assertTrue(texts().any { it.text.contains(activity.getString(R.string.rotary_changed)) })
+            click(R.string.rotary_retry)
+            assertTrue("更换来源后应重新慢转", texts().any {
+                it.text.contains(activity.getString(R.string.rotary_slow_title))
+            })
+            repeat(3) { assertTrue(turn(dialog(), -2f)); idle(180) }
             click(R.string.rotary_next)
             assertTrue(turn(dialog(), -8f))
             click(R.string.rotary_retry)
@@ -800,7 +982,7 @@ class CrownEntryTest {
             assertEquals(CrownProfile.SAMSUNG, applied.base)
             assertEquals(.5f, applied.calibration, .001f)
             assertEquals(70, RotaryScrollHelper.sensitivityPercent(RotaryScrollHelper.RotaryPage.COMMENT))
-            assertTrue(Prefs.getBoolean(Keys.CROWN_ZOOM_REVERSE, false))
+            assertFalse(Prefs.getBoolean(Keys.CROWN_ZOOM_REVERSE, true))
         } finally {
             ShadowDialog.getLatestDialog()?.dismiss()
             controller.pause().stop().destroy()
