@@ -359,8 +359,9 @@ object SettingsIndex {
             item("download", "smart_mobile", R.string.smart_mobile, R.string.smart_mobile_desc, SettingsKeys.SMART_MOBILE)
             item("download", "smart_unplugged", R.string.smart_unplugged, R.string.smart_desc, SettingsKeys.SMART_UNPLUGGED)
             item("download", "smart_recycle", R.string.smart_recycle, R.string.smart_recycle_desc, SettingsKeys.SMART_RECYCLE)
+            item("download", "smart_count", R.string.smart_count, R.string.smart_count_desc, SettingsKeys.SMART_COUNT)
             item("download", "smart_cache", R.string.smart_cache, R.string.smart_desc,
-                SettingsKeys.SMART_CACHE, "自动缓存 离线下载 稍后再看 UP 主 仅音频 容量上限")
+                SettingsKeys.SMART_CACHE, "自动缓存 离线下载 稍后再看 UP 主 仅音频 容量上限 数量上限 条数")
             val group = "download"
             item(group, "download_quality", R.string.cache_default_quality, R.string.settingtext_settingsindex_091,
                 SettingsKeys.CACHE_DEFAULT_QUALITY, "缓存质量 默认缓存质量 默认缓存画质 离线画质 下载画质 默认下载质量")
