@@ -308,7 +308,7 @@ class BigImageView @JvmOverloads constructor(
      * 所以这里**直接落地**，靠 [applyLevel] 自己的 invalidate + [scheduleTiles] 刷新分块采样率。
      *
      * @param axis 本次表冠滚动量（正为放大方向），见 [RotaryEventPolicy.rawScrollRatio]
-     * @param step 每格倍数，由调用方从 `OptionalFeatures.inputZoomStep` 取
+     * @param step 每格倍数，兼容旧版逐格调用，当前窗口按 [scaleByFactor] 应用倍率
      * @return 倍率真的变了才返回 true；没有图、未完成布局、已到上下限（[applyLevel] 会忽略极小变化）
      *   都返回 false，调用方据此决定这次事件要不要吃掉
      */

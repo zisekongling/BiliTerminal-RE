@@ -314,13 +314,14 @@ AppCompatActivity
 
 Android 13 及以上在页面恢复时按开关启用 AndroidX 返回回调。回调转给当前页的 `onBackPressed()`，让短视频面板、排序和多选优先处理。转发期间临时停用回调，避免子页调用 `super.onBackPressed()` 时递归分发。
 
-**`BaseActivity.dispatchGenericMotionEvent()` 全局主动拦截表冠滚动（26.12.29，逐字节对标 `cyq114514/Re-BiliTerminal` `6cf9b6e7`）**：原来的 `RotaryEncoderSupport.kt`（1,318 行）+ `RotaryFraction.kt` + DecorView 兜底 `installRotaryFallback()` 及私有侧 `dispatchOptionalMotion` 滑动接管均已停用/删除，核心引擎直接逐字节引入上游 `util/RotaryScrollHelper.java`（SHA256 `ab889eeb14d385d1120af7c1f9c50a4966087b8e61f1f72f7496692205860e63`）。要点：
+**表冠入口与分发（26.12.29）**
 
-- **默认开启，三档独立百分比**：`ui_rotatory_enable` 默认 `true`；`RotaryPage` 分 `DETAIL`（视频/动态/图文详情）、`COMMENT`（`ReplyInfoActivity` / `ReplyFragment` / `ReplyAdapter`）、`GENERAL`（其余页面）三档整数百分比（`10–150`，默认 `100`），旧键 `ui_rotatory_sensitivity` / `ui_rotatory_recycler` / `ui_rotatory_scroll` 仅作兜底迁移；无表冠震动、无物理惯性。
-- **即时 `scrollBy(0, dy)` 跟手滚动**：`BaseActivity.dispatchGenericMotionEvent()` 独占消费普通页表冠事件（单行 `EditText` 放行给系统，多行 `EditText` 走 `findEditorScrollTarget`），并用 `RotaryScrollHelper.ScrollAccumulator` 按 `(scope, target, direction, percent)` 隔离累积子像素余数；失焦与 `ACTION_DOWN` 时重置。
-- **分页作用域与边界翻页**：`VideoInfoActivity` / `DynamicInfoActivity` / `OpusInfoActivity` / `UserInfoActivity` 覆写 `rotaryScrollScope()` 锁死当前 ViewPager 活跃页，防止离屏子页被滚；`RefreshListActivity` / `RefreshMainActivity` 覆写 `rotaryBoundaryTarget` 与 `onRotaryTargetScrolled` 承接到底续加载。
-- **自定义控件保留本仓生态**：`RotaryScrollView` / `RotaryNestedScrollView` / `RotaryRecyclerView` 保留 `Round*` 基类及 `centeredRows` / `rotaryStepHandler` / `onUserScrollInteraction` / `preserveReadingPositionOnRotary`，表冠逻辑对齐上游 `onAttachedToWindow` 即时 `scrollBy` + `ensureRotaryFocus()`，`RotaryRecyclerView` 同步引入上游 `android:maxHeight` 与右侧 `2dp` 圆角滚动位置指示器。
-- **独立周边能力保留**：`PlayerActivity`、`ImageViewerActivity`、`ShortVideoPlayerActivity`、`TutorialPagerActivity`、`AudioPlayerActivity` 通过 `rotaryHandledByPage()` 放行给各自原有缩放/换条/翻页/音量逻辑；`MenuActivity` 聚焦样式在 `dispatchGenericMotionEvent` 优先处理 `rotaryStepHandler`（无震动）；`RotaryEncoderSupport.kt` 仅保留转发至 `RotaryScrollHelper` 的 `crownStepDirection()`（兼容未改动的私有仓互动视频面板/画布）与 `CrownSourcePolicy`（听歌页音量开关）。
+- `BaseActivity`、独立的 `PlayerActivity` 与 `TerminalDialog` 在窗口入口调用同一个 `ui/crown/CrownWindow`。窗口标签把已放行的系统事件与独立窗口区分开，三个 `Rotary*` 控件仅在没有窗口入口时补位。页面在 `onCrown` 里指定动作或当前范围，不能另装第二个滚动监听。
+- `RotaryScrollHelper` 在 #223 的基础上处理 [ACTION_SCROLL](https://developer.android.com/reference/android/view/MotionEvent#ACTION_SCROLL) 及滚动轴。标准编码器优先。鼠标式事件要求有编码器能力、明确的旋钮设备名，或已知 OWW211 内置鼠标源证据。API 29 起先排除 [外接设备](https://developer.android.com/reference/android/view/InputDevice#isExternal())。不按厂商拦截、不占按键。
+- `CrownPreferences` 读取旧品牌与方案，`RotaryScrollHelper.sensitivityPercent` 按新分档、旧分档、旧全局与控件倍率顺序回退。三档灵敏度、缩放方向、震动等互相独立。`RotaryScrollSettings` 共用设置行，`CrownGuide` 只在确认后持久化草稿。
+- `CrownMotion` 用系统垂直滚动因子和目标视口换算位移。按目标、范围、来源、时间和设置隔离余量，反向、触摸、失焦后不补帧。列表即时滚动，菜单、翻页、音量和缩放按幅度累计并限频。边界与刻度按实际移动反馈，遵守系统触感设置。
+- `CrownTargets` 只在可见的当前页找目标。单行编辑框放行，多行只滚编辑框或其祖先。评论用 `requestPageReadingFocus` 补焦，旋转不再请求焦点。长列表先走原有 `onScrolled`，到底或首屏过短时直接复用 #225 的 `RotaryRecyclerView.requestRotaryPage`，沿用页面的刷新、结束和防重判断。
+- [入口回归与手表验收](../scripts/crown/README.md) 覆盖事件注入、布局、分页和场景切换，设备标定需另行记录。
 
 ### 3.3 导航坑（两条均已在 26.09.08 修复）
 
@@ -2104,7 +2105,7 @@ setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别
 | `util/NetWorkUtil.decompress(byte[])` | 3 份 `Inflater(true)` | CDN 裸 deflate 响应；`api/UserInfoApi.decompressResponse` 是 br+gzip，**算法不同不可合并** |
 | `util/TimeUtil` | 11 处 `new SimpleDateFormat` | 时间格式化统一入口，ThreadLocal 缓存；`PATTERN_DATE_TIME_12H` 是历史遗留的 12 小时制，勿顺手改 `HH` |
 | `BiliTerminal.jumpToUser(context, mid)` | 16 处手抄 Intent | 所有「跳用户主页」；等价于 `Intent().setClass(UserInfoActivity).putExtra("mid", mid)` |
-| `ui/widget/RotaryEncoderSupport` | 3 份表冠滚动 + 1 处开关读取 | 三个 `Rotary*` 控件的公共逻辑；控件各自保留事件接入方式（26.11.07.1 起 `RotaryRecyclerView` / `RotaryScrollView` 都覆写 `onGenericMotionEvent`，`RotaryNestedScrollView` 覆写 `dispatchGenericMotionEvent`），系统优先模式走 `handleSystemFirst()` |
+| `ui/crown/CrownWindow` | 页面、弹窗和控件原有的多个旋转监听 | 窗口先识别，再交给当前页面或控件。系统模式放行普通滚动，独立操作只分发一次 |
 | `util/ViewCapabilityProbe` | 2 处直接调 `View.hasOn*ClickListeners()` | 框架方法「本机可能有、也可能被裁掉」时的反射探测 + 降级，见 8.5 第 11 条 |
 | `util/TerminalDialog` | 17 处内联 `AlertDialog.Builder`（7 菜单 + 2 单选 + 8 确认） | 26.10.05 收口；弹窗样式问题在**主题层**不在调用点，根因与迁移清单见 `docs/archive/review/dialog-redesign-progress.md`（技术结论已并入 §8.7.0） |
 
@@ -2833,12 +2834,11 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **工具与单测**：`util/view/RoundGeometry.kt`（`chordWidthPx` / `ellipseChordWidthPx` / `distanceForWidthPx` / `fitWidthPx`，纯函数，不碰 View）+ `RoundGeometryTest`（180dp 上 d=3/8/10/22/30 的弦宽 46/74/82/117/134；椭圆 378×496 的弦宽与单调性）。同一套几何也给 `TopbarIsland.nudgeTitle()` 用：胶囊按「胶囊宽度对应的高度」下沉，而不是固定 3dp —— 固定值在胶囊自己就贴着弧线时必然被切。底栏的 `Overflow.contentBudgetPx()` 与 `inset()` 共用同一个 `chordAtBarMiddlePx(activity, bar)`，预算另取 `min(弦宽, 栏宽) − 2×侧内边距`（横向界面边距把栏收得比弦还窄时按栏宽算）。
 - **方屏不参与**：`setRound()` 的圆屏分支之外只多一次 `maxWidth` 复位；`RoundBottomBar.install()` 先在 `isRound()` 处返回 null。
 
-### 7.110 听歌页的表冠事件有四层去向，「表冠调音」只能在 Activity 那层拦（26.12.11）
+### 7.110 听歌页先区分主屏、队列和歌词，再决定是否调音（26.12.29）
 
-- **背景**：用户报「表冠调音容易误触，要能在设置里关」。排查发现听歌页 App 侧根本没有「表冠→音量」代码——转表冠会改音量，是事件没人消费后落给系统的结果。
-- **四层去向**：① 焦点在歌词 / 队列页的 `RotaryRecyclerView` → 列表自己滚动；② 没人消费 → `BaseActivity.installRotaryFallback()` 挂在 DecorView 上的 `OnGenericMotionListener` → `RotaryEncoderSupport.handlePage(decor, event)`，`target == null` 时返回 false；③ 再到 `Activity.onGenericMotionEvent`；④ 还不吃就落给系统，由系统调媒体音量。主控台没有可滚容器，所以停在 ③→④。
-- **开关**：`SettingsKeys.AUDIO_CROWN_VOLUME`（默认 true）。关掉时 `AudioPlayerActivity.onGenericMotionEvent` 在 `CrownSourcePolicy.kindOf(event.action, event.source) != NONE` 时 `return true`。`kindOf` 先看 `action != ACTION_SCROLL` → NONE，再分 ENCODER / WHEEL，别把普通触摸当表冠。
-- **别改成吞 `KEYCODE_VOLUME_UP / DOWN`**：那会把实体音量键一起禁掉。
+- `AudioPlayerActivity.onCrown` 只接收窗口已识别的旋转。锁定和横向换页期间不动作，队列和歌词只滚当前页，触边也不把事件交给系统调音。歌词实际移动后才推迟自动跟随。
+- 主屏的 `SettingsKeys.AUDIO_CROWN_VOLUME` 默认开启。表冠按累计步幅调整系统媒体音量，读回音量变动决定触感。关闭该项后仍消费已识别的表冠，避免系统再次处理。系统原生方案只放行普通滚动，保留这一独立开关。
+- 实体音量键和触屏加减按钮沿用各自逻辑。不要合成按键，也不要拦普通鼠标。
 
 ---
 

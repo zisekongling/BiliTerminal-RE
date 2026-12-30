@@ -72,7 +72,8 @@ open class RefreshMainActivity : InstanceActivity() {
         recyclerView.recycledViewPool.setMaxRecycledViews(0, 20)
         (recyclerView as? com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView)?.let { list ->
             list.canLoadNext = {
-                listener != null && !bottom && !swipeRefreshLayout.isRefreshing && !isRefreshing
+                !isFinishing && !isDestroyed && listener != null && !bottom &&
+                    !swipeRefreshLayout.isRefreshing && !isRefreshing
             }
             list.onRotaryEnd = { goOnLoad() }
         }
@@ -99,46 +100,6 @@ open class RefreshMainActivity : InstanceActivity() {
             }
         })
         ImageAutoLoadScrollListener.installIfEnabled(recyclerView)
-    }
-
-    override fun rotaryBoundaryTarget(root: View?, dy: Int): View? {
-        if (dy <= 0 || root == null || !canLoadAtRotaryEdge()) return null
-        var inScope = false
-        var v: View? = recyclerView
-        while (v != null) {
-            if (v === root) {
-                inScope = true
-                break
-            }
-            v = v.parent as? View
-        }
-        if (!inScope) return null
-        var focused: View? = root.findFocus()
-        while (focused != null && focused !== root) {
-            if (focused === recyclerView) break
-            if (focused is RecyclerView || focused is android.widget.ScrollView ||
-                focused is androidx.core.widget.NestedScrollView ||
-                focused is android.widget.AbsListView || focused is android.webkit.WebView
-            ) {
-                return null
-            }
-            focused = focused.parent as? View
-        }
-        return recyclerView
-    }
-
-    override fun onRotaryTargetScrolled(target: View, dy: Int) {
-        if (target === recyclerView && dy > 0 && canLoadAtRotaryEdge()) goOnLoad()
-    }
-
-    private fun canLoadAtRotaryEdge(): Boolean {
-        return listener != null && ::recyclerView.isInitialized && ::swipeRefreshLayout.isInitialized &&
-            !isFinishing && !isDestroyed && recyclerView.isAttachedToWindow &&
-            recyclerView.isShown && recyclerView.width > 0 && recyclerView.height > 0 &&
-            recyclerView.adapter != null && !recyclerView.isLayoutRequested &&
-            !recyclerView.hasPendingAdapterUpdates() &&
-            !swipeRefreshLayout.isRefreshing && !isRefreshing &&
-            !bottom && !recyclerView.canScrollVertically(1)
     }
 
     /**

@@ -1,37 +1,17 @@
 package com.RobinNotBad.BiliClient.adapter.video
 
 import android.app.Activity
-import android.app.Dialog
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.adapter.video.VideoBatch.Action
 import com.RobinNotBad.BiliClient.adapter.video.VideoBatch.Result
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.VideoBatchGateway
 import com.RobinNotBad.BiliClient.service.DownloadService
-import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import java.util.concurrent.atomic.AtomicBoolean
-
-/** 弹窗有独立窗口，Activity 的 dispatchGenericMotionEvent 收不到这里的事件。 */
-internal fun Dialog.attachBatchRotary() {
-    if (isShowing) window?.decorView?.setOnGenericMotionListener { root, event ->
-        if (!RotaryScrollHelper.isRotaryScroll(event) || !RotaryScrollHelper.isRotaryEnabled(context)) {
-            return@setOnGenericMotionListener false
-        }
-        val axis = RotaryScrollHelper.rotaryAxisValue(event)
-        val direction = if (axis > 0f) -1 else if (axis < 0f) 1 else return@setOnGenericMotionListener false
-        val target = RotaryScrollHelper.findScrollTarget(root, direction) ?: return@setOnGenericMotionListener false
-        val multiple = RotaryScrollHelper.scrollMultiplier(
-            RotaryScrollHelper.pageOfScrollTarget(target, RotaryScrollHelper.RotaryPage.GENERAL)
-        )
-        val dy = Math.round(RotaryScrollHelper.rotaryDeltaPx(event, context, multiple))
-        if (dy != 0) RotaryScrollHelper.scrollBy(target, dy)
-        true
-    }
-}
 
 internal class VideoBatchDialog(private val host: Activity) {
     private val generation = NetWorkUtil.getAccountGeneration()
@@ -45,7 +25,6 @@ internal class VideoBatchDialog(private val host: Activity) {
     private fun alert(message: String) {
         val dialog = TerminalDialog.alert(host, text(R.string.batch_video_select), message)
         dialog.show()
-        dialog.attachBatchRotary()
     }
 
     fun choose(ids: List<Long>) {
@@ -65,12 +44,10 @@ internal class VideoBatchDialog(private val host: Activity) {
                         confirm(ids, Action.Download(qualities[i]), labels[index] + " " + names[i])
                     }
                     qualityDialog.show()
-                    qualityDialog.attachBatchRotary()
                 }
             }
         }
         dialog.show()
-        dialog.attachBatchRotary()
     }
 
     private fun folders(ids: List<Long>, title: String) {
@@ -89,7 +66,6 @@ internal class VideoBatchDialog(private val host: Activity) {
                     confirm(ids, Action.Save(folder.id), text(R.string.batch_video_target, folder.name))
                 }
                 folderDialog.show()
-                folderDialog.attachBatchRotary()
             }
         }
     }
@@ -124,7 +100,6 @@ internal class VideoBatchDialog(private val host: Activity) {
                         }
                         val summaryDialog = TerminalDialog.alert(host, label, result + "\n" + detail)
                         summaryDialog.show()
-                        summaryDialog.attachBatchRotary()
                     }
                 } finally {
                     busy.set(false)
@@ -132,7 +107,6 @@ internal class VideoBatchDialog(private val host: Activity) {
             }
         }
         confirmDialog.show()
-        confirmDialog.attachBatchRotary()
     }
 
     private companion object {

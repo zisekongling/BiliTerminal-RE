@@ -1,37 +1,25 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
+import com.RobinNotBad.BiliClient.ui.crown.CrownTargets
+import com.RobinNotBad.BiliClient.ui.crown.CrownWindow
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import android.graphics.RectF
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import androidx.annotation.Keep
-import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PerformanceManager
-import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
 
-/**
- * 支持表冠滚动的 `RecyclerView`。
- *
- * 滚动逻辑、即时 `scrollBy(0, dy)` 手感、`android:maxHeight` 支持与右侧 2dp 圆角滚动位置
- * 指示器对齐 cyq114514/Re-BiliTerminal；保留 [RoundRecyclerView] 基类及本仓独有的
- * [preserveReadingPositionOnRotary] / [requestPageReadingFocus] / [canLoadNext] /
- * [onRotaryEnd] / [requestNextPage] 属性与方法。
- */
+/** 当前窗口统一分发表冠输入，保留圆屏布局与触摸行为。 */
 class RotaryRecyclerView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : RoundRecyclerView(context, attrs, defStyleAttr) {
-    private var scrollMultiple = 0f
-    private var rotaryEnabled = false
-
     // XML 的 android:maxHeight：RecyclerView 默认不解析该属性，构造时手动读取并在 onMeasure 收口
     private var maxHeight = Int.MAX_VALUE
 
@@ -60,7 +48,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
         indicatorWidthPx = Math.max(1, Math.round(2f * density))
         indicatorMinHeightPx = Math.round(24f * density)
         indicatorMarginPx = Math.round(3f * density)
-        indicatorPaint.color = 0x66EBE0E2
+        indicatorPaint.color = ThemeAttrs.color(context, com.google.android.material.R.attr.colorOnSurface)
         indicatorPaint.style = Paint.Style.FILL
     }
 
@@ -92,6 +80,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
 
     override fun onScrolled(dx: Int, dy: Int) {
         super.onScrolled(dx, dy)
+        if (dy == 0) return
         indicatorTouchedAt = SystemClock.uptimeMillis()
         invalidate()
     }
@@ -104,8 +93,11 @@ class RotaryRecyclerView @JvmOverloads constructor(
         }
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        // 仅打开渐隐时仍需位置提示。整页与局部圆屏覆盖层各自负责自己的弧形条。
+        if (indicatorTouchedAt == 0L || RoundChoiceListOverlay.owns(this) ||
+            roundEdges?.hasArcScrollbar == true || isVerticalScrollBarEnabled) return
         val range = computeVerticalScrollRange()
         val extent = computeVerticalScrollExtent()
         if (range <= extent || extent <= 0) return
@@ -124,11 +116,13 @@ class RotaryRecyclerView @JvmOverloads constructor(
             indicatorMinHeightPx.toFloat(),
             height * extent.toFloat() / Math.max(1, range)
         )
-        val offset = computeVerticalScrollOffset()
+        val offset = computeVerticalScrollOffset().coerceIn(0, range - extent)
         val travel = height - thumbHeight
+        if (travel <= 0) return
         val top = paddingTop + travel * offset / Math.max(1, range - extent)
-        val right = width - paddingRight - indicatorMarginPx
-        val left = right - indicatorWidthPx
+        val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) paddingLeft + indicatorMarginPx
+            else width - paddingRight - indicatorMarginPx - indicatorWidthPx
+        val right = left + indicatorWidthPx
         indicatorRect.set(left.toFloat(), top, right.toFloat(), top + thumbHeight)
         indicatorPaint.alpha = alpha
         val radius = indicatorWidthPx / 2f
@@ -151,10 +145,10 @@ class RotaryRecyclerView @JvmOverloads constructor(
     /** 分页是否可接续；外部输入策略可查询不满一屏、但还有下一页的列表。 */
     @Keep
     fun canRequestRotaryPage(): Boolean =
-        onRotaryEnd != null && canLoadNext() && isShown && hasWindowFocus() && isLaidOut &&
-            !isComputingLayout && !hasPendingAdapterUpdates() && !canScrollVertically(1) &&
+        onRotaryEnd != null && hasWindowFocus() && isLaidOut && !isLayoutRequested &&
+            !isComputingLayout && !hasPendingAdapterUpdates() && !CrownTargets.canMove(this, 1) &&
             (adapter?.itemCount ?: 0) > 0 && layoutManager?.canScrollVertically() == true &&
-            getGlobalVisibleRect(Rect())
+            CrownTargets.visible(this) && canLoadNext()
 
     /** 已经到底时再往下转没有 onScrolled 回调。只让当前、稳定、有数据的列表补发请求。
      * 外部输入策略同样走这一入口，复用页面自己的分页防重/结束判断。
@@ -167,45 +161,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
         return true
     }
 
-    internal fun requestNextPage(dy: Int): Boolean = requestRotaryPage(dy)
-
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
-        return super.dispatchGenericMotionEvent(event)
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        initRotaryScroll()
-    }
-
-    private fun initRotaryScroll() {
-        rotaryEnabled = RotaryScrollHelper.isRotaryEnabled(context)
-        scrollMultiple = RotaryScrollHelper.scrollMultiplierForContext(context)
-
-        if (rotaryEnabled) {
-            setOnGenericMotionListener { _, ev ->
-                if (RotaryScrollHelper.isRotaryScroll(ev)) {
-                    val dy = Math.round(
-                        RotaryScrollHelper.rotaryDeltaPx(ev, context, scrollMultiple)
-                    )
-                    if (dy != 0) scrollBy(0, dy)
-                    ensureRotaryFocus()
-                    return@setOnGenericMotionListener true
-                }
-                false
-            }
-        }
-    }
-
-    /**
-     * 表冠事件路由到持有焦点的视图，所以滚动时焦点要落在本容器上。但正在输入（EditText 持焦）
-     * 或评论阅读保持位置时不能抢。
-     */
-    private fun ensureRotaryFocus() {
-        if (preserveReadingPositionOnRotary) return
-        val focused: View? = rootView?.findFocus()
-        if (focused === this || focused is EditText) return
-        requestFocus()
-    }
+    // 独立窗口没有 Activity 入口时才补位。系统模式和普通鼠标继续走原生分发。
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        CrownWindow.fallback(this, event) || super.dispatchGenericMotionEvent(event)
 }

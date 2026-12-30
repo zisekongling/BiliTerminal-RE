@@ -191,8 +191,14 @@ class SettingPrefActivity : RefreshListActivity() {
             add(SettingSection("switch", "我的关注列表分组", SharedPreferencesUtil.FOLLOW_GROUP_MODE,
                 getString(R.string.desc_follow_group_mode), "true"))
 
-            // 表冠滑动总开关与三档灵敏度由公开仓统一提供，仅保留可选私有缩放与圆屏兜底行。
-            addAll(RotaryScrollSettings.buildSections(this@SettingPrefActivity))
+            // 方案确认后原位替换末尾的表冠设置，保留当前列表位置。
+            val offset = size
+            fun refreshCrown() {
+                subList(offset, size).clear()
+                addAll(RotaryScrollSettings.buildSections(this@SettingPrefActivity, ::refreshCrown))
+                settingsAdapter?.notifyDataSetChanged()
+            }
+            refreshCrown()
         }
 
         recyclerView.setHasFixedSize(true)

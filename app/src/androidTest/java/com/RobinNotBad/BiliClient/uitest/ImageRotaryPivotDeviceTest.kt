@@ -10,11 +10,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import com.github.chrisbanes.photoview.PhotoView
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import java.io.File
 
-/** 本地图片、真实 PhotoView 及两条表冠缩放落地路径，无需第三方登录或网络。 */
+/** 本地图片、真实 PhotoView 及真实窗口的表冠缩放入口，无需第三方登录或网络。 */
 class ImageRotaryPivotDeviceTest {
+    @get:Rule val crown = CrownEntryRule()
+
     @Test fun pannedImageRetainsViewportAnchorAndScaleLimits() = withPhoto { scene, photo ->
         lateinit var baseCenter: FloatArray
         scene.onActivity { viewer ->
@@ -27,16 +30,10 @@ class ImageRotaryPivotDeviceTest {
             assertTrue(photo.setSuppMatrix(supp))
             val anchor = sourceAtCenter(photo)
 
-            // 通用表冠落地（公开版不启用可选输入门面，直接调用其真实落地函数）。
-            val generic = ImageViewerActivity::class.java.getDeclaredMethod(
-                "rotaryZoomPhotoView", PhotoView::class.java,
-                Float::class.javaPrimitiveType, Float::class.javaPrimitiveType
-            ).apply { isAccessible = true }
-            assertEquals(true, generic.invoke(viewer, photo, 1f, 1.25f))
+            crown.turn(viewer, 1f)
             assertEquals(3.75f, photo.scale, .01f)
             assertArrayEquals(anchor, sourceAtCenter(photo), .1f)
-            // 普通公开入口；由可选输入实现调用，不借助私有功能即可验证。
-            assertTrue(viewer.scaleContentBy(.8f))
+            crown.turn(viewer, -1f)
             assertEquals(3f, photo.scale, .01f)
             assertArrayEquals(anchor, sourceAtCenter(photo), .1f)
         }
@@ -101,7 +98,7 @@ class ImageRotaryPivotDeviceTest {
                         val candidate = page.javaClass.getDeclaredField("photoView")
                             .apply { isAccessible = true }.get(page) as PhotoView
                         if (candidate.drawable != null &&
-                            candidate.width > 0 && candidate.height > 0
+                            candidate.width > 0 && candidate.height > 0 && candidate.hasWindowFocus()
                         ) photo = candidate
                     }
                     if (photo == null) SystemClock.sleep(50)

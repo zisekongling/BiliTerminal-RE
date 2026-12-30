@@ -178,8 +178,12 @@ class BatchEntryTest {
             val event = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_SCROLL, 1,
                 arrayOf(MotionEvent.PointerProperties().apply { id = 0 }), arrayOf(coords),
                 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0)
-            list.dispatchGenericMotionEvent(event)
-            event.recycle()
+            c.windowFocusChanged(true)
+            try {
+                assertTrue(a.dispatchGenericMotionEvent(event))
+            } finally {
+                event.recycle()
+            }
             idle(700)
             assertTrue("表冠应滚动原列表", list.computeVerticalScrollOffset() > 0)
             list.scrollToPosition(0)
