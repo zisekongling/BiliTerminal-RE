@@ -1765,6 +1765,12 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         input(getString(R.string.smart_up), getString(R.string.smart_up_desc), SettingsKeys.SMART_UP, "input_string", "")
         input(getString(R.string.smart_limit), getString(R.string.smart_limit_desc), SettingsKeys.SMART_LIMIT, "input_int", "512")
+        input(getString(R.string.smart_count), getString(R.string.smart_count_desc), SettingsKeys.SMART_COUNT, "input_int", "0") { text ->
+            text.trim().toIntOrNull()?.let {
+                SharedPreferencesUtil.putInt(SettingsKeys.SMART_COUNT, it.coerceAtLeast(0))
+                com.RobinNotBad.BiliClient.service.download.SmartCache.refresh()
+            }
+        }
         switch(getString(R.string.smart_audio), getString(R.string.smart_audio_desc), SettingsKeys.SMART_AUDIO, false)
         title("缓存选项")
         switch(getString(R.string.cache_quick_mode), getString(R.string.cache_quick_mode_desc), SettingsKeys.CACHE_QUICK_MODE, true) {

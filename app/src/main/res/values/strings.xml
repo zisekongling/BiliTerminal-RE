@@ -5167,6 +5167,8 @@
     <string name="smart_up_desc">输入 UID，用逗号分隔。检查最新一页中近 7 天的投稿，留空关闭此来源。</string>
     <string name="smart_limit">缓存上限（MB）</string>
     <string name="smart_limit_desc">按整个视频缓存目录计算。空间不足且无法清理，或大小未知时暂停。默认 512 MB。</string>
+    <string name="smart_count">缓存数量上限（条）</string>
+    <string name="smart_count_desc">按本账号自动缓存成功的视频计数，达到上限后不再新增；开启「超限时自动删除旧缓存」时先删最早的自动缓存腾位。0 表示不限，手动缓存不计入。</string>
     <string name="smart_audio">自动缓存仅下载音频</string>
     <string name="smart_audio_desc">仅对新加入的自动任务生效</string>
     <string name="text_reply_mode_curated">已开启评论精选，新评论经 UP 主选中后公开</string>

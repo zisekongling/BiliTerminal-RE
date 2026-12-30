@@ -27,6 +27,8 @@ internal object SmartCache {
     private var cursor = 0
     private val enabled get() = P.getBoolean(K.SMART_CACHE, false)
     private val limit get() = P.getInt(K.SMART_LIMIT, 512)
+    /** 最多保留多少条本账号自动缓存成功的视频；0 = 不限。 */
+    private val maxCount get() = P.getInt(K.SMART_COUNT, 0).coerceAtLeast(0)
     private val user get() = P.getLong("mid", 0L)
     private val id get() = prefs.getLong("id", -1L)
 
@@ -94,6 +96,17 @@ internal object SmartCache {
 
     private fun matches(row: DownloadSection) = row.id == id && row.aid == prefs.getLong("aid", -1L)
 
+    /** 当前任务是否仍是智能缓存认领的自动任务；自动缓存成功时据此静默提示。 */
+    fun isAutomatic(row: DownloadSection): Boolean = SmartCachePolicy.isAutomaticTask(
+        row.id, row.aid, id, prefs.getLong("aid", -1L), prefs.getLong("owner", -1L), user)
+
+    private fun clearOwnership() = prefs.edit().remove("id").remove("aid").remove("owner").apply()
+
+    /** 任务被删除时解除认领，避免 rowid 复用后把手动任务误当自动任务。 */
+    fun forget(task: Long) {
+        if (task > 0 && task == id) clearOwnership()
+    }
+
     private val recycle get() = P.getBoolean(K.SMART_RECYCLE, false)
     private val records by lazy { app.getSharedPreferences("smart_completed", Context.MODE_PRIVATE) }
 
@@ -110,6 +123,7 @@ internal object SmartCache {
                 .put("aid", row.aid).put("time", System.currentTimeMillis()).put("files", files)
             records.edit().putString(dir.absolutePath, record.toString()).apply()
         }
+        clearOwnership()
     }
 
     private fun snapshot(dir: java.io.File): String? {
@@ -130,25 +144,11 @@ internal object SmartCache {
         used
     }.getOrNull()
 
-    private fun canResumeWaiting(): Boolean {
-        val now = System.currentTimeMillis()
-        val retryAt = prefs.getLong("wait_until", 0L)
-        if (now < retryAt) return false
-        val required = prefs.getLong("wait_bytes", 1L)
-        val root = FileUtil.getVideoDownloadPath()
-        val used = measureUsedBytes(root) ?: return false
-        return SmartCachePolicy.canResume(now, retryAt, limit, used, required) ||
-            (recycle && required > 0L && SmartCachePolicy.fits(limit, 0, required))
-    }
+    private data class AutoRecord(val entry: org.json.JSONObject, val dir: java.io.File, val files: List<java.io.File>)
 
-    private fun fits(size: Long, replace: Boolean = false): Boolean {
-        val root = FileUtil.getVideoDownloadPath()
-        val used = measureUsedBytes(root) ?: return false
-        if (SmartCachePolicy.fits(limit, used, size)) return true
-        if (!recycle || !SmartCachePolicy.fits(limit, 0, size)) return false
-        if (!replace) return true
-        val owner = user
-        val old = records.all.mapNotNull { (path, raw) ->
+    /** 本账号自动缓存且文件未被改动过、可回收的记录，按完成时间从早到晚。 */
+    private fun autoRecords(owner: Long, root: java.io.File): List<AutoRecord> =
+        records.all.mapNotNull { (path, raw) ->
             val entry = org.json.JSONObject(raw as? String ?: return@mapNotNull null)
             val dir = java.io.File(path)
             if (entry.getLong("owner") != owner || dir.parentFile != root ||
@@ -156,15 +156,41 @@ internal object SmartCache {
             val files = dir.listFiles() ?: return@mapNotNull null
             if (files.any { !it.isFile || it.canonicalFile.parentFile != dir.canonicalFile ||
                     it.name == DownloadPathSpec.FILE_DOWNLOADING }) return@mapNotNull null
-            Triple(entry, dir, files)
-        }.sortedBy { it.first.getLong("time") }
-        val count = SmartCachePolicy.victims(used - limit * 1048576L + size,
-            old.map { it.third.sumOf { file -> file.length() } })
-        if (count == 0) return false
-        for ((entry, dir, files) in old.take(count)) {
-            if (!recycle || !ready() || user != owner || snapshot(dir) != entry.getString("files")) return false
-            if (!files.all { it.delete() } || !dir.delete()) return false
-            records.edit().remove(dir.absolutePath).putLong("skip:$owner:" + entry.getLong("aid"),
+            AutoRecord(entry, dir, files.toList())
+        }.sortedBy { it.entry.getLong("time") }
+
+    private fun canResumeWaiting(): Boolean {
+        val now = System.currentTimeMillis()
+        val retryAt = prefs.getLong("wait_until", 0L)
+        if (now < retryAt) return false
+        val required = prefs.getLong("wait_bytes", 1L)
+        val root = FileUtil.getVideoDownloadPath()
+        val used = measureUsedBytes(root) ?: return false
+        val cap = maxCount
+        // 数量已满且不允许回收时，就算字节空间够也不能恢复，等用户删缓存或调高上限。
+        if (!recycle && SmartCachePolicy.countReached(cap, autoRecords(user, root).size)) return false
+        return SmartCachePolicy.canResume(now, retryAt, limit, used, required) ||
+            (recycle && required > 0L && SmartCachePolicy.fits(limit, 0, required))
+    }
+
+    private fun fits(size: Long, replace: Boolean = false): Boolean {
+        val root = FileUtil.getVideoDownloadPath()
+        val used = measureUsedBytes(root) ?: return false
+        val owner = user
+        val cap = maxCount
+        val bytesOk = SmartCachePolicy.fits(limit, used, size)
+        val old = if (cap > 0 || !bytesOk) autoRecords(owner, root) else emptyList()
+        if (bytesOk && !SmartCachePolicy.countReached(cap, old.size)) return true
+        if (!recycle || !SmartCachePolicy.fits(limit, 0, size)) return false
+        if (!replace) return true
+        val countNeeded = if (cap > 0) (old.size - cap + 1).coerceAtLeast(0) else 0
+        val deleteCount = SmartCachePolicy.victimsFor(used + size - limit * 1048576L, countNeeded,
+            old.map { it.files.sumOf { file -> file.length() } })
+        if (deleteCount == 0 || deleteCount > old.size) return false
+        for (record in old.take(deleteCount)) {
+            if (!recycle || !ready() || user != owner || snapshot(record.dir) != record.entry.getString("files")) return false
+            if (!record.files.all { it.delete() } || !record.dir.delete()) return false
+            records.edit().remove(record.dir.absolutePath).putLong("skip:$owner:" + record.entry.getLong("aid"),
                 System.currentTimeMillis()).apply()
         }
         return true
@@ -195,7 +221,7 @@ internal object SmartCache {
             runCatching { UserInfoApi.getUserVideos(mid, 1, "", list) }
             offset = (offset % authors.size + 1) % authors.size
             prefs.edit().putInt(offsetKey, offset).apply()
-            cards += list.filter { SmartCachePolicy.recent(it.created, System.currentTimeMillis() / 1000) }
+            cards += list
         }
         if (owner > 0 && P.getBoolean(K.SMART_LATER, true) && active()) {
             runCatching { cards.addAll(WatchLaterApi.getWatchLaterList(WatchLaterApi.VIEWED_UNFINISHED)) }
@@ -236,6 +262,26 @@ internal object SmartCache {
     }
 
     @Volatile private var monitored = -1L
+
+    /**
+     * 取流返回 87008（充电专属）时跳过当前自动缓存任务：
+     * 记 7 天内不再选取、删掉错误任务与临时残留，并尽快选下一个候选。
+     * 只对当前智能缓存任务生效；手动下载等其它任务返回 false，保持原有失败提示。
+     */
+    fun skipExclusive(row: DownloadSection, code: Int): Boolean {
+        if (code != 87008 || !matches(row) || user <= 0 || prefs.getLong("owner", -1L) != user) return false
+        records.edit().putLong("skip:$user:${row.aid}", System.currentTimeMillis()).apply()
+        clearWait()
+        clearOwnership()
+        DownloadRepository.deleteSection(row.id)
+        row.peekPath()?.let { dir ->
+            DownloadFileArtifacts.cleanFailedResidue(dir)
+            if (dir.isDirectory && dir.list().isNullOrEmpty()) dir.delete()
+        }
+        next = 0L
+        handler.post { foreground(visible) }
+        return true
+    }
 
     fun finished(task: Long) {
         if (monitored == task) monitored = -1L

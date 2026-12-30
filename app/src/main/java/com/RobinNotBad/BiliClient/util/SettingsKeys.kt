@@ -447,6 +447,7 @@ object SettingsKeys {
     const val SMART_LATER = "smart_later"
     const val SMART_UP = "smart_up"
     const val SMART_LIMIT = "smart_limit"
+    const val SMART_COUNT = "smart_count"
     const val SMART_AUDIO = "smart_audio"
     const val SMART_UNPLUGGED = "smart_unplugged"
     const val SMART_MOBILE = "smart_mobile"

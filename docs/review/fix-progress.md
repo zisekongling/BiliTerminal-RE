@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.30 取消 UP 主投稿近七天限制**：`SmartCache.checkQueue` 选取所选 UP 主投稿时不再按 `created` 过滤近七天，第一页投稿全部进入候选；只保留容量（MB）与条数上限规则。`SmartCachePolicy.recent` 与对应单测删除。**未验证（L2，交人工）**：真机选中超过七天投稿的 UP 主后能自动缓存到旧投稿。
+
+- **26.12.30 智能缓存成功时静默不弹提示（L0 纯逻辑已验，L2 待真机人工）**：`DownloadService` 单任务完成时调用 `notifyCompletion` 带上 `automatic = SmartCache.isAutomatic(downloadSection)`，`DownloadNotifier.notifyCompletion` 对自动任务直接返回（不弹成功 toast、不发完成通知）；手动缓存仍走原提示。自动任务的识别由 `SmartCachePolicy.isAutomaticTask` 判定（任务 id、aid 与认领账号三者都匹配），排除 SQLite 复用 rowid 把后续手动任务误当自动任务；`SmartCache` 在 `completed` / `failed` / `skipExclusive` / 任务被删除时解除认领。`SmartCachePolicyTest` 新增用例。**未验证（L2，交人工）**：真机开启智能缓存后自动缓存成功不出现成功提示，手动点缓存仍弹「下载成功」toast 与通知。
+
+- **26.12.30 智能缓存新增缓存数量上限（条）**：新增设置项「缓存数量上限（条）」（`SettingsKeys.SMART_COUNT`，默认 0 表示不限，按本账号自动缓存成功且文件未变的记录计数，手动缓存不计入）。`SmartCache.fits` 同时校验容量（MB）与条数上限：超限且开启「超限时自动删除旧缓存」时由 `SmartCachePolicy.victimsFor` 取字节缺口与条数缺口所需删除条数的较大值，删除最早的自动缓存腾位；未开启回收时达到上限即暂停新增，`canResumeWaiting` 同步阻止反复恢复。`SmartCachePolicyTest` 新增 `countReached` / `victimsFor` 用例。**未验证（L2，交人工）**：真机设置条数上限后自动缓存达到指定条数即停，开启回收时自动删旧腾位，手动缓存仍照常缓存且不计入。
+
+- **26.12.30 缓存遇到 87008（充电专属）直接跳过（L0 纯逻辑已验，L2 待真机人工）**：`PlayerApi.NoPlayUrlException` 新增 `code` 字段并在各取流抛出处带上响应 code；`DownloadService.processDownloadSection` 捕获 `NoPlayUrlException` 且 `code == 87008` 时，`SmartCache.skipExclusive` 仅在当前智能缓存自动任务上生效（记 `skip:<owner>:<aid>` 七天、删除任务行与临时残留、`next=0` 尽快选下一个），随后清理进度并返回 `true` 让串行队列继续取下一个，不弹失败提示；手动下载仍走原失败路径并保留「充电专属」文案。`VideoBatchGateway.enqueue` 捕获 87008 返回 `UNSUPPORTED`，批量下载汇总计入「不支持」且不阻断后续稿件。`PlayerApiPlayUrlTest` 补异常 code 断言、`VideoBatchTest` 补跳过计数用例。**未验证（L2，交人工）**：智能缓存选中充电专属视频时不出现失败任务/失败提示且队列继续；批量下载含充电专属视频时显示「不支持」且后续照常入队。
+
 - **26.12.30 合入 Fork `Steve16234/BiliTerminal-RE` `1b710ee` 并修复审查发现的 3 处问题（短视频极端弱网优化，L0 已验，L2 待真机人工）**：保留原始提交历史合入 `1b710ee`（代理备线相对测速交接、短视频准备/停滞看门狗、恢复 `packet-buffering=1`、默认源预取接入弱网预算、媒体吞吐判档与清晰度封顶、媒体请求不污染 API RTT），并紧随修复 `f758bde`：① 新增 `WeakNetworkPolicy.isFreshQualityAcceptable`，修复弱网封顶降清与 `resolvePlaybackSource(fresh=true)` 严格相等校验冲突（好网仍保持严格相等）；② `ShortVideoPagerAdapter` 新增 `resetStallBaseline()`，在 `newUi.seekTo`、`SeekBar` 拖动结束、重播 `seekTo(0)`、`resume()` 与 `setActive(true)` 恢复播放时重置基准，并让 `recoverPlayback()` 重建前通过 `requestInitialSeek` 保留有效播放进度；③ `DashPlaybackProxy.pumpWithBackup` 将 3s 换线冷却判断提前至遍历备线建连探测之前，修正 `minAcceptableKbps` 注释，并在 `probeSpeed()` 循环内检查 `!server.isClosed`。**L0**：`assembleStandardDebug` 通过，公开侧定向单测 8 套件 / 87 项全部通过（0 失败/错误/跳过，含新增 `WeakNetworkPolicyTest.isFreshQualityAcceptable_allowsWeakNetworkDowngradeAndKeepsGoodStrict` 与 `DashSlowOriginTest.cooldownSkipsBackupProbing`）。**未验证（L2，交人工）**：限速弱网（几十 KB/s）下短视频起播、降清自动恢复后是否续回原进度、`packet-buffering=1` 缓冲转圈与起播等待体感、回拖进度条与长时间暂停恢复是否无误触发重载。
 
 - **26.12.30 听歌圆屏进度弧（反馈 #961）**：圆弧与拖动触点共用安全区底边，分开底弧与操作行，保留圆形按钮大小和用户边距；原表仍待复测。
