@@ -12,6 +12,7 @@ import android.os.Looper
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -44,6 +45,9 @@ import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.player.PlayerM3Palette
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
+import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
+import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -137,6 +141,7 @@ class ShortVideoNewUi(
     private val idleFill = View(root.context)
     private val idleLine = FrameLayout(root.context)
     private val arcProgress = ShortVideoArcProgressView(root.context)
+    private var rotaryAccumulated = 0f
     private val accent: Int
     private val accentLine: Int
     private var item: ShortVideoItem? = null
@@ -1578,6 +1583,37 @@ class ShortVideoNewUi(
         data.uploaderMid = current.authorMid
         activity.startActivity(Intent(activity, JumpToPlayerActivity::class.java)
             .putExtra("data", data).putExtra("download", 1))
+    }
+
+    /**
+     * 表冠事件入口：由 Activity.dispatchGenericMotionEvent 在视图树分发**之前**调用，
+     * 命中才消费。只接管编码器源（与 TutorialPagerActivity 同口径）；滚轮源的手感
+     * 由兼容模式与既有兜底统一治理，这里不重造。返回 false 时事件走原分发链，老布局不受影响。
+     */
+    fun onRotaryEvent(event: MotionEvent): Boolean {
+        if (CrownSourcePolicy.kindOf(event.action, event.source) != CrownSourcePolicy.ENCODER) return false
+        // 兼容模式 = 整体回退最后一个正式版的口径，不在这条新路上接管。
+        if (RotaryEncoderSupport.isCompatMode()) return false
+        // 总开关关闭或灵敏度填 0 时 multipleOf 返回 0：尊重用户关闭，交回原链路。
+        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
+        if (multiple <= 0f) return false
+        // 「更多」是一页放完的整屏弹层，没有可滚内容：吞掉，免得背后的信息流被滚走。
+        if (moreLayer.visibility == View.VISIBLE) return true
+        // 面板打开时表冠滚面板内容而不是换条。兜底 handlePage 的 DFS 会先命中信息流
+        // 的竖向 RecyclerView，盖不住面板，所以这里显式把事件交给面板的 ScrollView。
+        if (state.panelVisible) {
+            val scroll = panelContent.parent as? ScrollView ?: return true
+            if (!scroll.canScrollVertically(1) && !scroll.canScrollVertically(-1)) return true
+            return RotaryEncoderSupport.handle(scroll, event, multiple, false) { scroll.smoothScrollBy(0, it) }
+        }
+        val ratio = RotaryEventPolicy.rawScrollRatio(
+            event.getAxisValue(MotionEvent.AXIS_SCROLL),
+            event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        )
+        val (accumulated, steps) = ShortVideoRotaryPolicy.feed(rotaryAccumulated, ratio, multiple)
+        rotaryAccumulated = accumulated
+        if (steps != 0) host.switchVideo(steps)
+        return true
     }
 
     internal val inputOverlay: View?

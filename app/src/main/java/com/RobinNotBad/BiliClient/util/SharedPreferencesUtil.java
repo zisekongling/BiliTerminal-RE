@@ -189,8 +189,6 @@ public class SharedPreferencesUtil {
     public static String search_history = "search_history";
     public static String cover_play_enabled = "cover_play_enabled";
     public static String tutorial_version = "tutorial_version";
-    /** 旧版全局表冠灵敏度键（仅用于与上游 RotaryScrollHelper 兼容迁移）。 */
-    public static final String ROTARY_SENSITIVITY = "ui_rotatory_sensitivity";
 
     public static SharedPreferences sharedPreferences;
 
@@ -299,11 +297,6 @@ public class SharedPreferencesUtil {
     public static boolean contains(String key) {
         if (sharedPreferences == null) return false;
         return sharedPreferences.contains(key);
-    }
-
-    /** 与上游 SharedPreferencesUtil.isSet 对齐，用于区分「未设置」与「显式 false/0」。 */
-    public static boolean isSet(String key) {
-        return contains(key);
     }
 
     public static void putFloat(String key, float value) {

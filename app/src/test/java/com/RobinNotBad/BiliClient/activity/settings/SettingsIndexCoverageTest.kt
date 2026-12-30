@@ -243,12 +243,8 @@ class SettingsIndexCoverageTest {
     @Test
     fun `播放器设置收录表冠与弹幕可选附加项的搜索名`() {
         assertTrue(
-            "表冠可选附加项的名字经 RotaryScrollSettings.extraOptionalSearchLabels 收录",
-            compact.contains("RotaryScrollSettings.extraOptionalSearchLabels(")
-        )
-        assertTrue(
-            "公开仓表冠总开关应收录进搜索索引",
-            compact.contains("host.rotary.enable")
+            "表冠设置各行的名字来自 inputSettingsSearchLabels",
+            compact.contains("OptionalFeatures.inputSettingsSearchLabels(")
         )
         assertTrue(
             "播放器设置索引应取自 PlayerSettingsCatalog.entries",

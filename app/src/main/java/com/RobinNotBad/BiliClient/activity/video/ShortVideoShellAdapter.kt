@@ -39,9 +39,6 @@ class ShortVideoShellAdapter(
     val activeFeedFragment: ShortVideoFeedFragment?
         get() = feedFragment?.takeIf { it.isAdded }
 
-    /** 不调用 getItem 创建新页面，未挂载时保持静止。 */
-    internal fun pageView(position: Int) = shells[position]?.view
-
     override fun getCount(): Int = if (relatedEnabled) 4 else 3
 
     override fun getItem(position: Int): Fragment = shells.getOrPut(position) {

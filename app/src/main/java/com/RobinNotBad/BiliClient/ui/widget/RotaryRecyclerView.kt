@@ -1,7 +1,5 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
-import com.RobinNotBad.BiliClient.ui.crown.CrownTargets
-import com.RobinNotBad.BiliClient.ui.crown.CrownWindow
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -10,11 +8,9 @@ import android.graphics.RectF
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.view.ViewGroup
-import androidx.annotation.Keep
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 
-/** 当前窗口统一分发表冠输入，保留圆屏布局与触摸行为。 */
+/** 保留圆屏布局，表冠处理见 [RotaryEncoderSupport]。 */
 class RotaryRecyclerView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -30,12 +26,6 @@ class RotaryRecyclerView @JvmOverloads constructor(
     private var indicatorWidthPx = 0
     private var indicatorMinHeightPx = 0
     private var indicatorMarginPx = 0
-
-    // 仅评论阅读列表开启；避免普通列表以外的评论阅读位置在自动补焦时被拉回。
-    internal var preserveReadingPositionOnRotary = false
-
-    internal var canLoadNext: () -> Boolean = { false }
-    internal var onRotaryEnd: (() -> Unit)? = null
 
     init {
         setItemViewCacheSize(PerformanceManager.getRecyclerViewCacheSize())
@@ -130,38 +120,31 @@ class RotaryRecyclerView @JvmOverloads constructor(
         if (idle < 1400) postInvalidateDelayed(50)
     }
 
-    /** 自动接续页面表冠焦点时只选容器，不让某个列表子控件触发自动滚动。 */
-    internal fun requestPageReadingFocus(): Boolean {
-        if (hasFocus()) return true
-        val previous = descendantFocusability
-        return try {
-            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
-            requestFocus()
-        } finally {
-            descendantFocusability = previous
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
+        // 自己是 ViewPager 离屏页里的控件时不接这一格（反馈 #228）。焦点会留在切走的那一页上，
+        // 编码器事件顺着旧焦点路径先落到这里；拦不住的话下面的 `super`（RecyclerView 本身就认
+        // 表冠源）照样会滚，用户看到的是「当前页纹丝不动、看不见的那页在后台滚」。让路之后
+        // 事件冒泡到 DecorView 兜底，由它按当前页重新选目标（见 isOffscreenPageWidget 的注释）。
+        if (RotaryEncoderSupport.isOffscreenPageWidget(this)) return false
+        if (RotaryEncoderSupport.isSystemFirstMode()) {
+            return RotaryEncoderSupport.handleSystemFirst(
+                this, event,
+                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
+                // 横竖两个方向都算「框架动过」：横向列表（直播、播放器分组条等）在框架路径里
+                // 走的是 canScrollHorizontally 分支，只看竖直偏移会把「已经滚过」误判成「没动」。
+                // 这个带符号差值是框架实际滚了多少像素，26.11.09 起还要拿来抵扣补位距离
+                // （框架滚不够时补足差额，修反馈 #132）。
+                { computeVerticalScrollOffset() + computeHorizontalScrollOffset() },
+                { super.onGenericMotionEvent(event) }
+            ) { smoothScrollBy(0, it) }
         }
+        if (RotaryEncoderSupport.handle(
+                this, event,
+                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
+                requestFocus = true
+            ) { smoothScrollBy(0, it) }
+        ) return true
+        return super.onGenericMotionEvent(event)
     }
-
-    /** 分页是否可接续；外部输入策略可查询不满一屏、但还有下一页的列表。 */
-    @Keep
-    fun canRequestRotaryPage(): Boolean =
-        onRotaryEnd != null && hasWindowFocus() && isLaidOut && !isLayoutRequested &&
-            !isComputingLayout && !hasPendingAdapterUpdates() && !CrownTargets.canMove(this, 1) &&
-            (adapter?.itemCount ?: 0) > 0 && layoutManager?.canScrollVertically() == true &&
-            CrownTargets.visible(this) && canLoadNext()
-
-    /** 已经到底时再往下转没有 onScrolled 回调。只让当前、稳定、有数据的列表补发请求。
-     * 外部输入策略同样走这一入口，复用页面自己的分页防重/结束判断。
-     */
-    @Keep
-    fun requestRotaryPage(dy: Int): Boolean {
-        val load = onRotaryEnd ?: return false
-        if (dy <= 0 || !canRequestRotaryPage()) return false
-        load()
-        return true
-    }
-
-    // 独立窗口没有 Activity 入口时才补位。系统模式和普通鼠标继续走原生分发。
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        CrownWindow.fallback(this, event) || super.dispatchGenericMotionEvent(event)
 }

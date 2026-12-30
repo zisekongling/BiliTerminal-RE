@@ -1,7 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.base
 
-import com.RobinNotBad.BiliClient.ui.crown.CrownWindow
-import com.RobinNotBad.BiliClient.ui.crown.CrownTurn
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.content.ActivityNotFoundException
@@ -39,10 +37,8 @@ import com.RobinNotBad.BiliClient.tutorial.TutorialHints
 import com.RobinNotBad.BiliClient.tutorial.TutorialPagerActivity
 import com.RobinNotBad.BiliClient.tutorial.TutorialStore
 import com.RobinNotBad.BiliClient.tutorial.Tutorials
-import androidx.fragment.app.Fragment
-import androidx.viewpager.widget.ViewPager
-import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
-import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
+import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
+import com.RobinNotBad.BiliClient.ui.widget.RotaryOverlay
 import com.RobinNotBad.BiliClient.ui.widget.TopbarHeightPolicy
 import com.RobinNotBad.BiliClient.ui.widget.TopbarCornerInset
 import com.RobinNotBad.BiliClient.ui.widget.TopbarIsland
@@ -104,62 +100,14 @@ private const val ROUND_CLOCK_TOP_DP = 4f
 private const val ROUND_TITLE_GAP_DP = 3f
 
 open class BaseActivity : AppCompatActivity() {
-    private val crown = CrownWindow()
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) crown.reset()
-    }
-
-    override fun onPause() {
-        crown.reset()
-        super.onPause()
-    }
-
-    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
-        if (!isFinishing && !isDestroyed && crown.dispatch(window.decorView, ev, handle = ::onCrown)) return true
-        return super.dispatchGenericMotionEvent(ev)
-    }
-
-    /** 页面只指定本次旋转的用途，不再安装第二个滚动监听。 */
-    internal open fun onCrown(turn: CrownTurn): Boolean {
-        val scope = rotaryScrollScope() ?: window.decorView
-        return turn.scroll(scope, currentRotaryPage(scope))
-    }
-
-    /** 只按当前选中的页面判档，避免相邻的预加载评论页影响详情。 */
-    private fun currentRotaryPage(selectedRoot: View?): RotaryScrollHelper.RotaryPage {
-        for (f in supportFragmentManager.fragments) {
-            if (selectedRoot != null && f.view === selectedRoot &&
-                f is com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
-            ) {
-                return RotaryScrollHelper.RotaryPage.COMMENT
-            }
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        RotaryOverlay.dispatch(window.decorView, event) { input ->
+            com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, input, this) ||
+                onBeforeViewMotion(input) || super.dispatchGenericMotionEvent(input)
         }
-        return when (this) {
-            is com.RobinNotBad.BiliClient.activity.reply.ReplyInfoActivity -> RotaryScrollHelper.RotaryPage.COMMENT
-            is com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity,
-            is com.RobinNotBad.BiliClient.activity.dynamic.DynamicInfoActivity,
-            is com.RobinNotBad.BiliClient.activity.article.OpusInfoActivity -> RotaryScrollHelper.RotaryPage.DETAIL
-            else -> RotaryScrollHelper.RotaryPage.GENERAL
-        }
-    }
 
-    /** 详情页可能同时挂载多个子页。加载中或已经到底时也不能回退到整个分页器。 */
-    protected fun selectedPagerRotaryScope(pager: ViewPager?, loading: View?): View? {
-        val tutorial = findViewById<View>(R.id.text_tutorial_pager)
-        if (tutorial != null && tutorial.visibility == View.VISIBLE) return tutorial
-        val adapter = pager?.adapter as? ViewPagerFragmentAdapter
-        if (adapter != null) {
-            val current: Fragment? = adapter.getFragment(pager.currentItem)
-            val page = current?.view
-            if (page != null && page.isShown) return page
-        }
-        return loading ?: findViewById(R.id.pageName)
-    }
-
-    /** 若页面主动限定表冠范围，只搜索此子树，到列表边界时也不滚动其他子页。 */
-    protected open fun rotaryScrollScope(): View? = null
+    /** 需要先于焦点链处理输入的页面也使用转换后的事件，不再重复进入窗口分发。 */
+    protected open fun onBeforeViewMotion(event: MotionEvent): Boolean = false
 
     @JvmField var window_width: Int = 0
     @JvmField var window_height: Int = 0
@@ -320,6 +268,8 @@ open class BaseActivity : AppCompatActivity() {
             )
             if (target > 0) setDensity(target)
         }
+
+        installRotaryFallback()
 
         // 圆屏列表效果（实验性）：开关关闭时内部直接 return，零开销。
         // 设置在 onCreate 读取，改开关后重新进入页面生效。
@@ -549,6 +499,30 @@ open class BaseActivity : AppCompatActivity() {
         // 面包屑：万一页面上还有别的坑一起崩了，崩溃报告里能看到这里先失败过一次
         CrashTrail.record("无处理者: " + action + " / " + type)
         MsgUtil.showMsg(UiText.of(getString(R.string.msg_start_no_handler)))
+    }
+
+    /**
+     * 表冠事件兜底（26.10.17）。
+     *
+     * 旋转编码器事件**只沿焦点路径分发**：页面上没有任何控件获焦时，事件一路退到 DecorView
+     * 也没人消费。列表页的 `RecyclerView` 默认不抢焦点，旧实现只在 `Rotary*` 控件自身上挂
+     * 监听，于是「设置页里能用、退出就失灵」——设置页能用只是因为点过输入框，`EditText`
+     * 拿了焦点，事件恰好沿焦点链经过外层的 `RotaryRecyclerView`。
+     *
+     * 这里挂在 **DecorView** 上：`ViewRootImpl` 总是先把事件派给 DecorView，而 DecorView 只在
+     * 所有子 View 都没处理时才调用自己的 `onGenericMotionEvent` 监听器，
+     * 因此不会与控件级监听器重复滚动。
+     *
+     * 26.11.07.1 起这条兜底**不再受总开关限制**（issue #21：Wear OS 5 上大部分界面失去系统滚动）：
+     * 开关关闭时它用默认灵敏度补位，开关开启时用用户灵敏度。之所以不会「叠加」，是因为
+     * `Rotary*` 控件在框架滚过之后会把事件吃掉（[RotaryEncoderSupport.handleSystemFirst]），
+     * 事件根本没机会冒泡到这里；能走到这里的都是「框架一点没动」的情况。
+     */
+    private fun installRotaryFallback() {
+        val decor = window?.decorView ?: return
+        decor.setOnGenericMotionListener { _, event ->
+            RotaryEncoderSupport.handlePage(decor, event)
+        }
     }
 
     fun setPageName(name: String) {
@@ -1182,7 +1156,7 @@ open class BaseActivity : AppCompatActivity() {
      * 关闭时 [ReboundMotion.observe] 直接返回，行为与之前完全一致。
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        crown.touch(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) RotaryOverlay.cancel(window.decorView)
         ReboundMotion.observe(this, ev)
         return super.dispatchTouchEvent(ev)
     }

@@ -1,7 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.reply
 
 import com.RobinNotBad.BiliClient.util.UiText
-import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 
 import android.annotation.SuppressLint
 import android.os.Bundle
@@ -191,7 +190,6 @@ class ReplyFragment : RefreshListFragment() {
         setForceSingleColumn()
         super.onViewCreated(view, savedInstanceState)
 
-        (recyclerView as? RotaryRecyclerView)?.preserveReadingPositionOnRotary = true
         LandscapeContent.applyTo(recyclerView)
 
         setOnRefreshListener { refresh(aid) }

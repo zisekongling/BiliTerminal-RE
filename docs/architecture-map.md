@@ -314,14 +314,12 @@ AppCompatActivity
 
 Android 13 及以上在页面恢复时按开关启用 AndroidX 返回回调。回调转给当前页的 `onBackPressed()`，让短视频面板、排序和多选优先处理。转发期间临时停用回调，避免子页调用 `super.onBackPressed()` 时递归分发。
 
-**表冠入口与分发（26.12.29）**
+**表冠入口与分发（12.14 基线 + CN Wear Overlay 实验）**
 
-- `BaseActivity`、独立的 `PlayerActivity` 与 `TerminalDialog` 在窗口入口调用同一个 `ui/crown/CrownWindow`。窗口标签把已放行的系统事件与独立窗口区分开，三个 `Rotary*` 控件仅在没有窗口入口时补位。页面在 `onCrown` 里指定动作或当前范围，不能另装第二个滚动监听。
-- `RotaryScrollHelper` 在 #223 的基础上处理 [ACTION_SCROLL](https://developer.android.com/reference/android/view/MotionEvent#ACTION_SCROLL) 及滚动轴。标准编码器优先。鼠标式事件要求有编码器能力、明确的旋钮设备名，或已知 OWW211 内置鼠标源证据。API 29 起先排除 [外接设备](https://developer.android.com/reference/android/view/InputDevice#isExternal())。不按厂商拦截、不占按键。
-- `CrownPreferences` 读取旧品牌与方案，`RotaryScrollHelper.sensitivityPercent` 按新分档、旧分档、旧全局与控件倍率顺序回退。三档灵敏度、缩放方向、震动等互相独立。`RotaryScrollSettings` 共用设置行，`CrownGuide` 只在确认后持久化草稿。
-- `CrownMotion` 用系统垂直滚动因子和目标视口换算位移。按目标、范围、来源、时间和设置隔离余量，反向、触摸、失焦后不补帧。列表即时滚动，菜单、翻页、音量和缩放按幅度累计并限频。边界与刻度按实际移动反馈，遵守系统触感设置。
-- `CrownTargets` 只在可见的当前页找目标。单行编辑框放行，多行只滚编辑框或其祖先。评论用 `requestPageReadingFocus` 补焦，旋转不再请求焦点。长列表先走原有 `onScrolled`，到底或首屏过短时直接复用 #225 的 `RotaryRecyclerView.requestRotaryPage`，沿用页面的刷新、结束和防重判断。
-- [入口回归与手表验收](../scripts/crown/README.md) 覆盖事件注入、布局、分页和场景切换，设备标定需另行记录。
+- `BaseActivity`、独立的 `PlayerActivity` 和 `TerminalDialog` 的弹窗在窗口入口调用 `RotaryOverlay.dispatch`。传统 View 显式使用 CN Wear Overlay 1.3.1 的输入转换：只对库识别的 OPPO 表冠分发编码器副本，副本未消费才回退原事件一次，退出时只回收副本。短视频在基类的 `onBeforeViewMotion` 接收转换后的输入。
+- `RotaryRecyclerView`、`RotaryScrollView`、`RotaryNestedScrollView` 交给 `RotaryEncoderSupport` 处理。默认让框架先滚，按实际位移补差；框架已消费但暂时没有位移时不叠加。`BaseActivity` 只在事件冒泡到 DecorView 后查找当前可见的滚动目标。
+- `RotaryEventPolicy` 负责轴值和位移计算。可选输入参数经 `OptionalFeatures` 读取，无扩展时使用中性值。图片、视频、音量和短视频仍由页面自行判断，独立播放器不继承 `BaseActivity`。
+- 输入转换不做二次缩放。库激活时，`RotaryOverlay` 只为表冠跟踪当前目标，按列表实际滚动回调或容器 `scrollY` 的变化确认位移，最多等待 100 ms、每次至多请求一次触感。下一次滚动或触摸按下取消旧观察；不覆盖已有监听，不全局重映射点击触感。
 
 ### 3.3 导航坑（两条均已在 26.09.08 修复）
 
@@ -2105,7 +2103,7 @@ setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别
 | `util/NetWorkUtil.decompress(byte[])` | 3 份 `Inflater(true)` | CDN 裸 deflate 响应；`api/UserInfoApi.decompressResponse` 是 br+gzip，**算法不同不可合并** |
 | `util/TimeUtil` | 11 处 `new SimpleDateFormat` | 时间格式化统一入口，ThreadLocal 缓存；`PATTERN_DATE_TIME_12H` 是历史遗留的 12 小时制，勿顺手改 `HH` |
 | `BiliTerminal.jumpToUser(context, mid)` | 16 处手抄 Intent | 所有「跳用户主页」；等价于 `Intent().setClass(UserInfoActivity).putExtra("mid", mid)` |
-| `ui/crown/CrownWindow` | 页面、弹窗和控件原有的多个旋转监听 | 窗口先识别，再交给当前页面或控件。系统模式放行普通滚动，独立操作只分发一次 |
+| `ui/widget/RotaryEncoderSupport` | 列表和阅读页各自换算表冠位移 | 控件处理在前，页面兜底在后，跳过离屏页 |
 | `util/ViewCapabilityProbe` | 2 处直接调 `View.hasOn*ClickListeners()` | 框架方法「本机可能有、也可能被裁掉」时的反射探测 + 降级，见 8.5 第 11 条 |
 | `util/TerminalDialog` | 17 处内联 `AlertDialog.Builder`（7 菜单 + 2 单选 + 8 确认） | 26.10.05 收口；弹窗样式问题在**主题层**不在调用点，根因与迁移清单见 `docs/archive/review/dialog-redesign-progress.md`（技术结论已并入 §8.7.0） |
 

@@ -1,14 +1,14 @@
 package com.RobinNotBad.BiliClient.tutorial
 
-import com.RobinNotBad.BiliClient.ui.crown.CrownMotion
-import com.RobinNotBad.BiliClient.ui.crown.CrownTurn
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.InputDevice
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -19,11 +19,13 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.google.android.material.button.MaterialButton
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -44,6 +46,9 @@ class TutorialPagerActivity : BaseActivity() {
     companion object {
         /** GUIDE 的强制停留时长（秒）。 */
         private const val WAIT_SECONDS = 3
+
+        /** 旋冠累积到该幅度翻一页。 */
+        private const val ROTARY_STEP = 1f
 
         private const val EXTRA_IDS = "ids"
         private const val EXTRA_INDEX = "index"
@@ -81,6 +86,8 @@ class TutorialPagerActivity : BaseActivity() {
     private var tutorial: Tutorial? = null
 
     private var elapsedSeconds = 0
+    /** 表冠翻页的累计量：不到 [ROTARY_STEP] 不翻页，避免一格滚轮翻两页。 */
+    private var rotaryAccumulated = 0f
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
@@ -114,6 +121,7 @@ class TutorialPagerActivity : BaseActivity() {
                 updateCloseButton()
             }
         })
+        setupRotaryPaging()
 
         closeBtn.setOnClickListener {
             markRead()
@@ -312,16 +320,47 @@ class TutorialPagerActivity : BaseActivity() {
         }
     }
 
-    override fun onCrown(turn: CrownTurn): Boolean {
-        val target = tutorial ?: return turn.block()
-        if (!::pager.isInitialized || pager.scrollState != ViewPager2.SCROLL_STATE_IDLE) return turn.block()
-        return turn.step(pager, CrownMotion.Action.PAGE) { direction ->
-            val next = pager.currentItem + direction
-            if (next !in 0 until target.pageCount) false else {
-                pager.setCurrentItem(next, true)
-                true
-            }
+    /**
+     * 表冠翻页：与 `RotaryScrollView` 同源，是否接管由 `OptionalFeatures.inputEnabled()` 决定。
+     *
+     * 注意：ViewPager2 内部是 RecyclerView，会自行消费部分滚动事件，
+     * 因此这里直接挂在 pager 上；但 pager 没焦点时事件根本到不了它（旋转编码器只沿焦点路径
+     * 分发），所以再在 DecorView 上兜一层。`BaseActivity` 也装了 DecorView 监听器，
+     * 本页在它之后安装、把「先翻页、翻不动再交给页面级滚动」串起来。
+     */
+    private fun setupRotaryPaging() {
+        pager.setOnGenericMotionListener { _, event -> handleRotaryPaging(event) }
+        window?.decorView?.setOnGenericMotionListener { _, event ->
+            handleRotaryPaging(event) ||
+                    RotaryEncoderSupport.handlePage(window.decorView, event)
         }
+    }
+
+    /**
+     * 处理一次表冠事件，命中则翻页并返回 true。
+     *
+     * 每次事件现读灵敏度（26.10.17）：旧写法在页面创建时判 > 0 才挂监听器，
+     * 用户在别的页面改完设置回到这里不会重新挂，等于改了不生效。
+     */
+    private fun handleRotaryPaging(event: MotionEvent): Boolean {
+        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
+        if (multiple <= 0f ||
+            event.action != MotionEvent.ACTION_SCROLL ||
+            event.source != InputDevice.SOURCE_ROTARY_ENCODER
+        ) {
+            return false
+        }
+        // 与 RotaryScrollView 保持同向：向下滚 = 往后翻
+        rotaryAccumulated += -event.getAxisValue(MotionEvent.AXIS_SCROLL) * multiple
+        if (abs(rotaryAccumulated) >= ROTARY_STEP) {
+            val target = tutorial
+            val next = pager.currentItem + if (rotaryAccumulated > 0) 1 else -1
+            if (target != null && next in 0 until target.pageCount) {
+                pager.setCurrentItem(next, true)
+            }
+            rotaryAccumulated = 0f
+        }
+        return true
     }
 
     override fun onBackPressed() {

@@ -73,7 +73,6 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
-import com.RobinNotBad.BiliClient.ui.appearance.FocusPickerPolicy
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.google.android.material.button.MaterialButton
@@ -249,7 +248,7 @@ class MenuActivity : BaseActivity() {
     }
     private var focusListenerInstalled = false
 
-    /** 聚焦样式当前是否采用「聚焦框固定在中央、表冠一格切一项」的取法（[buildMenu] 按样式切换）。 */
+    /** 是否采用居中聚焦样式（[buildMenu] 按样式切换）。 */
     private var focusPickerActive = false
 
     /** XML 里 [R.id.menu_layout] 的内边距，第一次建菜单时记下（相切样式会临时覆盖它）。 */
@@ -420,16 +419,9 @@ class MenuActivity : BaseActivity() {
                 focusListenerInstalled = true
                 menuScroll.viewTreeObserver.addOnScrollChangedListener { scheduleFocus() }
             }
-            // 反馈 #651 二轮（用户拍板）：聚焦框固定在中央，表冠一格只切一个按钮。
-            // 交给 RotaryScrollView 的「一格一档」接管，不再让表冠事件按像素滚。
-            menuScroll.rotaryStepHandler = { direction ->
-                moveFocus(direction)
-                true
-            }
             ensureFocusPickerLayout()
             menuScroll.post { applyFocus() }
         } else {
-            menuScroll.rotaryStepHandler = null
             resetFocusPickerLayout()
         }
         Log.e(
@@ -1168,12 +1160,7 @@ class MenuActivity : BaseActivity() {
     }
 
     /**
-     * 聚焦样式二轮（反馈 #651，用户拍板）：聚焦框永远留在视口中央，表冠每滚一格切一个按钮。
-     *
-     * <p>视口上下各留半屏 padding，第一项/最后一项也能滚到正中；表冠事件走
-     * [com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView.rotaryStepHandler] 的「一格一档」，
-     * 不经像素平滑滚动，所以不会出现「行滑过去、焦点追上来」的延迟。触摸拖动时仍由滚动监听
-     * 逐帧把离中线最近的一行选为焦点。
+     * 视口上下对称留白，让首尾两项也能滚到正中。滚动时逐帧选中最靠近中线的一行。
      */
     private fun ensureFocusPickerLayout() {
         if (!focusPickerActive || isFinishing || isDestroyed) return
@@ -1188,39 +1175,11 @@ class MenuActivity : BaseActivity() {
     }
 
     private fun resetFocusPickerLayout() {
-        menuScroll.rotaryStepHandler = null
         if (menuScroll.paddingTop != 0 || menuScroll.paddingBottom != 0) {
             menuScroll.setPadding(0, 0, 0, 0)
         }
         menuScroll.clipToPadding = true
     }
-
-    /**
-     * 表冠一格：选中项 ±1，并立即把新选中行滚到视口正中。
-     *
-     * <p>用 `scrollTo` 一帧到位，不做平滑滚动动画——焦点框本身不动，动的是列表。
-     */
-    private fun moveFocus(direction: Int) {
-        if (!focusPickerActive || focusRows.isEmpty() || menuScroll.height <= 0) return
-        val current = nearestFocusRow()
-        if (current < 0) return
-        val visible = ArrayList<Int>(focusRows.size)
-        for (index in focusRows.indices) {
-            if (isFocusRowVisible(focusRows[index])) visible.add(index)
-        }
-        val pos = visible.indexOf(current)
-        if (pos < 0) return
-        val nextIndex = visible[FocusPickerPolicy.step(pos, direction, visible.size)]
-        if (nextIndex == current) return
-        val target = FocusPickerPolicy.centeredScrollY(
-            focusRowCenterY(focusRows[nextIndex]), menuScroll.height, menuScroll.paddingTop
-        )
-        if (menuScroll.scrollY != target) menuScroll.scrollTo(0, target)
-        applyFocus()
-    }
-
-    override fun rotaryScrollScope(): View? =
-        if (focusPickerActive && ::menuScroll.isInitialized) menuScroll else super.rotaryScrollScope()
 
     /** 行中心在 `menuLayout` 内容坐标里的 y（折叠区的行沿父链累加，不能只看 row.top）。 */
     private fun focusRowCenterY(row: View): Int {
@@ -1292,7 +1251,6 @@ class MenuActivity : BaseActivity() {
 
     override fun onDestroy() {
         if (::menuScroll.isInitialized) {
-            menuScroll.rotaryStepHandler = null
             menuScroll.removeCallbacks(focusUpdater)
         }
         super.onDestroy()

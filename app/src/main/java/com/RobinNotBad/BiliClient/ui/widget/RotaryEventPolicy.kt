@@ -47,26 +47,6 @@ object RotaryEventPolicy {
         if (axisScroll != 0f) axisScroll else axisVScroll
 
     /**
-     * #731：华为表冠可能把一次转动拆成许多细小的 AXIS_SCROLL。兼容模式下适当放大
-     * 这些样本，而不是将每个样本强制算成一格。对反馈机型 HWGLL 不依赖 UI 模式识别。
-     */
-    internal fun compatScrollRatio(
-        axisScroll: Float, axisVScroll: Float, action: Int, source: Int,
-        brand: String, isWatchUi: Boolean, device: String
-    ): Float {
-        val magnitude = abs(axisScroll)
-        if (axisScroll == 0f || magnitude >= 1f / 8f ||
-            !isRotaryEvent(action, source) || !brand.equals("HUAWEI", ignoreCase = true) ||
-            (!isWatchUi && !device.equals("HWGLL", ignoreCase = true))
-        ) return rawScrollRatio(axisScroll, axisVScroll)
-
-        // 小于 1/32 格保留比例；之后连续过渡，到 1/8 格恢复原值。不设最小步长。
-        val adjusted = if (magnitude <= 1f / 32f) magnitude * 3f
-            else (magnitude + 0.25f) / 3f
-        return if (axisScroll < 0f) -adjusted else adjusted
-    }
-
-    /**
      * 换算成像素位移：`-ratio × scaledVerticalScrollFactor × scale × multiple`，四舍五入。
      *
      * `scale` 是控件基准与像素之间的倍率，由调用方给出；没有可调参数时用 [DEFAULT_SCALE]
@@ -179,26 +159,5 @@ object RotaryEventPolicy {
         if (delta == 0 || viewport <= 0) return delta
         return delta.coerceIn(-viewport, viewport)
     }
-
-    /**
-     * 小于该像素量的位移直接 `scrollBy` 立即落位，不再走 `smoothScrollBy` 动画（反馈 #778）。
-     *
-     * 高频表冠可能在动画首帧前就送来下一次微小位移，连续重启动画容易丢失滚动量。
-     * 同步滚动可在同一帧累加这些位移。
-     */
-    const val SMOOTH_SCROLL_MIN_DY = 12
-
-    /** 位移达到 [SMOOTH_SCROLL_MIN_DY] 才用平滑动画；小于它（含 0）直接 `scrollBy`。 */
-    fun shouldSmoothScroll(dy: Int): Boolean = abs(dy) >= SMOOTH_SCROLL_MIN_DY
-
-    /** 表冠滚动震动反馈的最小间隔（毫秒），防止快转时连续高频抖动。 */
-    const val ROTARY_HAPTIC_INTERVAL_MS = 150L
-
-    /** 统一节流判定：首次、时钟回拨或距上次反馈达到间隔时允许触发一次短震。 */
-    fun shouldEmitHaptic(
-        lastTickMs: Long,
-        nowMs: Long,
-        minIntervalMs: Long = ROTARY_HAPTIC_INTERVAL_MS
-    ): Boolean = lastTickMs < 0L || nowMs < lastTickMs || nowMs - lastTickMs >= minIntervalMs
 
 }

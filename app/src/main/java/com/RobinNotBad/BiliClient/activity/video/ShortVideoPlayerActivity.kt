@@ -1,14 +1,14 @@
 package com.RobinNotBad.BiliClient.activity.video
 
-import com.RobinNotBad.BiliClient.ui.crown.CrownTurn
-import com.RobinNotBad.BiliClient.ui.crown.CrownMotion
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -52,7 +52,6 @@ class ShortVideoPlayerActivity : InstanceActivity() {
      */
     private lateinit var pager: ViewPager
     private lateinit var shellAdapter: ShortVideoShellAdapter
-    private var shellMoving = false
 
     // 只属于这次短视频会话；不能写入应用或普通播放器的方向偏好。
     private var requestedLandscape: Boolean? = null
@@ -253,10 +252,6 @@ class ShortVideoPlayerActivity : InstanceActivity() {
         // 详情/评论/相关推荐三页常驻：滑过去是纯横向动画，不用等它们现建
         pager.offscreenPageLimit = shellAdapter.count
         pager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
-            override fun onPageScrollStateChanged(state: Int) {
-                shellMoving = state != ViewPager.SCROLL_STATE_IDLE
-            }
-
             override fun onPageSelected(position: Int) {
                 if (position == 0) {
                     // 从详情页滑回短视频时，当前条可能已经变了（例如播完自动接下一条）
@@ -375,25 +370,17 @@ class ShortVideoPlayerActivity : InstanceActivity() {
         return (pager.adapter as? ShortVideoShellAdapter)?.activeFeedFragment?.isAuthorMode() == true
     }
 
-    override fun onCrown(turn: CrownTurn): Boolean {
-        if (!::pager.isInitialized || !::shellAdapter.isInitialized || shellMoving) return turn.block()
-        val page = currentShellPage()
-        if (page != 0) {
-            val content = shellAdapter.pageView(page) ?: return turn.block()
-            val tier = when (page) {
-                1 -> com.RobinNotBad.BiliClient.util.RotaryScrollHelper.RotaryPage.DETAIL
-                2 -> com.RobinNotBad.BiliClient.util.RotaryScrollHelper.RotaryPage.COMMENT
-                else -> com.RobinNotBad.BiliClient.util.RotaryScrollHelper.RotaryPage.GENERAL
-            }
-            return turn.scroll(content, tier, confined = true)
+    /**
+     * 表冠换条只在「新版 UI 激活」时接管，且抢在视图树分发之前——编码器事件沿焦点链下钻，
+     * 挂在覆盖层上未必收得到；DecorView 兜底又只会滚容器不会换条。老布局 / 非信息流页 /
+     * 用户关闭表冠时一律交回基类继续分发。
+     */
+    override fun onBeforeViewMotion(event: MotionEvent): Boolean {
+        if (::pager.isInitialized && currentShellPage() == 0) {
+            val ui = (pager.adapter as? ShortVideoShellAdapter)?.activeFeedFragment?.activeNewUi()
+            if (ui != null && ui.onRotaryEvent(event)) return true
         }
-        if (shellAdapter.activeFeedFragment?.readyForCrown != true) return turn.block()
-        return when (val overlay = currentInputOverlay()) {
-            null -> turn.step(pager, CrownMotion.Action.PAGE,
-                SharedPreferencesUtil.getBoolean(SettingsKeys.CROWN_SHORT_VIDEO, true), ::switchCurrentVideo)
-            is android.widget.ScrollView -> turn.scroll(overlay, confined = true)
-            else -> turn.block()
-        }
+        return false
     }
 
     /**

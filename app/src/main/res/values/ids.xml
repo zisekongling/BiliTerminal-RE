@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 窗口内本次表冠滚动的短时位移观察；不占用控件已有的滚动监听。 -->
+    <item name="tag_rotary_feedback" type="id" />
+
     <!--
         设置项行上的「原始样式」暂存键：SettingsHighlight 把高亮前的描边宽度/颜色、
         卡片底色、背景 Drawable 存进 itemView 的这个 keyed tag 里，RecyclerView 复用
@@ -15,5 +18,4 @@
     <item name="tag_emote_anim" type="id" />
     <item name="tag_emote_anim_listener" type="id" />
     <item name="tag_topbar_corner_inset" type="id" />
-    <item name="tag_crown_window" type="id" />
 </resources>
