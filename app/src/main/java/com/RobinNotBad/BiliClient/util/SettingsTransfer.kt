@@ -179,7 +179,7 @@ object SettingsTransfer {
         bool(d, SettingsKeys.DOWNLOAD_AUTO_RECONNECT, SettingsKeys.CACHE_QUICK_MODE,
             SettingsKeys.FORCE_HIGH_QUALITY, SettingsKeys.CACHE_SORT_ASCENDING,
             FolderPagePrefs.ENABLE, FolderPagePrefs.AUTO_REFRESH)
-        enum(d, SettingsKeys.CACHE_SORT_FIELD, "manual", "name", "time", "size", "duration")
+        enum(d, SettingsKeys.CACHE_SORT_FIELD, "manual", "name", "time", "size", "duration", "collection")
         enum(d, SettingsKeys.CACHE_DEFAULT_QUALITY, "highest", "64", "16", "audio_only", "dialog")
         int(d, SettingsKeys.DOWNLOAD_CONNECTIONS) { it >= 0 }
         int(d, SettingsKeys.DOWNLOAD_MAX_RECONNECTS) {

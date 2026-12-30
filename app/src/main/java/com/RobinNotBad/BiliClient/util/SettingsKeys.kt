@@ -136,7 +136,7 @@ object SettingsKeys {
     const val SHOW_VIDEO_DURATION_DEFAULT = true
 
     // ---- 缓存页字段排序（26.12.03，反馈 #385）-------------------------
-    /** 缓存页按什么排：manual / name / time / size / duration，见 `util/CacheSortOrder.Field`。 */
+    /** 缓存页按什么排：manual / name / time / size / duration / collection，见 `util/CacheSortOrder.Field`。 */
     const val CACHE_SORT_FIELD = "cache_sort_field"
     /** 上面那一档的方向：true = 升序（名字 A→Z、时间旧→新），false = 降序（新→旧、大→小）。 */
     const val CACHE_SORT_ASCENDING = "cache_sort_ascending"

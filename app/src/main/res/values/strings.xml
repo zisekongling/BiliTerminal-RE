@@ -2978,6 +2978,7 @@
     <string name="text_cache_sort_size_asc">大小 小→大</string>
     <string name="text_cache_sort_duration_desc">时长 长→短</string>
     <string name="text_cache_sort_duration_asc">时长 短→长</string>
+    <string name="text_cache_sort_collection">原合集顺序（自动）</string>
     <string name="msg_cache_sort_show_all">已显示全部缓存</string>
     <string name="btn_cache_search">搜索</string>
     <string name="btn_cache_search_clear">清除</string>
