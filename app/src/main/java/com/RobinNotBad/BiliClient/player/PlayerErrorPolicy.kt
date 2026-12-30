@@ -16,6 +16,15 @@ object PlayerErrorPolicy {
     const val MAX_AUTO_RETRY = 2
 
     /**
+     * 错误码 10000：当前清晰度这条流在这台设备上放不了（部分手表播放时遇到）。
+     * 同一条流重试或换线救不回来，换一档清晰度通常就能恢复正常。
+     */
+    public const val ERROR_CODE_QUALITY_UNSUPPORTED = 10000
+
+    /** 一条视频最多自动降几档清晰度：降到最低档仍不行就交给用户。 */
+    const val MAX_AUTO_QUALITY_FALLBACK = 2
+
+    /**
      * what 取值：[android.media.MediaPlayer.MEDIA_ERROR_UNKNOWN]。
      * 真正的失败原因在 extra 里，what 只是「未知媒体错误」的壳。
      */
@@ -58,6 +67,9 @@ object PlayerErrorPolicy {
         /** 数据到了但解不开：片源损坏或解码器不支持 */
         DECODE,
 
+        /** 当前清晰度的流放不了，换一档清晰度通常就能放 */
+        QUALITY,
+
         /** 兜底：认不出具体原因 */
         UNKNOWN
     }
@@ -82,9 +94,17 @@ object PlayerErrorPolicy {
      * @param isOnline  当前是在线视频（含直播）还是本地文件
      * @param hasUrl    手上有没有一条非空地址；没有时其它判据都不成立
      */
+    /**
+     * 错误码是否是 10000（当前清晰度的流放不了）。IJK 可能放在 what 或 extra 任一位。
+     */
+    @JvmStatic
+    fun isQualityUnsupported(what: Int, extra: Int): Boolean =
+        what == ERROR_CODE_QUALITY_UNSUPPORTED || extra == ERROR_CODE_QUALITY_UNSUPPORTED
+
     @JvmStatic
     fun classify(what: Int, extra: Int, isOnline: Boolean, hasUrl: Boolean): Kind {
         if (!hasUrl) return if (isOnline) Kind.NO_URL else Kind.NO_FILE
+        if (isQualityUnsupported(what, extra)) return Kind.QUALITY
         // IJK 有时把 -10000 放在 what 当通用外壳。具体 errno 在 extra 里时先用它；
         // 否则同样的 -5 只因外壳不同，就从 I/O 失败变成了“线路拒绝”（反馈 #803）。
         return when (extra) {
@@ -118,7 +138,7 @@ object PlayerErrorPolicy {
     @JvmStatic
     fun isRetryableKind(kind: Kind): Boolean = when (kind) {
         Kind.NETWORK, Kind.SOURCE_REJECTED, Kind.UNKNOWN -> true
-        Kind.NO_URL, Kind.NO_FILE, Kind.DECODE -> false
+        Kind.NO_URL, Kind.NO_FILE, Kind.DECODE, Kind.QUALITY -> false
     }
 
     /**
@@ -139,6 +159,26 @@ object PlayerErrorPolicy {
      */
     @JvmStatic
     fun retryDelayMs(attempt: Int): Long = (800L * attempt.coerceIn(1, 2)).coerceAtMost(2000L)
+
+    /**
+     * 这次报错要不要自动换成更低一档清晰度。
+     *
+     * 只给在线点播（非直播、非听视频）换：直播没有清晰度可换，本地/听视频换档也解决不了。
+     */
+    @JvmStatic
+    fun shouldAutoSwitchQuality(what: Int, extra: Int, isOnline: Boolean, isLive: Boolean,
+                                isAudioOnly: Boolean, used: Int): Boolean =
+        isOnline && !isLive && !isAudioOnly && isQualityUnsupported(what, extra) &&
+            used >= 0 && used < MAX_AUTO_QUALITY_FALLBACK
+
+    /**
+     * 自动降档的目标：比当前档位低的最大可用档位；没有更低档或当前档位未知时返回 0。
+     */
+    @JvmStatic
+    fun nextLowerQuality(available: Collection<Int>, current: Int): Int {
+        if (current <= 0) return 0
+        return available.filter { it in 1 until current }.maxOrNull() ?: 0
+    }
 
     /**
      * 重试用尽后，引导弹窗给哪些入口。

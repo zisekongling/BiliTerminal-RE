@@ -790,6 +790,7 @@ internal fun PlayerActivity.controlVideoImpl() {
     if (playerError) {
         // 用户主动点的重试：预算是新的，否则点一下播放键就立刻又弹引导
         autoRetryUsed = 0
+        autoQualityFallbackUsed = 0
         retryGuideShown = false
         retryAfterPlayerError()
         autohideReset()
@@ -1226,7 +1227,7 @@ internal fun PlayerActivity.showQualitySelectorCard() {
     }
 }
 
-private fun PlayerActivity.switchQuality(requestedQuality: Int) {
+internal fun PlayerActivity.switchQuality(requestedQuality: Int) {
     if (!isOnlineVideo) return
     val newQuality = resolveSupportedQuality(requestedQuality)
     val token = ++vodRouting.switchToken

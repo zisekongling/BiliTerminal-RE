@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.30 播放错误码 10000 自动切换清晰度（L0 待验，L2 待真机人工）**：部分手表播放报 10000（当前清晰度这条流放不了，换一档就正常）时，`PlayerErrorPolicy` 新增 `Kind.QUALITY`、`isQualityUnsupported`（what/extra 都认）、`shouldAutoSwitchQuality`、`nextLowerQuality`；`PlayerRecovery.handlePlayerError` 在普通重试前先自动降一档清晰度（`switchQuality`，预算 `autoQualityFallbackUsed` 最多 2 次，播起来一段后归还），无更低档或预算用尽才弹原引导（新增文案 `player_port_err_msg_quality`）。直播/本地/听视频不触发。`PlayerErrorPolicyTest` 补 4 组用例。**未验证（L2，交人工）**：手表播放遇到 10000 时自动切到下一档清晰度继续播放，不再停在错误码弹窗。
+
 - **26.12.30 手表 UI 回归移出 CI/CD**：原工作流移至 `scripts/watch-ui/watch-ui.yml` 存档，不再触发圆屏、方屏、短视频实验及覆盖门禁；[本地测试方式](../../scripts/watch-ui/README.txt)不变。
 
 - **26.12.30 取消 UP 主投稿近七天限制**：`SmartCache.checkQueue` 选取所选 UP 主投稿时不再按 `created` 过滤近七天，第一页投稿全部进入候选；只保留容量（MB）与条数上限规则。`SmartCachePolicy.recent` 与对应单测删除。**未验证（L2，交人工）**：真机选中超过七天投稿的 UP 主后能自动缓存到旧投稿。

@@ -104,6 +104,55 @@ class PlayerErrorPolicyTest {
     }
 
     @Test
+    fun `错误码10000在what或extra都归为清晰度问题`() {
+        assertEquals(
+            PlayerErrorPolicy.Kind.QUALITY,
+            PlayerErrorPolicy.classify(10000, 0, isOnline = true, hasUrl = true)
+        )
+        assertEquals(
+            PlayerErrorPolicy.Kind.QUALITY,
+            PlayerErrorPolicy.classify(1, 10000, isOnline = true, hasUrl = true)
+        )
+        // 没有地址时仍按取流失败/文件缺失算，不把没地址说成清晰度问题
+        assertEquals(
+            PlayerErrorPolicy.Kind.NO_URL,
+            PlayerErrorPolicy.classify(10000, 0, isOnline = true, hasUrl = false)
+        )
+        assertTrue(PlayerErrorPolicy.describeContext("https://a.b/v.m4s", true, false, 80, false,
+            10000, 0).contains("kind=QUALITY"))
+    }
+
+    @Test
+    fun `清晰度问题不走重新取流重试`() {
+        assertFalse(PlayerErrorPolicy.isRetryableKind(PlayerErrorPolicy.Kind.QUALITY))
+    }
+
+    @Test
+    fun `自动降档只挑比当前低的可用档位`() {
+        val qualities = listOf(16, 32, 64, 80, 112)
+        assertEquals(64, PlayerErrorPolicy.nextLowerQuality(qualities, 80))
+        assertEquals(112, PlayerErrorPolicy.nextLowerQuality(qualities, 120))
+        assertEquals(32, PlayerErrorPolicy.nextLowerQuality(qualities, 64))
+        // 已经是最低档、列表为空、当前档位未知都不降
+        assertEquals(0, PlayerErrorPolicy.nextLowerQuality(qualities, 16))
+        assertEquals(0, PlayerErrorPolicy.nextLowerQuality(emptyList(), 80))
+        assertEquals(0, PlayerErrorPolicy.nextLowerQuality(qualities, 0))
+        // 非正数与重复档位不参与
+        assertEquals(64, PlayerErrorPolicy.nextLowerQuality(listOf(0, -8, 64, 64), 80))
+    }
+
+    @Test
+    fun `自动降清晰度只在在线点播且有预算时触发`() {
+        assertTrue(PlayerErrorPolicy.shouldAutoSwitchQuality(10000, 0, true, false, false, 0))
+        assertTrue(PlayerErrorPolicy.shouldAutoSwitchQuality(1, 10000, true, false, false, 1))
+        assertFalse(PlayerErrorPolicy.shouldAutoSwitchQuality(10000, 0, true, false, false, 2))
+        assertFalse(PlayerErrorPolicy.shouldAutoSwitchQuality(-10000, 0, true, false, false, 0))
+        assertFalse(PlayerErrorPolicy.shouldAutoSwitchQuality(10000, 0, false, false, false, 0))
+        assertFalse(PlayerErrorPolicy.shouldAutoSwitchQuality(10000, 0, true, true, false, 0))
+        assertFalse(PlayerErrorPolicy.shouldAutoSwitchQuality(10000, 0, true, false, true, 0))
+    }
+
+    @Test
     fun `认不出的错误兜底为未知`() {
         assertEquals(
             PlayerErrorPolicy.Kind.UNKNOWN,

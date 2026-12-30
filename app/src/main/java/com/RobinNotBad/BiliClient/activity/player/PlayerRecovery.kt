@@ -76,8 +76,10 @@ internal fun PlayerActivity.checkStall() {
         }
         // -10000 的自动重试同理：重试之后能连续播一段，说明这条线路是好的，
         // 后面再遇到坏节点还应该能静默重试（否则一集里遇上两次坏节点就直接甩引导了）。
-        if (autoRetryUsed > 0 && video_now - autoRetryBaselineMs >= STALL_RECOVERED_MS) {
+        if ((autoRetryUsed > 0 || autoQualityFallbackUsed > 0) &&
+            video_now - autoRetryBaselineMs >= STALL_RECOVERED_MS) {
             autoRetryUsed = 0
+            autoQualityFallbackUsed = 0
             retryGuideShown = false
         }
         return
@@ -669,6 +671,21 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResou
 
     if (!firstError || destroyed) return
 
+    // 错误码 10000：当前清晰度这条流在这台设备上放不了（部分手表会这样），换一档通常就正常。
+    // 同一档重试或换线救不回来，所以不占普通重试预算，直接自动降一档清晰度续播。
+    if (!nativeResourceFailure && PlayerErrorPolicy.shouldAutoSwitchQuality(
+            what, extra, isOnlineVideo, isLiveMode, isAudioOnlyMode, autoQualityFallbackUsed
+        )) {
+        val next = PlayerErrorPolicy.nextLowerQuality(availableQualities(), currentQuality)
+        if (next > 0) {
+            autoQualityFallbackUsed++
+            autoRetryBaselineMs = video_now.toLong()
+            Logu.d("ijk-err", "自动切换清晰度 $currentQuality -> $next（错误码 $what/$extra）")
+            switchQuality(next)
+            return
+        }
+    }
+
     val canAutoRetry = !nativeResourceFailure && PlayerErrorPolicy.isRetryableKind(kind) &&
         PlayerErrorPolicy.shouldAutoRetry(isOnlineVideo, autoRetryUsed)
     if (canAutoRetry) {
@@ -682,6 +699,13 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResou
     } else {
         showErrorGuide(kind, what, extra, nativeResourceFailure = nativeResourceFailure)
     }
+}
+
+/** 当前视频可选的清晰度档位：优先用已解析到的 DASH 档位，其次用接口给的列表。 */
+private fun PlayerActivity.availableQualities(): List<Int> {
+    val heights = vodRouting.heights.keys
+    if (heights.isNotEmpty()) return heights.toList()
+    return qnValueList?.toList().orEmpty()
 }
 
 /**
@@ -888,6 +912,7 @@ private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: In
             PlayerErrorPolicy.Kind.SOURCE_REJECTED -> getString(R.string.player_port_err_msg_source)
             PlayerErrorPolicy.Kind.NETWORK -> getString(R.string.player_port_err_msg_network)
             PlayerErrorPolicy.Kind.DECODE -> getString(R.string.player_port_err_msg_decode)
+            PlayerErrorPolicy.Kind.QUALITY -> getString(R.string.player_port_err_msg_quality)
             PlayerErrorPolicy.Kind.UNKNOWN -> getString(R.string.player_port_err_msg_unknown)
         }
         val lines = mutableListOf(head)
@@ -916,6 +941,7 @@ private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: In
                 PlayerErrorPolicy.Action.RETRY -> {
                     // 用户主动重试：预算是新的，否则点一下又立刻弹回这个弹窗
                     autoRetryUsed = 0
+                    autoQualityFallbackUsed = 0
                     retryGuideShown = false
                     // 自动轮换可能已用尽这批旧地址。直播 I/O/源端失败时，手动重试按原画质重取，
                     // 不把点播定位、资源不足等其他原因改成取流。每个弹窗只能选择一次。
@@ -928,6 +954,7 @@ private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: In
                 }
                 PlayerErrorPolicy.Action.SWITCH_QUALITY -> {
                     autoRetryUsed = 0
+                    autoQualityFallbackUsed = 0
                     retryGuideShown = false
                     showQualitySelectorCard()
                 }

@@ -976,6 +976,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var autoRetryBaselineMs = 0L
     /** 本轮是否已经弹过引导：同一串 onError 回调不许连弹 */
     internal var retryGuideShown = false
+    /**
+     * 错误码 10000 的自动降清晰度预算（本轮已经自动降过几档）。
+     * 播起来一段、用户手动重试或手动换清晰度后归还；判据见 PlayerErrorPolicy。
+     */
+    internal var autoQualityFallbackUsed = 0
     internal var prepareTimeoutDialog: android.app.Dialog? = null
 
     internal var loop_enabled: Boolean = false
