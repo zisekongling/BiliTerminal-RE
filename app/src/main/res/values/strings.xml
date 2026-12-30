@@ -5312,4 +5312,7 @@
     <string name="rotary_return">返回</string>
     <string name="rotary_saved">已应用表冠方案</string>
     <string name="rotary_continue">请先完成采样</string>
+    <!-- 评论分页顶栏操作 -->
+    <string name="reply_return_top">回顶</string>
+    <string name="reply_return_top_description">回到顶部</string>
 </resources>

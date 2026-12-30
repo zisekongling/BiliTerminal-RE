@@ -15,6 +15,7 @@ import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
+import com.RobinNotBad.BiliClient.activity.reply.ReplyReturnTopAction
 import com.RobinNotBad.BiliClient.activity.video.info.BangumiInfoFragment
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
 import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
@@ -110,6 +111,7 @@ class VideoInfoActivity : BaseActivity() {
         viewPager.offscreenPageLimit = fragmentList!!.size
         val vpfAdapter = ViewPagerFragmentAdapter(supportFragmentManager, fragmentList!!)
         viewPager.adapter = vpfAdapter
+        ReplyReturnTopAction.bindPager(this, viewPager)
         registerPageNameListener(UiText.of("番剧详情"))
         if (seek_reply != -1L) viewPager.currentItem = 1
         // 26.11.19 debug 包不弹任何自动提示：这条「可以左右滑动」只弹一次，release 照旧。
@@ -148,6 +150,7 @@ class VideoInfoActivity : BaseActivity() {
                 viewPager.offscreenPageLimit = fragmentList!!.size
                 val vpfAdapter = ViewPagerFragmentAdapter(supportFragmentManager, fragmentList!!)
                 viewPager.adapter = vpfAdapter
+                ReplyReturnTopAction.bindPager(this, viewPager)
                 registerPageNameListener(UiText.of("视频详情"))
                 if (seek_reply != -1L) viewPager.currentItem = 1
             }.onFailure { error ->

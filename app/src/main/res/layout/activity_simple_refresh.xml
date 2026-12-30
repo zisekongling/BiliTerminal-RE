@@ -27,7 +27,7 @@
             android:textStyle="bold"
             app:drawableStartCompat="@drawable/arrow_back" />
 
-        <!-- 顶栏「动作位」：一个默认 gone 的空容器，公开构建里永远是空的。
+        <!-- 顶栏「动作位」：默认 gone 的空容器。
              需要放点什么的页面自己往里加视图，再调 util/view/TopbarActions.showActionSlot()
              选落点：方屏贴在时钟左边；圆屏在标题下方另起一行居中（圆屏下时钟被居中挪到上一行，
              锚在时钟左边会压住标题）。

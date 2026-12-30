@@ -26,6 +26,13 @@
             android:textStyle="bold"
             app:drawableStartCompat="@drawable/arrow_back" />
 
+        <!-- 与收藏夹详情共用的顶栏动作位；只有评论分页显式打开。 -->
+        <FrameLayout
+            android:id="@+id/topbarAction"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
         <com.RobinNotBad.BiliClient.ui.widget.TextClock
             android:id="@+id/timeText"
             android:textAppearance="@style/TextAppearance.ReBili.PageClock"

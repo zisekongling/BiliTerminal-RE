@@ -16,8 +16,8 @@ import com.RobinNotBad.BiliClient.util.ToolsUtil
  * 设置等大量列表页共用，所以顶栏动作位一律默认 gone，由需要的页面打开；打开时再把标题的
  * 右边界让给最靠左的那颗按钮。
  *
- * `R.id.topbarAction` 是一个**空容器**：公开构建里它永远是 gone、里面什么都没有。会往里面放
- * 按钮的是可选功能（`util/OptionalFeatures` 的挂点），公开侧既不知道也关心它里面是什么，
+ * `R.id.topbarAction` 是一个默认隐藏的**空容器**：评论页和需要动作的可选功能显式填入按钮，
+ * 这个布局助手不关心按钮里面是什么，
  * 只负责在它可见时让标题与分享给它让位。
  *
  * ### 与灵动岛的边界（重要，改动前先读）
@@ -84,7 +84,7 @@ object TopbarActions {
     /**
      * 打开顶栏动作位：摆好落点、设为可见，并让标题与分享重新让位。
      *
-     * 由可选项自己放进内容后再调——公开构建里没有任何调用方，动作位保持 gone。
+     * 由需要动作的页面放进内容后再调；其他页面动作位保持 gone。
      */
     fun showActionSlot(activity: Activity) {
         val slot = actionSlot(activity) ?: return
