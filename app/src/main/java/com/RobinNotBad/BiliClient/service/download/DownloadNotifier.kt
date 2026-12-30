@@ -282,9 +282,9 @@ internal class DownloadNotifier(private val service: DownloadService) {
         service.notifyManager.notify("grouped-pages", 0, service.completionBuilder.build())
     }
 
-    /** 单个任务完成时的通知，id 由任务 id 派生（`id % 100 + 100`）；自动缓存成功时不提醒。 */
-    fun notifyCompletion(content: String, id: Int, automatic: Boolean = false) {
-        if (automatic || DisguiseSilencer.isActive()) return
+    /** 单个任务完成时的通知，id 由任务 id 派生（`id % 100 + 100`）。 */
+    fun notifyCompletion(content: String, id: Int) {
+        if (DisguiseSilencer.isActive()) return
         MsgUtil.showMsg(content)
         if (!DownloadNotificationPolicy.shouldPostCompletion(isProgressNotifyEnabled())) return
         service.completionBuilder.setContentText(content)

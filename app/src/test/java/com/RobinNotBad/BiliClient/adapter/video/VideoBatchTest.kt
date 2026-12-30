@@ -48,7 +48,6 @@ class VideoBatchTest {
         val writes = mutableListOf<Long>()
         var active = true
         var cancelAt = -1L
-        var unsupported = -1L
         fun exists(id: Long): Boolean {
             if (id == cancelAt) active = false
             if (id == 7L) throw VideoBatch.Rejected(-101)
@@ -72,7 +71,6 @@ class VideoBatchTest {
             assertEquals(64, quality)
             if (exists(aid)) return Result.EXISTS
             if (!active()) return Result.STOPPED
-            if (aid == unsupported) return Result.UNSUPPORTED
             if (aid == 3L) return Result.QUALITY
             writes.add(aid)
             return Result.DONE
@@ -91,16 +89,6 @@ class VideoBatchTest {
             assertEquals(2, report[Result.FAILED] + report[Result.QUALITY])
             assertEquals(if (action is Action.Download) listOf(1L) else listOf(1L, 3L), fake.writes)
         }
-    }
-
-    @Test fun 充电专属稿件按不支持跳过且继续处理后面的稿件() {
-        val fake = Fake().apply { unsupported = 8 }
-        val report = VideoBatch.execute(listOf(8, 1, 3), Action.Download(64), fake) { true }
-        assertEquals(1, report[Result.UNSUPPORTED])
-        assertEquals(0, report[Result.FAILED])
-        assertEquals(1, report[Result.DONE])
-        assertEquals(1, report[Result.QUALITY])
-        assertEquals(listOf(1L), fake.writes)
     }
 
     @Test fun 三种操作在查询期间取消或换号不再写入() {

@@ -133,21 +133,6 @@ class PlayerApiPlayUrlTest {
     }
 
     @Test
-    fun noPlayUrlException_keepsApiErrorCode() {
-        // 下载/批量缓存靠异常里的原始错误码识别 87008 并跳过，不能只留文案
-        val exclusive = PlayerApi.playUrlException(JSONObject("""{"code":87008,"message":"充电专属"}"""))
-        assertEquals(PlayerApi.CODE_UPOWER_EXCLUSIVE, exclusive.code)
-        assertEquals(87008, exclusive.code)
-        assertEquals("该视频为充电专属，未充电无法播放", exclusive.message)
-
-        val other = PlayerApi.playUrlException(JSONObject("""{"code":-404,"message":"啥都木有"}"""))
-        assertEquals(-404, other.code)
-        assertEquals(0, PlayerApi.playUrlException(null).code)
-        assertEquals(0, PlayerApi.NoPlayUrlException("通用失败").code)
-        assertEquals(87008, PlayerApi.NoPlayUrlException("该视频为充电专属，未充电无法播放", 87008).code)
-    }
-
-    @Test
     fun malformedBodyDoesNotThrow() {
         // 响应体不是对象（风控返回 HTML 被解析成别的形状）时，文案函数也不能再抛
         val body = JSONObject("""{"code":"-412"}""")

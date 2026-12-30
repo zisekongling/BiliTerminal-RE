@@ -394,7 +394,7 @@ public class PlayerApi {
             Logu.e("PlayerApi", "番剧 DASH 取流失败：" + detail
                     + "；aid=" + playerData.aid + " cid=" + playerData.cid
                     + " epid=" + playerData.epid + " qn=" + playerData.qn);
-            throw playUrlException(body);
+            throw new NoPlayUrlException(detail);
         }
         playerData.dashData = DashData.fromJson(dashJson);
 
@@ -443,7 +443,7 @@ public class PlayerApi {
             if (legacyFailure == null) return legacyBody;
             String detail = describePlayUrlFailure(legacyBody);
             Logu.e("PlayerApi", "番剧 DASH 取流失败：" + detail + "；已尝试 v2 与 v1");
-            throw playUrlException(legacyBody);
+            throw new NoPlayUrlException(detail);
         } catch (IOException | JSONException e) {
             if (primaryError != null) e.addSuppressed(primaryError);
             throw e;
@@ -706,7 +706,7 @@ public class PlayerApi {
             Logu.e("PlayerApi", "番剧取播放地址失败：" + detail
                     + "；aid=" + playerData.aid + " cid=" + playerData.cid
                     + " dataKeys=" + (data == null ? "null" : data.names().toString()));
-            throw playUrlException(body);
+            throw new NoPlayUrlException(detail);
         }
         // 番剧的 durl 同样可能分多段（#87/#90），清单完整交出去，下载器才能拼成整片
         List<DownloadSegment> bangumiSegments = parseDurlSegments(durl);
@@ -847,7 +847,7 @@ public class PlayerApi {
             }
             String detail = describePlayUrlFailure(legacyBody);
             Logu.e("PlayerApi", "取播放地址失败：" + detail + "；aid 已尝试 WBI 与旧接口");
-            throw playUrlException(legacyBody);
+            throw new NoPlayUrlException(detail);
         } catch (IOException | JSONException e) {
             if (primaryError != null) e.addSuppressed(primaryError);
             // 旧接口网络失败但主接口已经拿到 durl 时，宁可降级也不要让整次播放失败
@@ -886,7 +886,7 @@ public class PlayerApi {
             if (legacyFailure == null) return legacyBody;
             String detail = describePlayUrlFailure(legacyBody);
             Logu.e("PlayerApi", "番剧取播放地址失败：" + detail + "；已尝试 v2 与 v1");
-            throw playUrlException(legacyBody);
+            throw new NoPlayUrlException(detail);
         } catch (IOException | JSONException e) {
             if (primaryError != null) e.addSuppressed(primaryError);
             throw e;
@@ -1721,9 +1721,6 @@ public class PlayerApi {
         return "https://www.bilibili.com/";
     }
 
-    /** 87008：充电专属视频未充电，取流接口不给播放地址。 */
-    public static final int CODE_UPOWER_EXCLUSIVE = 87008;
-
     /**
      * playurl 没给出可播地址时，把响应翻成一句用户能看懂的话（反馈 #80）。
      *
@@ -1738,19 +1735,10 @@ public class PlayerApi {
         int code = body.optInt("code", 0);
         String message = body.optString("message", "");
         // 87008：充电专属视频，未给 UP 主充电不给播放地址；优先于服务端 message 直接说清原因
-        if (code == CODE_UPOWER_EXCLUSIVE) return "该视频为充电专属，未充电无法播放";
+        if (code == 87008) return "该视频为充电专属，未充电无法播放";
         if (code != 0 && !message.isEmpty()) return "无法获取播放地址（" + message + "）";
         if (code != 0) return "无法获取播放地址（接口返回 " + code + "）";
         return "无法获取播放地址（该视频可能为付费/充电专属、地区限制或需要登录）";
-    }
-
-    /**
-     * 同 {@link #describePlayUrlFailure}，并把响应里的原始 code 一起带进异常，
-     * 供下载/批量缓存按错误码决定跳过（如 87008 充电专属）。
-     */
-    public static NoPlayUrlException playUrlException(JSONObject body) {
-        return new NoPlayUrlException(describePlayUrlFailure(body),
-                body == null ? 0 : body.optInt("code", 0));
     }
 
     /**
@@ -1761,16 +1749,8 @@ public class PlayerApi {
      * `No value for durl` 变成本类的可读提示。
      */
     public static class NoPlayUrlException extends JSONException {
-        /** 播放接口返回的原始错误码；无法从响应取得时为 0。 */
-        public final int code;
-
         public NoPlayUrlException(String message) {
-            this(message, 0);
-        }
-
-        public NoPlayUrlException(String message, int code) {
             super(message);
-            this.code = code;
         }
     }
 }
