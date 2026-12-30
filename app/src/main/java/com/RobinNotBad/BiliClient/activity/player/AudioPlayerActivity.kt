@@ -219,7 +219,7 @@ class AudioPlayerActivity : BaseActivity() {
         return when (pager.currentItem) {
             PAGE_QUEUE -> queueHolder?.recycler?.let { turn.scroll(it, confined = true) } ?: turn.block()
             PAGE_LYRICS -> lyricHolder?.let { lyrics ->
-                turn.scroll(lyrics.recycler, confined = true) { if (it != 0) lyrics.scheduleFollowResume() }
+                turn.scroll(lyrics.recycler, confined = true) { if (it != 0) lyrics.onCrownScroll() }
             } ?: turn.block()
             PAGE_MAIN -> turn.step(pager, CrownMotion.Action.VOLUME,
                 SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_CROWN_VOLUME, true)) { direction ->
@@ -2059,7 +2059,7 @@ class AudioPlayerActivity : BaseActivity() {
             }
 
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                // 转表冠滚动不会走触摸事件，按滚动增量判定为手动翻看
+                // 手动翻看期间续期，自动跟行自身的滚动不能开启手动状态。
                 if (dy != 0) scheduleFollowResume()
             }
         }
@@ -2067,8 +2067,14 @@ class AudioPlayerActivity : BaseActivity() {
         /** 当前是否处在自动跟随当前句的状态（玩家手动翻看时为 false） */
         fun isFollowingActiveLine(): Boolean = !manualScrolling
 
+        /** 同步的表冠滚动没有按下或拖动回调，仅在本次实际移动后暂停跟行。 */
+        fun onCrownScroll() {
+            manualScrolling = true
+            scheduleFollowResume()
+        }
+
         /** 重置恢复计时器：滑动/松手过程中反复调用，松手满 2 秒才会真正恢复 */
-        fun scheduleFollowResume() {
+        private fun scheduleFollowResume() {
             if (!manualScrolling) return
             recycler.removeCallbacks(followResume)
             recycler.postDelayed(followResume, FOLLOW_RESUME_DELAY_MS)

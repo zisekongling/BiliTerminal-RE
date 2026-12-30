@@ -151,7 +151,7 @@ object TerminalDialog {
     ) {
         val sheet = Sheet(context, status)
         val instructions = "$title\n$message"
-        sheet.addMessage(instructions)
+        sheet.addCrownInstructions(instructions)
         fun update(value: String) = sheet.setStatus(value, instructions)
         for (example in examples) sheet.makeReadOnly(sheet.addItem(example) {})
         sheet.addButton(secondary, sheet.secondaryColor()) {
@@ -972,6 +972,9 @@ object TerminalDialog {
         /** addMessage 加的那一行；进度弹窗靠它反复改文字（见 [setMessageText]）。 */
         private var messageRow: Row? = null
 
+        /** 表冠采样和试滚的滚动区只有只读文字，按钮仍在滚动区外保留完整触控高度。 */
+        private var readoutMinHeight: Int? = null
+
         /** 输入型弹窗的输入框；非空 = 「打字模式」，只用于 show 后补焦点（见 [prepareForTyping]）。 */
         private var typingEdit: EditText? = null
 
@@ -1344,7 +1347,7 @@ object TerminalDialog {
                 divider = heightOf(divider),
                 buttonBar = barHeight,
                 hint = heightOf(hintView),
-                minScroll = dimen(R.dimen.dialog_item_min_height)
+                minScroll = readoutMinHeight ?: dimen(R.dimen.dialog_item_min_height)
             )
         }
 
@@ -1651,7 +1654,28 @@ object TerminalDialog {
         private fun dividerWidthPx(): Int =
             (dialog.context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
-        /** 极小圆屏可能隐藏标题，此时把采样进度放在正文首行，不能挤掉操作栏。 */
+        /** 试滚时读数不能随样例滚走。用单行状态和两行采样说明给小圆屏留出固定操作栏。 */
+        internal fun addCrownInstructions(instructions: String) {
+            val side = dimen(R.dimen.space_sm)
+            val gap = dimen(R.dimen.space_xs)
+            titleView.apply {
+                applyWearSize(if (strict) R.dimen.strict_label_medium else R.dimen.text_subtitle)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setPaddingRelative(side, gap, side, gap)
+            }
+            addMessage(instructions)
+            messageRow?.apply {
+                state.visibility = View.GONE
+                root.setPaddingRelative(side, 0, side, 0)
+                text.gravity = Gravity.CENTER
+                text.setLineSpacing(0f, 1f)
+                // 正文至少能读一整行，再小才允许读数退回正文。普通选择弹窗仍保留整项高度。
+                readoutMinHeight = text.lineHeight + 2 * gap
+            }
+        }
+
+        /** 极端字号或边距仍可能隐藏标题，此时把状态放在正文首行，不能挤掉操作栏。 */
         internal fun setStatus(status: String, instructions: String) {
             if (titleView.visibility == View.VISIBLE) titleView.text = status
             else messageRow?.text?.text = "$status\n$instructions"

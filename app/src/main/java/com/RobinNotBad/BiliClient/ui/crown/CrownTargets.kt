@@ -113,20 +113,24 @@ internal object CrownTargets {
     }
 
     /** RecyclerView 的 scrollY 通常恒为零，按其同步回调量测，不能拿请求量当实际位移。 */
+    fun measureScroll(view: RecyclerView, move: () -> Unit): Int {
+        var actual = 0
+        val meter = object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) { actual += dy }
+        }
+        view.addOnScrollListener(meter)
+        try {
+            move()
+            return actual
+        } finally {
+            view.removeOnScrollListener(meter)
+        }
+    }
+
     fun move(view: View, dy: Int): Int = when (view) {
         is RecyclerView -> {
             if (view.scrollState == RecyclerView.SCROLL_STATE_SETTLING) view.stopScroll()
-            var actual = 0
-            val meter = object : RecyclerView.OnScrollListener() {
-                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) { actual += dy }
-            }
-            view.addOnScrollListener(meter)
-            try {
-                view.scrollBy(0, dy)
-                actual
-            } finally {
-                view.removeOnScrollListener(meter)
-            }
+            measureScroll(view) { view.scrollBy(0, dy) }
         }
         is AbsListView -> {
             val index = if (dy > 0) view.childCount - 1 else 0

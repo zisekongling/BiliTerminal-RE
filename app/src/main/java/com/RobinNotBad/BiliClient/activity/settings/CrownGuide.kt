@@ -68,13 +68,15 @@ internal class CrownGuide(private val activity: Activity, private val applied: (
 
     private fun capture(fast: Boolean) {
         if (fast) calibration.retryFast() else calibration = CrownCalibration()
+        var changedDevice = false
         fun ready() = if (fast) calibration.ready else calibration.slowReady
         fun progress() = text(R.string.rotary_progress, if (fast) calibration.fastCount else calibration.slowCount)
         TerminalDialog.crownPanel(activity, draft,
             text(if (fast) R.string.rotary_fast_title else R.string.rotary_slow_title),
             text(if (fast) R.string.rotary_fast_help else R.string.rotary_slow_help), progress(),
             secondary = text(R.string.rotary_retry), primary = text(R.string.rotary_next),
-            retry = { capture(fast) }, ready = ::ready, next = {
+            // 换表冠后连慢转基准也要重采，避免只重试快转时始终拒收新来源。
+            retry = { capture(fast && !changedDevice) }, ready = ::ready, next = {
                 if (fast) {
                     draft = calibration.applyTo(draft)
                     trial()
@@ -82,6 +84,7 @@ internal class CrownGuide(private val activity: Activity, private val applied: (
             }
         ) { turn, _, status ->
             val result = calibration.sample(turn.axis, turn.time, turn.device, fast)
+            changedDevice = result == CrownCalibration.Result.CHANGED
             status(when (result) {
                 CrownCalibration.Result.WRONG_DIRECTION -> text(R.string.rotary_wrong_direction)
                 CrownCalibration.Result.SLOWER -> text(R.string.rotary_pause)
@@ -102,8 +105,9 @@ internal class CrownGuide(private val activity: Activity, private val applied: (
     private fun trial() {
         val system = draft.mode == CrownMode.SYSTEM
         val title = if (calibration.ready) R.string.rotary_trial_calibrated else R.string.rotary_trial_title
-        TerminalDialog.crownPanel(activity, draft, text(title),
-            description() + "\n" + text(R.string.rotary_trial_help), text(R.string.rotary_trial_px, 0),
+        val setting = if (system) text(R.string.rotary_plan_system) else text(speeds[draft.speed])
+        TerminalDialog.crownPanel(activity, draft, text(R.string.rotary_plan_summary, text(title), setting),
+            text(R.string.rotary_trial_help), text(R.string.rotary_trial_px, 0),
             examples = (1..24).map { text(R.string.rotary_trial_row, it) },
             secondary = text(if (system) R.string.rotary_trial_change else R.string.rotary_trial_speed),
             primary = text(R.string.rotary_next), retry = { if (system) choose() else speed() }, next = ::confirm

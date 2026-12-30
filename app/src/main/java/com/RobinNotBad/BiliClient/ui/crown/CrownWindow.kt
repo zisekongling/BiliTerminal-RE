@@ -126,10 +126,14 @@ internal class CrownTurn(
         }
         if (plan.mode == CrownMode.SYSTEM) {
             motion.reset()
-            val before = view.scrollY
             if (view is RotaryNestedScrollView) view.onUserScrollInteraction?.invoke()
-            view.onGenericMotionEvent(event)
-            onMoved?.invoke(view.scrollY - before)
+            if (view is RecyclerView && onMoved != null) {
+                onMoved(CrownTargets.measureScroll(view) { view.onGenericMotionEvent(event) })
+            } else {
+                val before = view.scrollY
+                view.onGenericMotionEvent(event)
+                onMoved?.invoke(view.scrollY - before)
+            }
             return true
         }
         if (view is RotaryScrollView) {
