@@ -17,6 +17,7 @@ import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.LongPressPrefs
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
@@ -190,15 +191,22 @@ class SettingPrefActivity : RefreshListActivity() {
             add(SettingSection("title", "视觉", "", "", ""))
             add(SettingSection("switch", "我的关注列表分组", SharedPreferencesUtil.FOLLOW_GROUP_MODE,
                 getString(R.string.desc_follow_group_mode), "true"))
+        }
 
-            // 方案确认后原位替换末尾的表冠设置，保留当前列表位置。
-            val offset = size
-            fun refreshCrown() {
-                subList(offset, size).clear()
-                addAll(RotaryScrollSettings.buildSections(this@SettingPrefActivity, ::refreshCrown))
-                settingsAdapter?.notifyDataSetChanged()
-            }
-            refreshCrown()
+        // 可选输入项只在手表分组展示。旧链接仅在本页未命中、且目标行仍可用时转发。
+        val highlight = intent.getStringExtra("highlight")
+        val highlightId = intent.getStringExtra(SettingTargets.HIGHLIGHT_ID)
+        if ((!highlight.isNullOrBlank() || !highlightId.isNullOrBlank()) &&
+            SettingTargets.highlight(sections, highlightId, highlight) < 0 &&
+            SettingTargets.highlight(OptionalFeatures.inputSettingsSections(this), highlightId, highlight) >= 0) {
+            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                putExtra("group_type", "watch_input")
+                putExtra("group_title", getString(R.string.reorganize_groups_watch_input))
+                putExtra("highlight", highlight)
+                putExtra(SettingTargets.HIGHLIGHT_ID, highlightId)
+            })
+            finish()
+            return
         }
 
         recyclerView.setHasFixedSize(true)
@@ -210,7 +218,7 @@ class SettingPrefActivity : RefreshListActivity() {
         setRefreshing(false)
         RoundChoiceListOverlay.install(this, recyclerView, useNearestEdge = true)
 
-        scrollToHighlight(sections, intent.getStringExtra("highlight"))
+        scrollToHighlight(sections, highlight)
     }
 
     /**

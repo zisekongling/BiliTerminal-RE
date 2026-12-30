@@ -29,77 +29,6 @@ class RotaryEventPolicyTest {
     /** `InputDevice.SOURCE_MOUSE`（pointer 类）——ROM 把表冠报成滚轮时就是它。 */
     private val sourceMouse = 0x2002
 
-    private fun compat(axis: Float, v: Float = 0f, action: Int = actionScroll, source: Int = sourceRotary,
-                       brand: String = "HUAWEI", watch: Boolean = true, device: String = "HWGLL") =
-        RotaryEventPolicy.compatScrollRatio(axis, v, action, source, brand, watch, device)
-
-    @Test fun 华为小轴复演保留方向和速度差且不强行整格() {
-        for (sign in listOf(1, -1)) {
-            val a = -0.01303f * sign
-            val b = -0.02606f * sign
-            assertEquals(2 * sign, RotaryEventPolicy.pixelDelta(a, 128f, 1f))
-            assertEquals(3 * sign, RotaryEventPolicy.pixelDelta(b, 128f, 1f))
-            assertEquals(5 * sign, RotaryEventPolicy.pixelDelta(compat(a), 128f, 1f))
-            assertEquals(10 * sign, RotaryEventPolicy.systemFirstTargetDelta(compat(b), 128f, 1f))
-            assertEquals(3 * sign, RotaryEventPolicy.topUpDelta(5 * sign, 2 * sign))
-            assertEquals(0, RotaryEventPolicy.topUpDelta(5 * sign, 7 * sign))
-        }
-    }
-
-    @Test fun 只调整华为手表兼容口径的真实编码器主轴() {
-        val a = -0.01303f
-        assertEquals(a, compat(a, source = sourceMouse), 0f)
-        assertEquals(a, compat(a, source = sourceTouchscreen), 0f)
-        assertEquals(a, compat(a, action = actionMove), 0f)
-        assertEquals(a, compat(0f, v = a), 0f)
-        assertEquals(a, compat(a, brand = "OPPO"), 0f)
-        assertEquals(a, compat(a, brand = "HONOR"), 0f)
-        assertEquals(a, compat(a, watch = false, device = "phone"), 0f)
-        assertEquals(3f * a, compat(a, watch = false), 0f)
-        assertEquals(3f * a, compat(a, brand = "Huawei", device = "otherWatch"), 0f)
-        assertEquals(a, RotaryEventPolicy.rawScrollRatio(a, 0f), 0f)
-    }
-
-    @Test fun 小轴增益连续有界且常规输入不变() {
-        var previous = 0f
-        for (i in 0..1024) {
-            val x = i / 1024f
-            val y = compat(x)
-            assertTrue(y >= previous && y >= x && y <= x * 3f)
-            assertEquals(-y, compat(-x), 0f)
-            if (x >= 0.125f) assertEquals(x, y, 0f)
-            previous = y
-        }
-        assertEquals(2f, compat(2f), 0f)
-        assertEquals(0, RotaryEventPolicy.pixelDelta(compat(0.01303f), 128f, 0f))
-        assertEquals(0, RotaryEventPolicy.pixelDelta(compat(0.00001f), 128f, 1f))
-    }
-
-    // ---------- shouldSmoothScroll（反馈 #778） ----------
-
-    @Test
-    fun 细量位移走立即滚动整格位移才走平滑动画() {
-        for (dy in intArrayOf(0, 1, -1, 2, -2, 4, -4, 11, -11)) {
-            assertFalse("dy=$dy 应直接 scrollBy", RotaryEventPolicy.shouldSmoothScroll(dy))
-        }
-        for (dy in intArrayOf(12, -12, 64, -150)) {
-            assertTrue("dy=$dy 应走 smoothScrollBy", RotaryEventPolicy.shouldSmoothScroll(dy))
-        }
-    }
-
-    @Test
-    fun 高频微事件补差额逐条使用直接滚动() {
-        // 模拟连续微事件，验证换算结果和分发策略，实际控件位移需另行验收。
-        var total = 0
-        for (i in 1..100) {
-            val target = RotaryEventPolicy.systemFirstTargetDelta(-0.0131f, 152f, 1f)
-            val topUp = RotaryEventPolicy.topUpDelta(target, 0)
-            assertFalse(RotaryEventPolicy.shouldSmoothScroll(topUp))
-            total += topUp
-        }
-        assertEquals(200, total)
-    }
-
     // ---------- isRotaryEvent ----------
 
     @Test
@@ -320,25 +249,5 @@ class RotaryEventPolicyTest {
     @Test
     fun 零位移不受封顶影响() {
         assertEquals(0, RotaryEventPolicy.clampToViewport(0, 496))
-    }
-
-    // ---------- shouldEmitHaptic（统一表冠震动节流） ----------
-
-    @Test
-    fun 首次和达到间隔后允许震动反馈() {
-        assertEquals(true, RotaryEventPolicy.shouldEmitHaptic(-1L, 100L))
-        assertEquals(true, RotaryEventPolicy.shouldEmitHaptic(100L, 100L + RotaryEventPolicy.ROTARY_HAPTIC_INTERVAL_MS))
-        assertEquals(true, RotaryEventPolicy.shouldEmitHaptic(100L, 1000L))
-    }
-
-    @Test
-    fun 间隔内重复表冠事件不触发震动() {
-        assertEquals(false, RotaryEventPolicy.shouldEmitHaptic(100L, 100L))
-        assertEquals(false, RotaryEventPolicy.shouldEmitHaptic(100L, 100L + RotaryEventPolicy.ROTARY_HAPTIC_INTERVAL_MS - 1L))
-    }
-
-    @Test
-    fun 时钟回拨时重置并允许震动() {
-        assertEquals(true, RotaryEventPolicy.shouldEmitHaptic(500L, 100L))
     }
 }

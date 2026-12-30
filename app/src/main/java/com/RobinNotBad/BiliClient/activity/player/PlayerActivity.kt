@@ -1,8 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.player
 
-import com.RobinNotBad.BiliClient.ui.crown.CrownWindow
-import com.RobinNotBad.BiliClient.ui.crown.CrownMotion
-import com.RobinNotBad.BiliClient.ui.crown.CrownPreferences
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -99,7 +96,7 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer
  * 保留原本的初始化次序、线程与回调生命周期，不各自复制一份播放状态。
  */
 class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeatures.ResolveHintHost {
-    /** 统一入口和旧调用方共用页面已有的缩放与边界限制。 */
+    /** 可选输入模块通过反射调用，只负责应用页面已有的缩放限制。 */
     @androidx.annotation.Keep
     fun scaleContentBy(factor: Float): Boolean {
         if (!factor.isFinite() || factor <= 0f) return false
@@ -1595,28 +1592,31 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onSaveInstanceState(outState: Bundle) = onSaveInstanceStateImpl(outState) { super.onSaveInstanceState(outState) }
 
-    private val crown = CrownWindow()
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) crown.reset()
+    /**
+     * 表冠缩放的**优先入口**（开关由可选功能门面决定，未接入时入口不生效）。
+     *
+     * 为什么要抢在 dispatch 这一层：本工程已有一条「页面级表冠兜底」装在 DecorView 上
+     * （[com.RobinNotBad.BiliClient.activity.base.BaseActivity] 的 installRotaryFallback），
+     * 而 DecorView 的 generic motion 监听器在冒泡到 Activity.`onGenericMotionEvent` **之前**
+     * 就会执行。播放页的布局里有横向滚动区与卡片列表，兜底会先把这一格当成「滚动」吃掉，
+     * 放大就再也轮不到。所以在 dispatch 层先给缩放一次优先权；没消费就原样交下去，
+     * 兜底该滚什么还滚什么（开关关着时 [rotaryZoom] 第一句就返回 false，等价于没写这段）。
+     */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
+        if (rotaryZoom(event)) return true
+        return super.dispatchGenericMotionEvent(event)
     }
 
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        val root = window.decorView
-        if (crown.dispatch(root, event) { turn ->
-                when {
-                    PlayerLockPolicy.isLocked(lockPhase) -> turn.block()
-                    hasBound_layout_card_bg && layout_card_bg.visibility == View.VISIBLE ->
-                        turn.scroll(layout_card_bg, confined = true)
-                    !hasBound_layout_video || layout_video.visibility != View.VISIBLE ||
-                        !SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SCALE, true) -> turn.block()
-                    else -> turn.step(layout_video, CrownMotion.Action.VIDEO, CrownPreferences.zoomEnabled(false)) {
-                        scaleContentBy(CrownPreferences.zoomFactor(false, it))
-                    }
-                }
-            }) return true
-        return super.dispatchGenericMotionEvent(event)
+    /**
+     * 常规入口：只有「在第一轮 dispatch 里没被消费」的事件会到这里。
+     *
+     * [rotaryZoom] 未消费时不会改任何状态（所有拦截分支都在落地之前返回），所以这里再问一次
+     * 不会出现「同一格放两次」。
+     */
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (rotaryZoom(event)) return true
+        return super.onGenericMotionEvent(event)
     }
 
     /**
@@ -1631,7 +1631,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 能看到完整的多指序列。卡片打开时（[layout_card_bg] 的遮罩）不补喂，免得捏合穿透到视频上。
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        crown.touch(ev)
         // 系统取消手势时，GestureDetector 不保证转发 onDoubleTapEvent。
         if (ev.actionMasked == MotionEvent.ACTION_CANCEL) cancelPendingDoubleTap()
         // 组内按钮会消费点击，横向滚动又会中途接管手势。在分发入口统一暂停，直到最后一指松开。
@@ -1668,10 +1667,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         return handled
     }
 
-    override fun onPause() {
-        crown.reset()
-        onPauseImpl { super.onPause() }
-    }
+    override fun onPause() = onPauseImpl { super.onPause() }
 
     private val rightSwipeBack = RightSwipeBack()
 

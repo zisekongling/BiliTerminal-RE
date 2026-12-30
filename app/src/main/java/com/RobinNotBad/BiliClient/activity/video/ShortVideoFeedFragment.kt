@@ -93,10 +93,6 @@ class ShortVideoFeedFragment : Fragment() {
     /** 当前活跃页的新版 UI；老布局返回 null，表冠换条据此不生效。 */
     fun activeNewUi(): ShortVideoNewUi? = feedAdapter?.activeNewUi()
 
-    // 竖向换条动画完成前，新的旋转不能把下一条再推走，也不能操作旧面板。
-    internal val readyForCrown: Boolean
-        get() = ::viewPager.isInitialized && viewPager.scrollState == ViewPager2.SCROLL_STATE_IDLE
-
     /** 设置页改完「纹理线性过滤」返回本页时重放当前页的画面变换（4.x 最近邻偏置即时生效）。 */
     fun refreshTextureFilter() {
         feedAdapter?.refreshTextureFilter()

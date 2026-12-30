@@ -1,7 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.reply
 
 import com.RobinNotBad.BiliClient.util.UiText
-import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 
 import android.annotation.SuppressLint
 import android.os.Bundle
@@ -146,7 +145,6 @@ class ReplyInfoActivity : BaseActivity() {
 
         setPageName(UiText.of("评论详情"))
 
-        (recyclerView as? RotaryRecyclerView)?.preserveReadingPositionOnRotary = true
         LandscapeContent.applyTo(recyclerView)
 
         refreshLayout.isRefreshing = true

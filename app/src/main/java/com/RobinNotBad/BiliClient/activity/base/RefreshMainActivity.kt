@@ -70,13 +70,6 @@ open class RefreshMainActivity : InstanceActivity() {
         recyclerView.layoutManager = getLayoutManager()
         recyclerView.setHasFixedSize(true)
         recyclerView.recycledViewPool.setMaxRecycledViews(0, 20)
-        (recyclerView as? com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView)?.let { list ->
-            list.canLoadNext = {
-                !isFinishing && !isDestroyed && listener != null && !bottom &&
-                    !swipeRefreshLayout.isRefreshing && !isRefreshing
-            }
-            list.onRotaryEnd = { goOnLoad() }
-        }
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 super.onScrollStateChanged(recyclerView, newState)

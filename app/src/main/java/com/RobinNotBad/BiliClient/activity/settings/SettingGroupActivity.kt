@@ -337,7 +337,7 @@ class SettingGroupActivity : RefreshListActivity() {
             "browse_follow",
             "browse_images",
             "updates" -> buildNonPlayerGroup(groupType)
-            "watch_input" -> sections.addAll(RotaryScrollSettings.buildSections(this) { rebuild(groupType) })
+            "watch_input" -> sections.addAll(OptionalFeatures.inputSettingsSections(this))
             "download" -> buildDownloadGroup()
             "lab" -> buildLabGroup()
             "about" -> buildAboutGroup()
@@ -1423,7 +1423,9 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         subGroup("watch_long", R.drawable.icon_setting_sliders)
         subGroup("watch_perf", R.drawable.icon_setting_lab)
-        subGroup("watch_input", R.drawable.icon_setting_sliders)
+        if (OptionalFeatures.inputSettingsSections(this).isNotEmpty()) {
+            subGroup("watch_input", R.drawable.icon_setting_sliders)
+        }
     }
 
     /** 渲染 [NonPlayerSettings] 声明的新分组，保留各行的原存档键、默认值和回调。 */

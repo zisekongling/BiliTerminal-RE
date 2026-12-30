@@ -1,8 +1,5 @@
 package com.RobinNotBad.BiliClient.activity
 
-import com.RobinNotBad.BiliClient.ui.crown.CrownTurn
-import com.RobinNotBad.BiliClient.ui.crown.CrownMotion
-import com.RobinNotBad.BiliClient.ui.crown.CrownPreferences
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.content.Intent
@@ -23,6 +20,8 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerViewAdapter
 import com.RobinNotBad.BiliClient.ui.widget.BigImageView
 import com.RobinNotBad.BiliClient.ui.widget.PhotoViewpager
+import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
+import com.RobinNotBad.BiliClient.ui.widget.RotaryZoomPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.GlideUtil
@@ -30,6 +29,7 @@ import com.RobinNotBad.BiliClient.util.ImageRequestPolicy
 import com.RobinNotBad.BiliClient.util.ImageTilePolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -226,7 +226,7 @@ private class ImagePage(val container: FrameLayout, val photoView: PhotoView) {
 private data class ImageBounds(val width: Int, val height: Int, val mimeType: String?)
 
 class ImageViewerActivity : BaseActivity() {
-    /** 统一入口和旧调用方共用页面已有的缩放与边界限制。 */
+    /** 可选输入模块通过反射调用，只负责应用页面已有的缩放限制。 */
     @androidx.annotation.Keep
     fun scaleContentBy(factor: Float): Boolean {
         if (!factor.isFinite() || factor <= 0f) return false
@@ -236,7 +236,9 @@ class ImageViewerActivity : BaseActivity() {
         if (page.mode != PAGE_PHOTO) return false
         val photo = page.photoView
         val target = (photo.scale * factor).coerceIn(photo.minimumScale, photo.maximumScale)
-        return applyRotaryPhotoZoom(photo, target)
+        if (abs(target - photo.scale) <= ImageViewerZoomPolicy.EPSILON) return false
+        photo.setScale(target, photo.width / 2f, photo.height / 2f, false)
+        return true
     }
 
 
@@ -271,8 +273,15 @@ class ImageViewerActivity : BaseActivity() {
     /** 当前是否按圆屏排版（= 设置里的圆屏适配开关），每次 onStart 重算。 */
     private var roundLayout = false
 
-    private val rotaryZoom = ImageRotaryZoom()
     private var doubleTapVerifyGeneration = 0L
+
+    /**
+     * 表冠缩放在 PhotoView 路径上的延迟校验任务（见 [rotaryZoomPhotoView]）。
+     *
+     * 只留最后一次：快速连转时每格都挂一个 240ms 的回调会把主线程队列塞满，而中间那些校验
+     * 的目标倍率早就过时了，补钉反而会把画面拽回去。
+     */
+    private var rotaryVerifyRunnable: Runnable? = null
 
     /**
      * 下载键的原始右边距（px，布局里给的 1dp——可见底靠 drawable 四周内缩 7dp，合计距屏边仍是 8dp）。
@@ -367,7 +376,6 @@ class ImageViewerActivity : BaseActivity() {
             }
 
             override fun onPageSelected(position: Int) {
-                rotaryZoom.cancel()
                 doubleTapVerifyGeneration++
                 loadAround(position)
                 // 离当前页两页以上的分块页立刻释放块位图与 decoder：长图一张就可能占几十 MB，
@@ -457,20 +465,12 @@ class ImageViewerActivity : BaseActivity() {
         downloadLaunched = false
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        // 主动触摸（包括进行中的拖动/捏合）优先于先前的表冠校验。
-        rotaryZoom.cancel()
-        return super.dispatchTouchEvent(ev)
-    }
-
     override fun onPause() {
-        rotaryZoom.cancel()
         doubleTapVerifyGeneration++
         super.onPause()
     }
 
     override fun onDestroy() {
-        rotaryZoom.cancel()
         // 探测请求必须取消：Glide 的 FutureTarget 若在宿主销毁后才回调，会往死掉的活动里塞 View。
         for (page in pages) {
             page.probeRequest?.let { target ->
@@ -581,7 +581,6 @@ class ImageViewerActivity : BaseActivity() {
             )
             page.bigView = created
         }
-        rotaryZoom.cancelFor(page.photoView)
         page.photoView.visibility = View.GONE
         // 长图打开时的基准：默认「按宽填满屏宽」（26.12.12），设置里可以退回整图适配。
         // 每次挂图都读一遍，改了设置再进看图页立刻生效（该 View 是懒创建 + 复用的，不能只在创建时写）。
@@ -644,7 +643,6 @@ class ImageViewerActivity : BaseActivity() {
      * [fallback] = false 是普通小图，保持原来的 `SIZE_ORIGINAL` 行为不变。
      */
     private fun attachPhoto(page: ImagePage, index: Int, fallback: Boolean) {
-        rotaryZoom.cancelFor(page.photoView)
         page.mode = PAGE_PHOTO
         page.bigView?.let { view ->
             page.container.removeView(view)
@@ -748,7 +746,6 @@ class ImageViewerActivity : BaseActivity() {
      */
     private fun retryPage(page: ImagePage, index: Int) {
         if (isFinishing || isDestroyed) return
-        rotaryZoom.cancelFor(page.photoView)
         hideFailure(page)
         Logu.d("image-viewer", "用户点重试：重新加载第 ${index + 1} 页")
         page.mode = PAGE_PENDING
@@ -782,7 +779,6 @@ class ImageViewerActivity : BaseActivity() {
             photoView.mediumScale,
             photoView.maximumScale
         )
-        rotaryZoom.cancel()
         val generation = ++doubleTapVerifyGeneration
         photoView.setScale(target, x, y, true)
         photoView.postDelayed({
@@ -798,25 +794,82 @@ class ImageViewerActivity : BaseActivity() {
         }, ZOOM_VERIFY_DELAY_MS)
     }
 
-    override fun onCrown(turn: CrownTurn): Boolean {
-        if (!::viewPager.isInitialized) return turn.block()
-        val page = pages.getOrNull(viewPager.currentItem) ?: return turn.block()
-        if (page.mode != PAGE_BIG && page.mode != PAGE_PHOTO) return turn.block()
-        return turn.step(page.container, CrownMotion.Action.IMAGE, CrownPreferences.zoomEnabled(true)) {
-            scaleContentBy(CrownPreferences.zoomFactor(true, it))
+    /**
+     * 表冠缩放图片（开关由可选功能门面决定，未接入时入口不生效）。
+     *
+     * 只认「旋转表冠」这一种来源（[RotaryEventPolicy.isRotaryEvent]），其它 generic motion（手写笔悬停、
+     * 滚轮鼠标、摇杆）一律交回父类——本页此前没有任何表冠处理，开关关着时走的就是这条 super 路径，
+     * 与没有这段代码完全等价。
+     *
+     * 落地分两条路，与双击 [zoomAt] 同构：分块页交给 [BigImageView.zoomStep]（它自己按
+     * [ImageViewerZoomPolicy] 的范围夹倍率），普通页走 PhotoView；表冠没有触点，缩放中心取 view 中心。
+     * 到顶/到底时两路都返回 false，事件继续交给父类，不吞掉。
+     */
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        // 先看开关：关着就完全不改变现状（连读其它配置都省了）
+        if (!OptionalFeatures.inputZoomEnabled(OptionalFeatures.INPUT_KIND_IMAGE)) {
+            return super.onGenericMotionEvent(event)
         }
+        if (!RotaryEventPolicy.isRotaryEvent(event.actionMasked, event.source)) {
+            return super.onGenericMotionEvent(event)
+        }
+        val rawAxis = RotaryEventPolicy.rawScrollRatio(
+            event.getAxisValue(MotionEvent.AXIS_SCROLL),
+            event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        )
+        // 这一格没有滚动量（某些表冠在边界上会报 0）：不消费，交给父类
+        if (rawAxis == 0f) return super.onGenericMotionEvent(event)
+        val axis = OptionalFeatures.inputZoomAxis(rawAxis)
+        val step = OptionalFeatures.inputZoomStep(OptionalFeatures.INPUT_KIND_IMAGE)
+        val page = pages.getOrNull(viewPager.currentItem)
+            ?: return super.onGenericMotionEvent(event)
+        val big = page.bigView
+        if (page.mode == PAGE_BIG && big != null && big.hasImage() && big.zoomStep(axis, step)) {
+            return true
+        }
+        if (page.mode != PAGE_PHOTO) return super.onGenericMotionEvent(event)
+        return rotaryZoomPhotoView(page.photoView, axis, step)
     }
 
-    /** 按当前矩阵增量缩放并复核，保留用户平移后的视口中心。 */
-    private fun applyRotaryPhotoZoom(photo: PhotoView, target: Float): Boolean {
-        val applied = rotaryZoom.apply(photo, target) {
-            ::viewPager.isInitialized && pages.getOrNull(viewPager.currentItem)?.let {
-                it.mode == PAGE_PHOTO && it.photoView === photo
-            } == true
+    /**
+     * 把一格表冠落到普通页的 [PhotoView] 上，返回是否真的消费了这次事件。
+     *
+     * 与双击不同，这里不走动画：表冠是连续小步进，动画会让后一格打断前一格。倍率范围直接用
+     * [ImageViewerZoomPolicy.DEFAULT_MIN_SCALE]～[DEFAULT_MAX_SCALE]（即 [PhotoView] 的
+     * `setScaleLevels` 那三档所在区间），与双指捏合看到的上下限一致。
+     *
+     * 落地后照样补一次校验（同 [zoomAt] 的 240ms 校验）：部分 ROM 上图片恰好在缩放期间加载完成，
+     * PhotoView 的 `updateBaseMatrix()` 会把矩阵重置回原比例，观感是「转了没反应」。
+     */
+    private fun rotaryZoomPhotoView(photoView: PhotoView, axis: Float, step: Float): Boolean {
+        val target = RotaryZoomPolicy.nextScale(
+            photoView.scale,
+            axis,
+            step,
+            ImageViewerZoomPolicy.DEFAULT_MIN_SCALE,
+            ImageViewerZoomPolicy.DEFAULT_MAX_SCALE
+        )
+        // 到顶/到底：倍率没变，不消费（父类也没有缩放逻辑，但语义上这格不属于我们）
+        if (abs(target - photoView.scale) <= ImageViewerZoomPolicy.EPSILON) return false
+        val centerX = photoView.width / 2f
+        val centerY = photoView.height / 2f
+        photoView.setScale(target, centerX, centerY, false)
+        // 快速连转时只留最后一次校验，避免每格都挂一个 delayed 回调
+        rotaryVerifyRunnable?.let { photoView.removeCallbacks(it) }
+        val verify = Runnable {
+            if (photoView.isAttachedToWindow &&
+                abs(photoView.scale - target) > ImageViewerZoomPolicy.EPSILON
+            ) {
+                Logu.d(
+                    "image-zoom",
+                    "表冠缩放被重置（current=${photoView.scale}, target=$target），补钉一次"
+                )
+                photoView.setScale(target, centerX, centerY, false)
+            }
         }
-        // 旧的双击校验不能把更新的表冠倍率补回较早的档位。
-        if (applied) doubleTapVerifyGeneration++
-        return applied
+        rotaryVerifyRunnable = verify
+        photoView.postDelayed(verify, ZOOM_VERIFY_DELAY_MS)
+        return true
     }
 
     private companion object {

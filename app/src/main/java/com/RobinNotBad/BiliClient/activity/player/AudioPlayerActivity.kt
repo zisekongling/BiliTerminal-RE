@@ -1,7 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.player
 
-import com.RobinNotBad.BiliClient.ui.crown.CrownMotion
-import com.RobinNotBad.BiliClient.ui.crown.CrownTurn
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
@@ -10,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
@@ -60,6 +59,7 @@ import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
 import com.RobinNotBad.BiliClient.ui.audio.AudioEqBandEditor
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
 import com.RobinNotBad.BiliClient.ui.audio.AudioCapsuleProgressView
+import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -211,32 +211,24 @@ class AudioPlayerActivity : BaseActivity() {
         super.onBackPressed()
     }
 
-    /** 队列、歌词永不回落到音量。横滑或锁定时也不让未选中的预加载页接收事件。 */
-    override fun onCrown(turn: CrownTurn): Boolean {
-        if (touchLocked || !::pager.isInitialized || pager.scrollState != ViewPager2.SCROLL_STATE_IDLE) {
-            return turn.block()
+    /**
+     * 「表冠调音」关掉后，吃掉听歌页里没人消费的表冠滚动事件。
+     *
+     * 表冠事件先到 DecorView 的兜底监听（列表滚动），没人消费才会走到这里；这里再不吃就会落给系统，
+     * 由系统调媒体音量——主控台没有可滚容器，于是转表冠等于改音量，握着表就容易误触。
+     * 歌词页、队列页的表冠滚动由各自的列表先吃掉，不会走到这里，不受影响。
+     */
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!isCrownVolumeEnabled()
+            && CrownSourcePolicy.kindOf(event.action, event.source) != CrownSourcePolicy.NONE
+        ) {
+            return true
         }
-        return when (pager.currentItem) {
-            PAGE_QUEUE -> queueHolder?.recycler?.let { turn.scroll(it, confined = true) } ?: turn.block()
-            PAGE_LYRICS -> lyricHolder?.let { lyrics ->
-                turn.scroll(lyrics.recycler, confined = true) { if (it != 0) lyrics.onCrownScroll() }
-            } ?: turn.block()
-            PAGE_MAIN -> turn.step(pager, CrownMotion.Action.VOLUME,
-                SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_CROWN_VOLUME, true)) { direction ->
-                // 表冠控制系统媒体音量；不合成按键，也不重复修改播放器软件增益。
-                try {
-                    val audio = mediaVolumeService()
-                    val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, -direction, AudioManager.FLAG_SHOW_UI)
-                    audio.getStreamVolume(AudioManager.STREAM_MUSIC) != before
-                } catch (_: RuntimeException) {
-                    // 个别系统会拒绝写入或在切换音频设备时暂时丢失服务。
-                    false
-                }
-            }
-            else -> turn.block()
-        }
+        return super.onGenericMotionEvent(event)
     }
+
+    private fun isCrownVolumeEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_CROWN_VOLUME, true)
 
     /** 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688）。每次现读，设置改完即生效。 */
     private fun isSystemVolumeMode(): Boolean =
@@ -2059,7 +2051,7 @@ class AudioPlayerActivity : BaseActivity() {
             }
 
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                // 手动翻看期间续期，自动跟行自身的滚动不能开启手动状态。
+                // 转表冠滚动不会走触摸事件，按滚动增量判定为手动翻看
                 if (dy != 0) scheduleFollowResume()
             }
         }
@@ -2067,14 +2059,8 @@ class AudioPlayerActivity : BaseActivity() {
         /** 当前是否处在自动跟随当前句的状态（玩家手动翻看时为 false） */
         fun isFollowingActiveLine(): Boolean = !manualScrolling
 
-        /** 同步的表冠滚动没有按下或拖动回调，仅在本次实际移动后暂停跟行。 */
-        fun onCrownScroll() {
-            manualScrolling = true
-            scheduleFollowResume()
-        }
-
         /** 重置恢复计时器：滑动/松手过程中反复调用，松手满 2 秒才会真正恢复 */
-        private fun scheduleFollowResume() {
+        fun scheduleFollowResume() {
             if (!manualScrolling) return
             recycler.removeCallbacks(followResume)
             recycler.postDelayed(followResume, FOLLOW_RESUME_DELAY_MS)
