@@ -16,4 +16,5 @@
     <item name="tag_emote_anim_listener" type="id" />
     <item name="tag_topbar_corner_inset" type="id" />
     <item name="tag_crown_window" type="id" />
+    <item type="id" name="btn_reply_return_top" />
 </resources>
