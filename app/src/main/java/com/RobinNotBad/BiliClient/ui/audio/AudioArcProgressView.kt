@@ -115,10 +115,14 @@ class AudioArcProgressView @JvmOverloads constructor(
     private var dragging = false
     private var dragFraction = 0f
 
+    // 圆弧内切于安全区域底部的正方形。强制圆屏的长屏不能取整个矩形的中心，
+    // 否则下方会空一截，弧线和触点却一同穿过操作行；正圆和横屏的圆心不变。
+    private val centerYPx: Float get() = height - min(width, height) * 0.5f
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val cx = width * 0.5f
-        val cy = height * 0.5f
+        val cy = centerYPx
         val radius = (min(width, height) * 0.5f - insetPx).coerceAtLeast(8f)
         arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
 
@@ -164,7 +168,7 @@ class AudioArcProgressView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val cx = width * 0.5f
-        val cy = height * 0.5f
+        val cy = centerYPx
         val radius = (min(width, height) * 0.5f - insetPx).coerceAtLeast(8f)
 
         when (event.actionMasked) {

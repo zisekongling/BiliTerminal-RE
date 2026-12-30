@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.30 听歌圆屏进度弧（反馈 #961）**：圆弧与拖动触点共用安全区底边，分开底弧与操作行，保留圆形按钮大小和用户边距；原表仍待复测。
+
 - **26.12.30 本地缓存分 P 标记与外部来源去重**：缓存卡片和选集页按分 P 列表顺序取最后一集有效进度，回看前集不回退；枚举外部来源时排除本机根及子目录，扫描父目录时保留真实同级缓存并跳过本机根，旧索引升级后重建。未验证：真机从播放器返回后的自动定位、文件夹内二级选集及存储降级后的显示（需多分 P 样本和对应设备目录）。
 
 - **26.12.29 搜索页新增「清空搜索框 / 收起」双按钮并修复历史浮层覆盖结果页无法点击与滑动（修法 A + P1a，L0 已验，L2 待真机人工）**：① 布局（`activity_search.xml`）将 `history_recyclerview` / `suggestions_recyclerview` 改为 `wrap_content` + `layout_constrainedHeight` 包裹面板（`history_panel` / `suggestions_panel`，底部叠加 `dropdown_scrim` 点击收起遮罩，亮暗色语义色见 `colors_mode.xml` / `colors_light.xml`）；② 按钮与消歧（P1a + 预设 1）：搜索框内新增 `searchClearButton`（`×` 图标，仅非空显示，动态维护 `paddingEnd` = `64dp`），历史/建议浮层头部右侧新增 `history_collapse_button` / `suggestions_collapse_button`（「收起」+ `icon_collapse_up`），历史头「清空」改名为「清空记录」（`search_history_clear_records`，与弹窗确认按钮区分）；两枚着色矢量图标（`icon_clear_input` / `icon_collapse_up`）按 API 19/20 + v21 双份放置并登记至 `tools/appearance/gen_light_mode.py` `EXCLUDE`；③ 门禁与防历史消失（`util/SearchDropdownPolicy.kt` + `SearchActivity.kt`）：`TextWatcher` 移出 `suggestionsEnabled` 分支保证关闭搜索建议时清空按钮仍可用；结果态点 `×` 只跳过当次空词弹历史且不删历史、不锁死再点输入框唤出历史；`collapseSearchPanel()` / `searchKeyword()` / `showSearchEgg()` 先收浮层并将焦点交给结果列表再 `clearFocus()`；异步建议回调补 `inputHasFocus` 守卫防止空建议晚到强弹历史；切分类 Tab 自动收起浮层；点击历史条目改为直接填充并搜索；未搜索态与未完成测量态返回 `UNSET_MAX_HEIGHT`（不限高，不传 `0` 防压成 0px），保留反馈 #52 空词不收起历史。**L0**：`assembleStandardDebug` 通过，`testStandardDebugUnitTest` **676 套件 / 6,758 项**全部通过（0 失败/错误/跳过，含新增 `SearchDropdownPolicyTest` 7/7）。**未验证（L2，交人工）**：真机圆屏/方屏检查首次进入历史完整显示、结果态点击输入框弹出限高历史且下半屏遮罩点击可收起、点 `×` 后历史未丢失且再点输入框能重新叫出历史、关闭搜索建议时 `×` 仍可用、切 Tab 自动收起与软键盘显隐手感。
