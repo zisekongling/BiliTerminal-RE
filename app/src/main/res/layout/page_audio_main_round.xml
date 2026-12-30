@@ -278,7 +278,7 @@
             android:id="@+id/audio_round_action_dock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="7dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
             android:orientation="horizontal">
 
@@ -327,12 +327,12 @@
                 app:srcCompat="@drawable/icon_menu_more" />
         </LinearLayout>
 
-        <!-- 底部弧心时间：严格居中嵌套在底弧内侧 -->
+        <!-- 时间仍贴底；给上一行按钮与弧线两翼之间留出滑块拖动空间。 -->
         <TextView
             android:id="@+id/audio_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
+            android:layout_marginTop="14dp"
             android:gravity="center"
             android:text="@string/audio_time_zero_pair"
             android:textColor="#A6FFFFFF"
