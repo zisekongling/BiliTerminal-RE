@@ -337,7 +337,7 @@ class SettingGroupActivity : RefreshListActivity() {
             "browse_follow",
             "browse_images",
             "updates" -> buildNonPlayerGroup(groupType)
-            "watch_input" -> sections.addAll(RotaryScrollSettings.buildSections(this))
+            "watch_input" -> sections.addAll(RotaryScrollSettings.buildSections(this) { rebuild(groupType) })
             "download" -> buildDownloadGroup()
             "lab" -> buildLabGroup()
             "about" -> buildAboutGroup()

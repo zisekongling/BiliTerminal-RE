@@ -280,6 +280,12 @@ object SettingsIndex {
                     openGroup(it, "watch_input", titles.getValue("watch_input"), prefKey)
                 }
             }
+            for ((key, label) in RotaryScrollSettings.searchLabels(context)) {
+                entries += Entry(label, targetId = "host.rotary.$key", keywords = rotaryKeywords,
+                    path = paths.getValue("watch_input"), legacyGroup = "pref", highlightId = key) {
+                    openGroup(it, "watch_input", titles.getValue("watch_input"), key)
+                }
+            }
             for (label in extraInputLabels) {
                 entries += Entry(label, targetId = "optional.input.$label",
                     path = paths.getValue("watch_input"), legacyGroup = "pref") {
