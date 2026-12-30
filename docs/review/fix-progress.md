@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.30 听歌圆屏进度弧（反馈 #961）**：圆弧与拖动触点共用安全区底边，分开底弧与操作行，保留圆形按钮大小和用户边距；原表仍待复测。
+
 - **26.12.30 本地缓存分 P 标记与外部来源去重**：缓存卡片和选集页按分 P 列表顺序取最后一集有效进度，回看前集不回退；枚举外部来源时排除本机根及子目录，扫描父目录时保留真实同级缓存并跳过本机根，旧索引升级后重建。未验证：真机从播放器返回后的自动定位、文件夹内二级选集及存储降级后的显示（需多分 P 样本和对应设备目录）。
 
 - **26.12.29 搜索页新增「清空搜索框 / 收起」双按钮并修复历史浮层覆盖结果页无法点击与滑动（修法 A + P1a，L0 已验，L2 待真机人工）**：① 布局（`activity_search.xml`）将 `history_recyclerview` / `suggestions_recyclerview` 改为 `wrap_content` + `layout_constrainedHeight` 包裹面板（`history_panel` / `suggestions_panel`，底部叠加 `dropdown_scrim` 点击收起遮罩，亮暗色语义色见 `colors_mode.xml` / `colors_light.xml`）；② 按钮与消歧（P1a + 预设 1）：搜索框内新增 `searchClearButton`（`×` 图标，仅非空显示，动态维护 `paddingEnd` = `64dp`），历史/建议浮层头部右侧新增 `history_collapse_button` / `suggestions_collapse_button`（「收起」+ `icon_collapse_up`），历史头「清空」改名为「清空记录」（`search_history_clear_records`，与弹窗确认按钮区分）；两枚着色矢量图标（`icon_clear_input` / `icon_collapse_up`）按 API 19/20 + v21 双份放置并登记至 `tools/appearance/gen_light_mode.py` `EXCLUDE`；③ 门禁与防历史消失（`util/SearchDropdownPolicy.kt` + `SearchActivity.kt`）：`TextWatcher` 移出 `suggestionsEnabled` 分支保证关闭搜索建议时清空按钮仍可用；结果态点 `×` 只跳过当次空词弹历史且不删历史、不锁死再点输入框唤出历史；`collapseSearchPanel()` / `searchKeyword()` / `showSearchEgg()` 先收浮层并将焦点交给结果列表再 `clearFocus()`；异步建议回调补 `inputHasFocus` 守卫防止空建议晚到强弹历史；切分类 Tab 自动收起浮层；点击历史条目改为直接填充并搜索；未搜索态与未完成测量态返回 `UNSET_MAX_HEIGHT`（不限高，不传 `0` 防压成 0px），保留反馈 #52 空词不收起历史。**L0**：`assembleStandardDebug` 通过，`testStandardDebugUnitTest` **676 套件 / 6,758 项**全部通过（0 失败/错误/跳过，含新增 `SearchDropdownPolicyTest` 7/7）。**未验证（L2，交人工）**：真机圆屏/方屏检查首次进入历史完整显示、结果态点击输入框弹出限高历史且下半屏遮罩点击可收起、点 `×` 后历史未丢失且再点输入框能重新叫出历史、关闭搜索建议时 `×` 仍可用、切 Tab 自动收起与软键盘显隐手感。
@@ -121,6 +123,8 @@
 - **26.12.26 点播回环慢线续传**：最后一条仍在送数据的线路不因低速被中断；仅在不同可用主机已返回相同总长度、准确偏移及首字节时交接。合成 HTTP 回环验证，旧版弱网手表的真实音画待复测。
 
 - **26.12.25 自动发现外置 SD 卡缓存，并移除播放器主线程扫盘（L0 已验，L2 待真机人工）**：① `util/ExternalCacheRoots.kt` 改为遍历所有挂载存储卷（主卷 + 通过 `getExternalFilesDirs(null)` 与 API 21+ `externalMediaDirs` 经 `SharedFilePolicy.volumeRoots()` 反推出的外置卷根，按 `canonicalPath` 去重），各卷仅扫 `Android/media/<包名形态>` 与有权限时的 `Android/data/<pkg>/files...`；抽出纯文件系统方法 `candidateRootsIn()` 便于 JVM 单测，新增 `ExternalCacheRootsVolumesTest`（4 例，覆盖多卷枚举、exclude 只排本机根、重复卷去重、无/有全盘权限与非法目录）。② `activity/player/PlayerActivity.kt` 为 `externalCacheRootPaths` 加 `@Volatile` 并新增 `@Volatile externalCacheRootsLoading`（总行数 1,995，仍在 2,000 行上限内）；`activity/player/PlayerWatchHistory.kt` 新增后台 `prefetchExternalCacheRoots()`，`isUnderExternalCacheRoot()` 在缓存未就绪时不再于主线程扫盘，改为触发预热并保守跳过本次写盘；`activity/player/PlayerStartup.kt` 在本地视频起播且非本机下载根时提前预热。**L0**：`:app:assembleDebug`（`standard` / `coexist` 双 flavor）通过，`ExternalCacheRootsPackageNameTest`（8 例）与 `ExternalCacheRootsVolumesTest`（4 例）在双 flavor 各 12/12 通过。**未验证（L2，交人工）**：插着外置 SD 卡且主下载路径仍在内部存储时，进缓存页能否自动列出 SD 卡 `Android/media/<包名>` 里的只读缓存条目、首次扫描与滑动是否流畅不卡主线程、从混合合集播放 SD 卡分 P 退出时不会误写对方目录。
+
+- **26.12.30 表冠入口与分页（反馈 #874/#887、#938、#943）**。每个窗口只分发一次，保留评论阅读位置与分页防重。品牌预设读取分页面灵敏度，OWW211 只接管身份已确认的滚轮。试滚、校准在确认前不写设置。歌词移动后暂停跟行两秒。首轮两版常规单测各 5,669 项通过，调整缩放默认方向与小圆屏状态行后，两版 Debug、设备测试包和 161 项定向回归通过。Robolectric 在 API 30、34 模拟 OWW211，同一输入在 25% 与 100% 档分别移动 11 px 和 45 px。原设备的方向、震感、息屏恢复、圆屏裁边、联网分页与异步评论重排仍需按[入口回归与手表验收](../../scripts/crown/README.md)核对。
 
 - **26.12.29 评论列表表冠同向反跳及迟到自动补焦（反馈 #874/#887）**。仅评论列表取消每格滚动后的抢焦；详情页自动补焦只选阅读容器，保留默认子项焦点导航。L1 已验证：离线真实 `ReplyAdapter`/`RotaryRecyclerView` 混合长短评论，兼容模式开关、系统优先、圆屏列表开关五组连续同向/快速/反向与等待均通过；旧主动路径可反向消费，旧迟到补焦从 +896px 自动回拉 549–591px，新实现保持 +896px。未验证：原 API36 三星手表现场与异步图片重排；页面级表冠兜底旧代码未复现反跳，不据此宣称所有原因均已排除。
 

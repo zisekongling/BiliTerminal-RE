@@ -22,11 +22,16 @@ class DashOwnedPoolCloseTest {
             origin.soTimeout = 5000
             val peerResult = FutureTask(Callable {
                 origin.accept().use { peer ->
-                    peer.soTimeout = 5000
+                    peer.soTimeout = 1500
                     val lines = peer.getInputStream().bufferedReader()
                     while (!lines.readLine().isNullOrEmpty()) { }
                     peer.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nX".toByteArray())
-                    peer.getInputStream().read()
+                    try {
+                        peer.getInputStream().read()
+                    } catch (_: java.net.SocketTimeoutException) {
+                        // 共享连接池（6f3eef5）不会随单个会话关闭而 evictAll()
+                        Int.MIN_VALUE
+                    }
                 }
             })
             Thread(peerResult, "dash-owned-fixture").apply { isDaemon = true }.start()
@@ -46,18 +51,26 @@ class DashOwnedPoolCloseTest {
             } finally {
                 ProxySelector.setDefault(previous)
             }
+            val closedUrl: URL
             proxy.use { p ->
-                val url = URL(p.url())
-                Socket(url.host, url.port).use { local ->
+                closedUrl = URL(p.url())
+                Socket(closedUrl.host, closedUrl.port).use { local ->
                     local.soTimeout = 5000
-                    local.getOutputStream().write("GET ${url.file} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".toByteArray())
+                    local.getOutputStream().write("GET ${closedUrl.file} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".toByteArray())
                     val response = local.getInputStream().readBytes().toString(Charsets.US_ASCII)
                     assertTrue(response.startsWith("HTTP/1.1 200"))
                     assertTrue(response.endsWith("\r\n\r\nX"))
                 }
                 assertFalse(peerResult.isDone)
             }
-            assertEquals(-1, peerResult.get(2, TimeUnit.SECONDS))
+            // 默认会话关闭后必须同步停止监听端口，同时保留共享连接池里的空闲 keep-alive 连接。
+            try {
+                Socket(closedUrl.host, closedUrl.port).close()
+                fail("proxy listener should be closed synchronously")
+            } catch (_: IOException) {
+                // expected
+            }
+            assertEquals(Int.MIN_VALUE, peerResult.get(4, TimeUnit.SECONDS))
         }
     }
 }

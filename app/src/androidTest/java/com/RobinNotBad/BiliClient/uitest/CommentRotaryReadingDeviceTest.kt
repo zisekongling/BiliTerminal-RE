@@ -12,36 +12,16 @@ import com.RobinNotBad.BiliClient.activity.settings.UIPreviewActivity
 import com.RobinNotBad.BiliClient.adapter.ReplyAdapter
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
-import com.RobinNotBad.BiliClient.util.RotaryScrollHelper
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** 混合长短真实评论卡片；验证滚动消费方向而非按平均行高估算的滚动条。 */
 class CommentRotaryReadingDeviceTest {
-    private fun turn(list: RotaryRecyclerView, axis: Float, pageFallback: Boolean) {
-        val now = SystemClock.uptimeMillis()
-        val coords = MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_SCROLL, axis) }
-        val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1,
-            arrayOf(MotionEvent.PointerProperties().apply { id = 0 }), arrayOf(coords),
-            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0)
-        try {
-            if (pageFallback) {
-                val direction = if (axis > 0f) -1 else 1
-                val target = RotaryScrollHelper.findScrollTarget(list.rootView, direction)
-                val dy = Math.round(RotaryScrollHelper.rotaryDeltaPx(event, list.context, 1f))
-                if (target != null && dy != 0) RotaryScrollHelper.scrollBy(target, dy)
-            } else {
-                assertTrue(RotaryScrollHelper.isRotaryScroll(event))
-                val dy = Math.round(RotaryScrollHelper.rotaryDeltaPx(event, list.context, 1f))
-                if (dy != 0) RotaryScrollHelper.scrollBy(list, dy)
-            }
-        } finally {
-            event.recycle()
-        }
-    }
+    @get:Rule val crown = CrownEntryRule()
 
     @Test fun sameDirectionDoesNotFightCommentFocus() {
         ActivityScenario.launch(UIPreviewActivity::class.java).use { scene ->
@@ -80,17 +60,29 @@ class CommentRotaryReadingDeviceTest {
             fun waitIdle() {
                 val deadline = SystemClock.uptimeMillis() + 5000
                 var idle = false
+                var layout = ""
                 while (!idle && SystemClock.uptimeMillis() < deadline) {
-                    scene.onActivity { idle = list.hasWindowFocus() && list.childCount > 1 &&
-                        list.scrollState == RecyclerView.SCROLL_STATE_IDLE && !list.hasPendingAdapterUpdates() }
+                    scene.onActivity {
+                        // 一条长评论可能占满整个表盘，不能用同时挂载两行判定布局是否完成。
+                        val visibleRow = (0 until list.childCount).any { index ->
+                            val row = list.getChildAt(index)
+                            row.height > 0 && row.bottom > list.paddingTop &&
+                                row.top < list.height - list.paddingBottom
+                        }
+                        idle = list.hasWindowFocus() && list.isLaidOut && visibleRow &&
+                            !list.isComputingLayout && !list.isLayoutRequested &&
+                            list.scrollState == RecyclerView.SCROLL_STATE_IDLE && !list.hasPendingAdapterUpdates()
+                        if (!idle) layout = "焦点=${list.hasWindowFocus()}，行数=${list.childCount}，" +
+                            "可见=$visibleRow，滚动状态=${list.scrollState}，更新中=${list.hasPendingAdapterUpdates()}"
+                    }
                     if (!idle) SystemClock.sleep(40)
                 }
-                assertTrue("评论列表未稳定", idle)
+                assertTrue("评论列表未稳定，$layout", idle)
             }
-            fun drive(axis: Float, fallback: Boolean, spacing: Long) {
+            fun drive(axis: Float, spacing: Long) {
                 scene.onActivity { deltas.clear() }
                 repeat(7) {
-                    scene.onActivity { turn(list, axis, fallback) }
+                    scene.onActivity { crown.turn(it, axis) }
                     SystemClock.sleep(spacing)
                 }
                 waitIdle()
@@ -108,9 +100,11 @@ class CommentRotaryReadingDeviceTest {
                 assertEquals(old, list.descendantFocusability)
                 assertEquals(ViewGroup.FOCUS_AFTER_DESCENDANTS, old)
             }
-            drive(-1f, false, 300L)
-            drive(-1f, false, 20L)
-            drive(-1f, true, 300L)
+            drive(-1f, 300L)
+            drive(-1f, 20L)
+            scene.onActivity { top.requestFocus() }
+            drive(-1f, 300L)
+            scene.onActivity { assertTrue("旋转不应抢焦点", top.hasFocus()) }
             scene.onActivity {
                 val old = list.descendantFocusability
                 top.requestFocus()
@@ -121,7 +115,7 @@ class CommentRotaryReadingDeviceTest {
             }
             SystemClock.sleep(600)
             scene.onActivity { assertTrue("无输入时自动焦点不应滚动：$deltas", deltas.isEmpty()) }
-            drive(1f, false, 300L)
+            drive(1f, 300L)
             scene.onActivity {
                 // 用户主动的触摸滚动仍走 RecyclerView 原路径。
                 deltas.clear()

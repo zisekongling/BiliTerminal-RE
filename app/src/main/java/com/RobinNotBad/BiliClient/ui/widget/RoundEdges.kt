@@ -60,6 +60,8 @@ open class RoundRecyclerView @JvmOverloads constructor(
 class RoundEdges internal constructor(view: View, private val listEffect: Boolean) {
     private val mask = if (listEffect) RoundChoiceListOverlay.EdgeMask() else null
     private val viewport = RoundChoiceListOverlay.Viewport(view.paddingTop, view.paddingBottom)
+    internal var hasArcScrollbar = false
+        private set
     private var fullPage = false
     private var clipCleared = false
     private var lockedNoExpand = false
@@ -139,5 +141,6 @@ class RoundEdges internal constructor(view: View, private val listEffect: Boolea
         topFade = spec.topFade
         bottomFade = spec.bottomFade
         RoundChoiceListOverlay.syncRoundEdgeScrollbar(activity, view, root)
+        hasArcScrollbar = true
     }
 }

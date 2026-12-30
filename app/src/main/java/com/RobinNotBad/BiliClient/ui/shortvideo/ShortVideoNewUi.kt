@@ -12,7 +12,6 @@ import android.os.Looper
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -138,7 +137,6 @@ class ShortVideoNewUi(
     private val idleFill = View(root.context)
     private val idleLine = FrameLayout(root.context)
     private val arcProgress = ShortVideoArcProgressView(root.context)
-    private var rotaryAccumulated = 0f
     private val accent: Int
     private val accentLine: Int
     private var item: ShortVideoItem? = null
@@ -1580,38 +1578,6 @@ class ShortVideoNewUi(
         data.uploaderMid = current.authorMid
         activity.startActivity(Intent(activity, JumpToPlayerActivity::class.java)
             .putExtra("data", data).putExtra("download", 1))
-    }
-
-    /**
-     * 表冠事件入口：由 Activity.dispatchGenericMotionEvent 在视图树分发**之前**调用，
-     * 命中才消费。只接管编码器源（与 TutorialPagerActivity 同口径）；滚轮源的手感
-     * 由兼容模式与既有兜底统一治理，这里不重造。返回 false 时事件走原分发链，老布局不受影响。
-     */
-    fun onRotaryEvent(event: MotionEvent): Boolean {
-        if (!com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryScroll(event)) return false
-        val context = moreLayer.context
-        if (!com.RobinNotBad.BiliClient.util.RotaryScrollHelper.isRotaryEnabled(context)) return false
-        val multiple = com.RobinNotBad.BiliClient.util.RotaryScrollHelper.scrollMultiplier(
-            com.RobinNotBad.BiliClient.util.RotaryScrollHelper.RotaryPage.GENERAL
-        )
-        if (multiple <= 0f) return false
-        // 「更多」是一页放完的整屏弹层，没有可滚内容：吞掉，免得背后的信息流被滚走。
-        if (moreLayer.visibility == View.VISIBLE) return true
-        // 面板打开时表冠滚面板内容而不是换条。
-        if (state.panelVisible) {
-            val scroll = panelContent.parent as? ScrollView ?: return true
-            if (!scroll.canScrollVertically(1) && !scroll.canScrollVertically(-1)) return true
-            val dy = Math.round(
-                com.RobinNotBad.BiliClient.util.RotaryScrollHelper.rotaryDeltaPx(event, context, multiple)
-            )
-            if (dy != 0) com.RobinNotBad.BiliClient.util.RotaryScrollHelper.scrollBy(scroll, dy)
-            return true
-        }
-        val ratio = com.RobinNotBad.BiliClient.util.RotaryScrollHelper.rotaryAxisValue(event)
-        val (accumulated, steps) = ShortVideoRotaryPolicy.feed(rotaryAccumulated, ratio, multiple)
-        rotaryAccumulated = accumulated
-        if (steps != 0) host.switchVideo(steps)
-        return true
     }
 
     internal val inputOverlay: View?

@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.base
 
+import com.RobinNotBad.BiliClient.ui.crown.CrownWindow
+import com.RobinNotBad.BiliClient.ui.crown.CrownTurn
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.content.ActivityNotFoundException
@@ -17,7 +19,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.ListView
 import android.widget.RelativeLayout
 import android.widget.TextView
 
@@ -103,95 +104,48 @@ private const val ROUND_CLOCK_TOP_DP = 4f
 private const val ROUND_TITLE_GAP_DP = 3f
 
 open class BaseActivity : AppCompatActivity() {
-    /** Subpixel carry belongs to one scope, target, direction and sensitivity. */
-    private val rotaryPixels = RotaryScrollHelper.ScrollAccumulator()
+    private val crown = CrownWindow()
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) rotaryPixels.reset()
+        if (!hasFocus) crown.reset()
+    }
+
+    override fun onPause() {
+        crown.reset()
+        super.onPause()
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, ev, this)) return true
-        val isRotary = RotaryScrollHelper.isRotaryScroll(ev)
-        if (!isRotary) rotaryPixels.reset()
-        // 表冠判定/轴常量均已编译期内联、API 19+ 安全：不再卡 API 26
-        val sdkOk = true
-        val enabled = RotaryScrollHelper.isRotaryEnabled(this)
-        val pageHandles = rotaryHandledByPage()
-
-        // 分页容器可能保留可见状态的离屏子页。先锁定当前页 scope，避免焦点控件或整棵视图树搜索
-        // 先把事件交给别的页；正在编辑时仍按系统方式分发。
-        val root: View? = rotaryScrollScope() ?: window?.decorView?.rootView
-        // Only inspect editor focus for crown events. Keep single-line input on Android's path.
-        // TextView.isSingleLine() is not public before API 29; getMaxLines() is available on API 19.
-        val focused: View? = if (isRotary && root != null) root.findFocus() else null
-        val editor = focused as? android.widget.EditText
-        if (editor != null && editor.maxLines == 1) {
-            rotaryPixels.reset()
-            return super.dispatchGenericMotionEvent(ev)
-        }
-
-        // 普通页面独占消费表冠：只滚竖直目标，不再交给 super，避免水平+竖直同时滚。
-        if (RotaryScrollHelper.shouldConsumeRotaryAlone(isRotary, sdkOk, enabled, pageHandles)) {
-            val axis = RotaryScrollHelper.rotaryAxisValue(ev)
-            if (axis == 0f) {
-                rotaryPixels.reset()
-                return true
-            }
-            val direction = if (axis > 0f) -1 else 1
-            var target: View? = if (editor != null) {
-                RotaryScrollHelper.findEditorScrollTarget(root, editor, direction)
-            } else {
-                RotaryScrollHelper.findScrollTarget(root, direction)
-            }
-            val pageEdgeAllowed = editor == null
-            val atBoundary = target == null
-            if (atBoundary && pageEdgeAllowed) target = rotaryBoundaryTarget(root, direction)
-            if (target == null) {
-                rotaryPixels.reset()
-                return true
-            }
-            val page = RotaryScrollHelper.pageOfScrollTarget(target, currentRotaryPage(root))
-            val percent = RotaryScrollHelper.sensitivityPercent(page)
-            val delta = RotaryScrollHelper.rotaryDeltaPx(ev, this, percent / 100f)
-            val dy = rotaryPixels.take(editor ?: root, target, percent, delta)
-            if (dy == 0) return true
-            if (!atBoundary) {
-                RotaryScrollHelper.scrollBy(target, dy)
-            }
-            if (pageEdgeAllowed) onRotaryTargetScrolled(target, dy)
-            return true
-        }
-
-        // 非表冠事件、未开启表冠滚动或页面自行处理：走系统默认分发
-        rotaryPixels.reset()
+        if (!isFinishing && !isDestroyed && crown.dispatch(window.decorView, ev, handle = ::onCrown)) return true
         return super.dispatchGenericMotionEvent(ev)
     }
 
-    /** Optional terminal scroll target, only after normal page routing found no movable target. */
-    protected open fun rotaryBoundaryTarget(root: View?, dy: Int): View? = null
+    /** 页面只指定本次旋转的用途，不再安装第二个滚动监听。 */
+    internal open fun onCrown(turn: CrownTurn): Boolean {
+        val scope = rotaryScrollScope() ?: window.decorView
+        return turn.scroll(scope, currentRotaryPage(scope))
+    }
 
-    /** Observes one nonzero, page-owned crown movement (or its selected terminal target). */
-    protected open fun onRotaryTargetScrolled(target: View, dy: Int) {}
-
-    /** Classify the selected scope, not another attached/resumed off-screen fragment. */
+    /** 只按当前选中的页面判档，避免相邻的预加载评论页影响详情。 */
     private fun currentRotaryPage(selectedRoot: View?): RotaryScrollHelper.RotaryPage {
         for (f in supportFragmentManager.fragments) {
             if (selectedRoot != null && f.view === selectedRoot &&
-                f.javaClass.name.endsWith(".reply.ReplyFragment")
+                f is com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
             ) {
                 return RotaryScrollHelper.RotaryPage.COMMENT
             }
         }
-        return RotaryScrollHelper.pageOf(this)
+        return when (this) {
+            is com.RobinNotBad.BiliClient.activity.reply.ReplyInfoActivity -> RotaryScrollHelper.RotaryPage.COMMENT
+            is com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity,
+            is com.RobinNotBad.BiliClient.activity.dynamic.DynamicInfoActivity,
+            is com.RobinNotBad.BiliClient.activity.article.OpusInfoActivity -> RotaryScrollHelper.RotaryPage.DETAIL
+            else -> RotaryScrollHelper.RotaryPage.GENERAL
+        }
     }
 
-    /**
-     * These detail screens keep multiple pager fragments attached. The current item is
-     * authoritative even during loading or at its scroll boundary. Never use pager itself
-     * as a fallback because that would include off-screen siblings.
-     */
+    /** 详情页可能同时挂载多个子页。加载中或已经到底时也不能回退到整个分页器。 */
     protected fun selectedPagerRotaryScope(pager: ViewPager?, loading: View?): View? {
         val tutorial = findViewById<View>(R.id.text_tutorial_pager)
         if (tutorial != null && tutorial.visibility == View.VISIBLE) return tutorial
@@ -206,18 +160,6 @@ open class BaseActivity : AppCompatActivity() {
 
     /** 若页面主动限定表冠范围，只搜索此子树，到列表边界时也不滚动其他子页。 */
     protected open fun rotaryScrollScope(): View? = null
-
-    /**
-     * 这些页面自行处理表冠（缩放/换条/翻页/音量），基类让位走 super。
-     */
-    protected open fun rotaryHandledByPage(): Boolean {
-        val name = javaClass.name
-        return name.endsWith(".player.PlayerActivity") ||
-            name.endsWith(".ImageViewerActivity") ||
-            name.endsWith(".video.ShortVideoPlayerActivity") ||
-            name.endsWith(".tutorial.TutorialPagerActivity") ||
-            name.endsWith(".player.AudioPlayerActivity")
-    }
 
     @JvmField var window_width: Int = 0
     @JvmField var window_height: Int = 0
@@ -1240,7 +1182,7 @@ open class BaseActivity : AppCompatActivity() {
      * 关闭时 [ReboundMotion.observe] 直接返回，行为与之前完全一致。
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) rotaryPixels.reset()
+        crown.touch(ev)
         ReboundMotion.observe(this, ev)
         return super.dispatchTouchEvent(ev)
     }

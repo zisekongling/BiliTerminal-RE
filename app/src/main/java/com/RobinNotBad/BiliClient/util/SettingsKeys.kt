@@ -914,8 +914,23 @@ object SettingsKeys {
     /** 听歌模式常驻通知条（控制台反馈 #655），默认开。 */
     const val AUDIO_NOTIFICATION = "audio_notification"
 
-    /** 表冠滑动总开关（对齐上游 cyq114514/Re-BiliTerminal，默认 true）。 */
+    /** 表冠设置沿用已有存档键，切换方案不覆盖分页面灵敏度和独立操作。 */
     const val UI_ROTATORY_ENABLE = "ui_rotatory_enable"
+    const val CROWN_AUTO_ENABLE = "ui_rotatory_auto_enable"
+    const val CROWN_MODE = "ui_rotatory_mode"
+    const val CROWN_BASE = "ui_rotatory_base"
+    const val CROWN_SPEED = "ui_rotatory_speed"
+    const val CROWN_CALIBRATION = "ui_rotatory_calibration"
+    const val CROWN_REVERSE = "ui_rotatory_reverse"
+    const val CROWN_HAPTICS = "ui_rotatory_haptics"
+    const val CROWN_COMPAT = "ui_rotatory_compat"
+    const val CROWN_IMAGE_ZOOM = "ui_rotatory_image_zoom"
+    const val CROWN_VIDEO_ZOOM = "ui_rotatory_video_zoom"
+    const val CROWN_ZOOM_REVERSE = "ui_rotatory_zoom_reverse"
+    const val CROWN_IMAGE_STEP = "ui_rotatory_image_zoom_step"
+    const val CROWN_VIDEO_STEP = "ui_rotatory_video_zoom_step"
+    const val CROWN_SHORT_VIDEO = "ui_rotatory_short_video"
+    const val CROWN_LEGACY_PROFILE = "experimental_input_profile"
 
     /** 表冠灵敏度（详情，百分比整数 10~150，默认 100）。 */
     const val UI_ROTATORY_SENSITIVITY_DETAIL = "ui_rotatory_sensitivity_detail"

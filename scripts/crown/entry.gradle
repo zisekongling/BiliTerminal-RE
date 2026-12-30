@@ -1,0 +1,15 @@
+// 仅显式传入 -I scripts/crown/entry.gradle 时加载，不把设备模拟依赖带进 APK 和日常单测。
+allprojects { p ->
+    p.plugins.withId("com.android.application") {
+        p.android.testOptions.unitTests.includeAndroidResources = true
+        p.android.sourceSets.test.java.srcDir(p.rootProject.file("scripts/crown/tests"))
+        p.dependencies.add("testImplementation", "org.robolectric:robolectric:4.12.2")
+        p.tasks.withType(Test).configureEach {
+            if (System.getenv("ROBOLECTRIC_SDK_DIR")) {
+                systemProperty "robolectric.dependency.dir", System.getenv("ROBOLECTRIC_SDK_DIR")
+            }
+            maxHeapSize = "1400m"
+            testLogging { events "passed", "failed"; exceptionFormat "full" }
+        }
+    }
+}

@@ -174,7 +174,6 @@ object VideoCardMenu {
             }
         }
         menu.show()
-        if (Action.MULTI_SELECT in actions) menu.attachBatchRotary()
         return true
     }
 
