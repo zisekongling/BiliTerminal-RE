@@ -1,7 +1,10 @@
 package com.RobinNotBad.BiliClient.player
 
+import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
 import okhttp3.OkHttpClient
 import org.junit.Assert.*
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import java.io.Closeable
 import java.io.File
@@ -19,6 +22,13 @@ import java.util.concurrent.TimeUnit
 
 /** 真实本机 HTTP 上游 + 真实播放器回环端点；只传合成字节，不依赖外部 CDN。 */
 class DashSlowOriginTest {
+    @Before
+    @After
+    fun resetWeakNetworkState() {
+        // 代理 pump 会把合成慢速流的吞吐写进全局监控，测试间必须隔离。
+        WeakNetworkMonitor.reset()
+    }
+
     private class Origin(val name: String, val mode: String, size: Int = 49152) : Closeable {
         val data = ByteArray(size) { ((it * 37 + it / 257) % 251).toByte() }
         val ranges = CopyOnWriteArrayList<IntRange>()

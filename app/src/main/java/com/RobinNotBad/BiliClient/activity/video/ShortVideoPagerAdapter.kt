@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
@@ -42,6 +43,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
+import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
 import com.RobinNotBad.BiliClient.player.FeedMediaRelay
 import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuManager
@@ -69,6 +71,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
 
@@ -304,6 +307,12 @@ class ShortVideoPagerAdapter(
         private val playerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         private var stateJob: Job? = null
         private var playerReady = false
+        /** 弱网停滞看门狗：IJK 在半死连接下既不 onError 也不 onCompletion，必须靠位置推进判定。 */
+        private var prepareWatchdogJob: Job? = null
+        private var stallLastPosition = -1
+        private var stallLastAdvanceMs = 0L
+        private var stallAutoRecoveries = 0
+        private var stallRetryMs = 0L
         /**
          * 反馈 #454：当前这条视频是否已经因硬解起播失败回退过一次软解。
          *
@@ -1463,6 +1472,47 @@ class ShortVideoPagerAdapter(
             item.videoUrlCandidates = emptyList()
         }
 
+        private fun cancelPrepareWatchdog() {
+            prepareWatchdogJob?.cancel()
+            prepareWatchdogJob = null
+        }
+
+        /** 换条目/释放时清空看门狗预算；自动恢复路径不调它，否则预算永远耗不完。 */
+        private fun resetWatchdog() {
+            cancelPrepareWatchdog()
+            stallLastPosition = -1
+            stallLastAdvanceMs = 0L
+            stallAutoRecoveries = 0
+            stallRetryMs = 0L
+        }
+
+        /** 起播准备超时兜底：代理等上游首字节时 IJK 的 timeout 管不到回环，必须这边给上限。 */
+        private fun startPrepareWatchdog(generation: Long) {
+            cancelPrepareWatchdog()
+            prepareWatchdogJob = playerScope.launch {
+                delay(prepareTimeoutMs())
+                if (generation != feedRelay.generation || !isActive || isPrepared || startFailed || sourceLoading) {
+                    return@launch
+                }
+                if (stallAutoRecoveries >= MAX_AUTO_RECOVERIES) return@launch
+                stallAutoRecoveries++
+                stallRetryMs = SystemClock.elapsedRealtime()
+                stallLastPosition = -1
+                stallLastAdvanceMs = stallRetryMs
+                recoverPlayback("prepare timeout")
+            }
+        }
+
+        /** 自动换源重连：放弃卡死的回环代理与播放器，重新取流起播。 */
+        private fun recoverPlayback(reason: String) {
+            val item = currentItem ?: return
+            if (!isActive || sourceLoading || startFailed) return
+            Logu.w("ShortVideo", "自动恢复播放($reason) aid=${item.aid}")
+            dropPlaybackForRetry()
+            startupRecovery.reset()
+            refreshPlaybackSource(item)
+        }
+
         private fun refreshPlaybackSource(item: ShortVideoItem) {
             invalidateSource(item)
             resolvePlaybackSource(item, fresh = true)
@@ -1479,6 +1529,7 @@ class ShortVideoPagerAdapter(
 
         /** Retire only the failed native player, not the item, active page or UI settings. */
         private fun dropPlaybackForRetry(nativePrepareFailed: Boolean = false) {
+            cancelPrepareWatchdog()
             feedRelay.close()
             sourceLoading = false
             sourceRefreshPending = false
@@ -1613,6 +1664,9 @@ class ShortVideoPagerAdapter(
                 }
                 playerBridge.setOnPrepared {
                     isPrepared = true
+                    cancelPrepareWatchdog()
+                    stallLastPosition = -1
+                    stallLastAdvanceMs = SystemClock.elapsedRealtime()
                     // prepare 完成时还没有 surface（页面还没上屏，或 surface 已被摘掉）：
                     // 等它真的挂上来时要强制出一帧，否则 mediacodec 没有输出目标，起来就是黑的
                     if (textureSurface == null) needsRepaint = true
@@ -1712,6 +1766,7 @@ class ShortVideoPagerAdapter(
                         }
                     )) return
 
+                startPrepareWatchdog(feedRelay.generation)
                 playerReady = true
 
             } catch (e: Exception) {
@@ -2006,6 +2061,26 @@ class ShortVideoPagerAdapter(
                             }
                         }
                     }
+                    // 弱网停滞看门狗：半死连接下 IJK 既不 onError 也不 onCompletion，
+                    // 只有位置长时间不前进才能识别出「定在首帧/剧烈卡顿」并自动换源。
+                    if (isPrepared && isActive && !startFailed && !sourceLoading && !isSeeking &&
+                        (isPlaying || st.isBuffering)) {
+                        val now = SystemClock.elapsedRealtime()
+                        val pos = st.currentPosition.toInt()
+                        if (stallLastPosition < 0 || pos > stallLastPosition + 200) {
+                            stallLastPosition = pos
+                            stallLastAdvanceMs = now
+                            if (now - stallRetryMs >= STALL_RECOVERED_MS) stallAutoRecoveries = 0
+                        } else if (stallAutoRecoveries < MAX_AUTO_RECOVERIES &&
+                            now - stallLastAdvanceMs >= stallTimeoutMs() &&
+                            now - stallRetryMs >= RECOVERY_COOLDOWN_MS) {
+                            stallAutoRecoveries++
+                            stallRetryMs = now
+                            stallLastPosition = -1
+                            stallLastAdvanceMs = now
+                            recoverPlayback("stall@${pos}ms")
+                        }
+                    }
                     // 尺寸晚到 / 中途变化（旋转信息后到、换分辨率、onPrepared 时为 0）：
                     // 把 state 当唯一数据源，真正变化时重摆画面。这是「画面被拉伸铺满整屏」
                     // 的兜底 —— 以前 state 里的尺寸更新没有任何消费者。
@@ -2213,6 +2288,7 @@ class ShortVideoPagerAdapter(
             if (!active) cancelBarTimeout()
             if (active && newUi == null) renderBars(activity.isBottomControlVisible)
             if (active) {
+                if (playerReady && !isPrepared && !startFailed) startPrepareWatchdog(feedRelay.generation)
                 // 回滑回到这一页：它的 surface 可能已经随页面 detach 被摘掉，
                 // 这里先把画面通道补好再决定起播，否则 start() 出的是黑帧（反馈 #167）
                 ensureSurfaceReady()
@@ -2225,6 +2301,7 @@ class ShortVideoPagerAdapter(
                     danmakuManager?.resume()
                 }
             } else {
+                cancelPrepareWatchdog()
                 if (isPlaying) {
                     playerBridge.pause()
                     isPlaying = false
@@ -2241,6 +2318,7 @@ class ShortVideoPagerAdapter(
         }
 
         fun releasePlayer() {
+            resetWatchdog()
             currentItem = null
             boundItem = null
             sourceLoading = false
@@ -2312,5 +2390,32 @@ class ShortVideoPagerAdapter(
 
         /** 首帧出后再等这么久才加载弹幕，错开起播最吃 CPU/带宽的那一段。 */
         private const val DANMAKU_LOAD_DELAY_MS = 600L
+
+        /** 起播迟迟不 prepared 的兜底超时（弱网代理吊死时 IJK 不会自己报错）。 */
+        private const val PREPARE_TIMEOUT_MS = 14_000L
+
+        /** 弱网起播超时：几十 KB/s 下首段与首字节都要等，不能按正常网速掐断慢速下载。 */
+        private const val PREPARE_TIMEOUT_WEAK_MS = 35_000L
+
+        /** 播放中位置停滞多久判为卡死：短视频比长视频(30s)更早介入。 */
+        private const val STALL_TIMEOUT_MS = 12_000L
+
+        /** 弱网位置停滞超时：带宽低于码率时位置前进很慢，放宽以免误杀。 */
+        private const val STALL_TIMEOUT_WEAK_MS = 25_000L
+
+        private fun prepareTimeoutMs(): Long =
+            if (WeakNetworkMonitor.isWeakOrOffline()) PREPARE_TIMEOUT_WEAK_MS else PREPARE_TIMEOUT_MS
+
+        private fun stallTimeoutMs(): Long =
+            if (WeakNetworkMonitor.isWeakOrOffline()) STALL_TIMEOUT_WEAK_MS else STALL_TIMEOUT_MS
+
+        /** 两次自动恢复的最小间隔，避免换源也慢时反复重建播放器。 */
+        private const val RECOVERY_COOLDOWN_MS = 8_000L
+
+        /** 单条视频最多自动恢复几次；真正播起来一段后预算归还。 */
+        private const val MAX_AUTO_RECOVERIES = 2
+
+        /** 位置连续前进超过该时长即认定恢复成功，清零自动恢复预算。 */
+        private const val STALL_RECOVERED_MS = 5_000L
     }
 }

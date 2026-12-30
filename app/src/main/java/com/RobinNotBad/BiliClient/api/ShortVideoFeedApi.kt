@@ -12,6 +12,8 @@ import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
+import com.RobinNotBad.BiliClient.util.WeakNetworkPolicy
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -38,10 +40,11 @@ object ShortVideoFeedApi {
             return true
         }
 
+        val targetQn = capQualityForWeakNetwork(qn)
         val playerData = PlayerData()
         playerData.aid = item.aid
         playerData.cid = item.cid
-        playerData.qn = qn
+        playerData.qn = targetQn
 
         return try {
             PlayerApi.getVideo(playerData, false)
@@ -51,9 +54,9 @@ object ShortVideoFeedApi {
             item.qnStrList = playerData.qnStrList
             item.qnValueList = playerData.qnValueList
             item.currentQuality = playerData.servedMuxedQn.takeIf { it > 0 }
-                ?: StoryFeedQuery.pickQuality(qn, playerData.qnValueList)
-            if (item.currentQuality != qn) {
-                Logu.d(TAG, "qn=$qn 不可用，实际取到 ${item.currentQuality}")
+                ?: StoryFeedQuery.pickQuality(targetQn, playerData.qnValueList)
+            if (item.currentQuality != targetQn) {
+                Logu.d(TAG, "qn=$targetQn 不可用，实际取到 ${item.currentQuality}")
             }
             Logu.d(TAG, "Fetched video URL for aid=${item.aid}, qn=${item.currentQuality}")
             true
@@ -75,6 +78,12 @@ object ShortVideoFeedApi {
         return if (context != null) NetworkPlaybackQuality.defaultQn(context)
         else SharedPreferencesUtil.getInt(SettingsKeys.PLAY_QN, NetworkPlaybackQuality.DEFAULT_QN)
     }
+
+    private fun capQualityForWeakNetwork(qn: Int): Int = WeakNetworkPolicy.capShortVideoQuality(
+        qn = qn,
+        quality = WeakNetworkMonitor.currentQuality(),
+        recentMediaKbps = WeakNetworkMonitor.recentMediaKbps()
+    )
 
     /** 供 [StoryFeedPager] 复用的请求头。 */
     internal fun buildHeaders(cookiesOverride: String? = null): ArrayList<String> {

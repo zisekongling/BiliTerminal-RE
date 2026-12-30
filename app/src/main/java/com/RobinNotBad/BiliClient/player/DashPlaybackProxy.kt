@@ -2,6 +2,8 @@ package com.RobinNotBad.BiliClient.player
 
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
+import com.RobinNotBad.BiliClient.util.WeakNetworkPolicy
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -114,6 +116,8 @@ class DashPlaybackProxy(
         trackPlaylist(this.audio, "audio.m4a", start)
     }
     private val sockets: MutableSet<Socket> = Collections.newSetFromMap(ConcurrentHashMap())
+    /** 音视频轨共享换线冷却，避免弱网下两路轮番重连。 */
+    @Volatile private var lastCdnSwitchMs = 0L
 
 
     init {
@@ -274,7 +278,7 @@ class DashPlaybackProxy(
 
     /** 一次成功打开的上游响应：响应体从 [bodyStart] 这个绝对偏移开始（服务端可能忽略 Range 返回 200）。 */
     private inner class OpenResult(val response: Response, private val call: Call, val url: HttpUrl, val candidateHost: String,
-                                   val bodyStart: Long, val total: Long) : Closeable {
+                                   var bodyStart: Long, val total: Long) : Closeable {
         private val closed = AtomicBoolean()
         override fun close() {
             if (closed.compareAndSet(false, true)) {
@@ -512,8 +516,9 @@ class DashPlaybackProxy(
             // 未知总长时首个请求直接用客户端起点和有界终点打开上游：206 的 Content-Range 同时给出总长，
             // 响应体就是要发给播放器的正式数据，直接接着读即可，
             // 不再「1 字节探测 → 关连接 → 重新握手」白等一轮 RTT。
-            val spanEnd = endReq ?: (if (start > Long.MAX_VALUE - FIRST_FETCH_SPAN) Long.MAX_VALUE
-            else start + FIRST_FETCH_SPAN - 1)
+            val span = firstFetchSpan()
+            val spanEnd = endReq ?: (if (start > Long.MAX_VALUE - span) Long.MAX_VALUE
+            else start + span - 1)
             val opened = openWithRace("bytes=$start-$spanEnd", track, started)
             if (opened == null) {
                 write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
@@ -610,10 +615,14 @@ class DashPlaybackProxy(
         }
     }
 
+    /** 备线实测吞吐探针：已读字节在交接时直接写给播放器，不交接就随连接一起丢弃。 */
+    private class SpeedProbe(val result: OpenResult, val index: Int,
+                             val bytes: ByteArray, val count: Int, val kbps: Long)
+
     /**
-     * 低速不是断线。只有不同主机已经为同一文件、同一偏移返回可读字节，才交接连接；
-     * 备线拒绝、忽略 Range、长度不符或重定向回原节点时，原响应仍从原位置继续读。
-     * 每个候选只试一次；没有新候选时不再测速重连。真正提前 EOF 仍走外层有界重试。
+     * 低速不是断线。只有备线实测吞吐**明显高于当前线**才交接连接并拉黑旧节点；
+     * 整体弱网下所有线路都慢时保留当前仍在出数据的响应，避免每秒掐断重连反而更卡。
+     * 真正提前 EOF 仍走外层有界重试。
      */
     private fun pumpWithBackup(out: OutputStream, track: Track, start: Long,
                                end: Long, total: Long, first: OpenResult): Long {
@@ -633,26 +642,53 @@ class DashPlaybackProxy(
                 pos = result.first
                 if (!result.second || server.isClosed) return pos
 
-                var next: OpenResult? = null
+                val currentKbps = result.third
+                val thresholdKbps = DashSettings.switchKbps().toLong()
+                // 几十 KB/s 下不要求绝对达到 200KB/s，否则永远换不到更快的备线；
+                // 只要求备线绝对过得去（>=60KB/s）且明显跑赢当前线（>=2 倍且 >=50%）。
+                val minAcceptableKbps = minOf(
+                    thresholdKbps,
+                    maxOf(WeakNetworkPolicy.CRITICAL_MEDIA_KBPS, currentKbps * 2)
+                )
+                var next: SpeedProbe? = null
                 for ((index, candidate) in alternatives) {
                     if (!tried.add(candidate.host())) continue
                     val opened = openOne(candidate, "bytes=$pos-$end", track) ?: continue
                     val actualHost = opened.url.host()
-                    if ((actualHost == candidate.host() || actualHost !in tried) && opened.total == total &&
-                        opened.bodyStart == pos && opened.response.code() == 206 &&
-                        MediaRange.covers(opened.response.header("Content-Range"), pos, end, total) &&
-                        !isBlacklisted(actualHost)) {
-                        next = opened
-                        track.preferred = index
+                    if (!((actualHost == candidate.host() || actualHost !in tried) && opened.total == total &&
+                            opened.bodyStart == pos && opened.response.code() == 206 &&
+                            MediaRange.covers(opened.response.header("Content-Range"), pos, end, total) &&
+                            !isBlacklisted(actualHost))) {
+                        opened.close()
+                        continue
+                    }
+                    val probe = probeSpeed(opened, pos, end, index)
+                    // 备线须读到足够样本、绝对吞吐过得去且比当前快至少 50%，才值得付断连重连代价。
+                    if (probe != null && probe.count >= 2048 &&
+                        probe.kbps >= minAcceptableKbps &&
+                        probe.kbps >= currentKbps * 3 / 2 &&
+                        System.currentTimeMillis() - lastCdnSwitchMs >= 3000L) {
+                        next = probe
                         break
                     }
                     opened.close()
                 }
-                if (next == null) return pump(out, track, body, pos, end, current.url, false).first
+                if (next == null) {
+                    Logu.w("ijk-proxy", "$track 备线均不更快，保留当前连接继续出数据")
+                    return pump(out, track, body, pos, end, current.url, false).first
+                }
+                out.write(next.bytes, 0, next.count)
+                pos += next.count
+                lastCdnSwitchMs = System.currentTimeMillis()
+                Logu.w("ijk-proxy", "$track 备线 ${next.kbps}KB/s 胜出（当前 ${currentKbps}KB/s），交接并拉黑 ${current.url.host()}")
                 val old = current
-                current = next
+                current = next.result
+                // 测速已消费 probe.count 字节，响应体起点随之推进，避免下轮重复 skip 丢数据。
+                current.bodyStart = pos
+                track.preferred = next.index
                 old.close()
                 blacklist(old.url)
+                if (pos > end) return pos
             }
             return pos
         } finally {
@@ -660,46 +696,68 @@ class DashPlaybackProxy(
         }
     }
 
+    /** 从备线同一偏移读一小段测速，最多 8 KiB；不写 out，由调用方决定是否交接。 */
+    private fun probeSpeed(opened: OpenResult, pos: Long, end: Long, index: Int): SpeedProbe? {
+        val input = opened.response.body()?.byteStream() ?: return null
+        val max = minOf(8 * 1024L, end - pos + 1).toInt()
+        val buf = ByteArray(max)
+        val startNs = System.nanoTime()
+        var count = 0
+        while (count < max) {
+            val n = try { input.read(buf, count, max - count) } catch (_: IOException) { -1 }
+            if (n <= 0) break
+            count += n
+        }
+        val elapsedMs = maxOf(1L, (System.nanoTime() - startNs) / 1_000_000L)
+        val kbps = count * 1000L / elapsedMs / 1024L
+        return SpeedProbe(opened, index, buf, count, kbps)
+    }
+
     /**
      * 把 [body] 的字节写到 [out]，直到写满到 [endInc] 或上游提前结束。
      *
-     * 每 500ms 算一次吞吐；连续两个窗口低于阈值就返回 (pos, true) 交给调用方换 CDN。
+     * 每 500ms 算一次吞吐；连续两个窗口低于阈值就返回 (pos, true, 最近窗口 kbps) 交给调用方评估换 CDN。
      */
     private fun pump(out: OutputStream, track: Track, body: InputStream,
-                     startPos: Long, endInc: Long, url: HttpUrl, checkSpeed: Boolean): Pair<Long, Boolean> {
+                     startPos: Long, endInc: Long, url: HttpUrl, checkSpeed: Boolean): Triple<Long, Boolean, Long> {
         var pos = startPos
         val buffer = ByteArray(32768)
         val thresholdKbps = if (checkSpeed) DashSettings.switchKbps().toLong() else 0L
         var readTimeNs = 0L
         var windowBytes = 0L
         var slowStreak = 0
+        var lastKbps = 0L
         while (pos <= endInc) {
             val toRead = minOf(buffer.size.toLong(), endInc - pos + 1).toInt()
-            val readStart = if (checkSpeed) System.nanoTime() else 0L
+            val readStart = System.nanoTime()
             val n = try {
                 body.read(buffer, 0, toRead)
             } catch (e: IOException) {
                 -1
             }
             if (n <= 0) break
-            // 磁盘写入和播放器暂停导致的回环阻塞都与 CDN 速度无关。
-            if (checkSpeed) readTimeNs += System.nanoTime() - readStart
+            // 只计上游读取耗时，out.write 的回环阻塞与 CDN 速度无关。
+            readTimeNs += System.nanoTime() - readStart
             out.write(buffer, 0, n)
             pos += n
-            if (!checkSpeed) continue
             windowBytes += n
             if (readTimeNs >= 500_000_000L) {
                 val kbps = windowBytes * 1000L / (readTimeNs / 1_000_000L) / 1024L
-                if (kbps < thresholdKbps) slowStreak++ else slowStreak = 0
-                if (slowStreak >= 2 && pos <= endInc) {
-                    Logu.w("ijk-proxy", "$track 吞吐 ${kbps}KB/s 低于 ${thresholdKbps}KB/s（${url.host()}），准备换 CDN")
-                    return Pair(pos, true)
+                lastKbps = kbps
+                // 持续回报真实吞吐，即使已关闭换线测速，弱网判定仍能反映限速链路。
+                WeakNetworkMonitor.recordMediaKbps(kbps)
+                if (checkSpeed) {
+                    if (kbps < thresholdKbps) slowStreak++ else slowStreak = 0
+                    if (slowStreak >= 2 && pos <= endInc) {
+                        Logu.w("ijk-proxy", "$track 吞吐 ${kbps}KB/s 低于 ${thresholdKbps}KB/s（${url.host()}），评估换 CDN")
+                        return Triple(pos, true, kbps)
+                    }
                 }
                 readTimeNs = 0L
                 windowBytes = 0L
             }
         }
-        return Pair(pos, false)
+        return Triple(pos, false, lastKbps)
     }
 
     private fun copyPlain(body: InputStream, out: OutputStream) {
@@ -776,6 +834,9 @@ class DashPlaybackProxy(
             .followRedirects(false)
             .followSslRedirects(false)
             .dns(NetWorkUtil.Inet4Selector())
+            // 媒体流断连也要计入弱网监控；成功样本由 pump 按真实吞吐回报，
+            // 不把整段下载时长当 RTT 污染 API 的延迟统计。
+            .addInterceptor(NetWorkUtil.NetworkTelemetryInterceptor(true))
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .build()
@@ -788,6 +849,15 @@ class DashPlaybackProxy(
          * 一次请求就播完；更长的文件在这段送完后由 streamRange 续传剩余部分。
          */
         private const val FIRST_FETCH_SPAN = 4 * 1024 * 1024L
+
+        /** 按实测带宽决定单次 Range 上限：几十 KB/s 下 4MB 要下两分钟，缩短分段以控制重连损失。 */
+        private fun firstFetchSpan(): Long = when {
+            WeakNetworkMonitor.recentMediaKbps() in 0..WeakNetworkPolicy.CRITICAL_MEDIA_KBPS ->
+                512 * 1024L
+            WeakNetworkMonitor.currentQuality() == WeakNetworkPolicy.NetworkQuality.SLOW ->
+                1024 * 1024L
+            else -> FIRST_FETCH_SPAN
+        }
 
         /** PCDN 节点（B 站 backup_url 里常见 *.mcdn.bilivideo.cn）：排到普通 CDN 后面。 */
         fun isPcdn(host: String): Boolean =

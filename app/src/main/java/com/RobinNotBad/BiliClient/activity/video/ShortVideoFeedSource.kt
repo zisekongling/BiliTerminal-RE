@@ -13,6 +13,7 @@ import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoAuthorPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.VideoPreloadManager
+import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
 import com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoPreloadGate
 import java.io.IOException
 import java.util.Collections
@@ -256,7 +257,10 @@ class AuthorFeedSource(
     }
 
     private fun preloadNext() {
-        for (i in 1..preloadCount) preloadVideoUrl(currentIndex + i)
+        val allowed = VideoPreloadManager.resolveShortVideoPreloadCount(
+            preloadCount, WeakNetworkMonitor.currentQuality(), WeakNetworkMonitor.isCellular()
+        )
+        for (i in 1..allowed) preloadVideoUrl(currentIndex + i)
     }
 
     override fun resolvePlayable(item: ShortVideoItem, qn: Int): ShortVideoItem? =
