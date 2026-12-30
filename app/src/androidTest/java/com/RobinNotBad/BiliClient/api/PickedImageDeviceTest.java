@@ -122,7 +122,8 @@ public class PickedImageDeviceTest {
     }
 
     @Test public void grantedDocumentGifPreservedExactlyDespiteFalseProviderMime() throws Exception {
-        byte[] gif = Base64.decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", Base64.DEFAULT);
+        // Two differently colored frames, durations and a loop extension must survive intact.
+        byte[] gif = Base64.decode("R0lGODlhAgACAIEAAAAAAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQABgAAACwAAAAAAgACAAAIBgABCAQQEAAh+QQBBgABACwAAAAAAgACAIH/AAAAAAAAAAAAAAAIBgABCAQQEAA7", Base64.DEFAULT);
         try (FileOutputStream out = new FileOutputStream(fixture)) { out.write(gif); }
         ImageApi.PreparedImage image = ImageApi.prepareImage(testContext, DOCUMENT);
         assertEquals(1, opens);
