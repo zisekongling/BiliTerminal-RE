@@ -1057,7 +1057,7 @@ internal fun PlayerActivity.initSpeedButton() {
         true
     }
     text_newspeed.setOnClickListener { showSpeedInputDialog() }
-    findViewById<TextView>(R.id.speed_lock_hint).setOnClickListener { cancelSpeedLock(showMessage = true) }
+    findViewById<TextView>(R.id.speed_lock_hint).setOnClickListener { cancelSpeedLock(announceUnlock = true) }
     layout_speed.setOnClickListener { layout_speed.visibility = View.GONE }
     if (!isLiveMode && !speedDefaultApplied) {
         speedDefaultApplied = true
