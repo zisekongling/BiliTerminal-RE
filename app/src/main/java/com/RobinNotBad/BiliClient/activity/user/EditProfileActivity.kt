@@ -3,8 +3,6 @@ package com.RobinNotBad.BiliClient.activity.user
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.widget.ImageView
@@ -12,17 +10,16 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.api.ApiErrorText
+import com.RobinNotBad.BiliClient.api.ImageApi
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
-import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
 import com.google.android.material.card.MaterialCardView
-import java.io.ByteArrayOutputStream
 
 class EditProfileActivity : BaseActivity() {
 
@@ -118,31 +115,8 @@ class EditProfileActivity : BaseActivity() {
 
         CenterThreadPool.run {
             try {
-                val inputStream = contentResolver.openInputStream(imageUri)
-                if (inputStream == null) {
-                    runOnUiThread {
-                        isUploading = false
-                        MsgUtil.showMsg(UiText.of("无法读取图片"))
-                    }
-                    return@run
-                }
-                val bitmap: Bitmap? = BitmapFactory.decodeStream(inputStream)
-                inputStream.close()
-
-                if (bitmap == null) {
-                    runOnUiThread {
-                        isUploading = false
-                        MsgUtil.showMsg(UiText.of("无法解码图片"))
-                    }
-                    return@run
-                }
-
-                val baos = ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, baos)
-                val imageData = baos.toByteArray()
-                val fileName = "avatar_" + System.currentTimeMillis() + ".jpg"
-
-                val result = UserInfoApi.uploadAvatar(imageData, fileName)
+                val image = ImageApi.prepareAvatar(this@EditProfileActivity, imageUri)
+                val result = UserInfoApi.uploadAvatar(image.data, image.fileName)
                 val code = result.getInt("code")
                 val message = result.optString("message", "")
 
