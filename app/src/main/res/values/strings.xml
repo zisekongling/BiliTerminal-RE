@@ -5229,6 +5229,9 @@
     <string name="round_video_fit_keywords">圆屏 视频缩放 内接圆 裁角 铺满 全屏 画面大小</string>
     <string name="search_history_title">搜索历史</string>
     <string name="search_history_delete">删除此条历史</string>
+    <string name="search_history_clear_records">清空记录</string>
+    <string name="search_suggestions_title">搜索建议</string>
+    <string name="search_clear_input">清空搜索框</string>
     <string name="fav_sort_dialog_title">排序方式</string>
     <string name="fav_sort_chip_fmt">%1$s ▾</string>
     <string name="fav_search_short">搜索</string>

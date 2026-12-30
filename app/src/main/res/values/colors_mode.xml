@@ -27,4 +27,6 @@
     <!-- 压在视频 / 图片上的图标与文字：两种模式都必须是浅色（不进 notnight 覆盖） -->
     <color name="overlay_icon">#EBE0E2</color>
     <color name="overlay_text">#FFFFFF</color>
+    <!-- 搜索浮层下方露出结果区时的半透明点击遮罩（亮色覆盖见 values-notnight/colors_light.xml） -->
+    <color name="search_dropdown_scrim">#4D000000</color>
 </resources>

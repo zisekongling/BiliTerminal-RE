@@ -114,4 +114,5 @@
     <color name="overlay_fill_weak">#0A000000</color>
     <color name="overlay_stroke_weak">#26000000</color>
     <color name="overlay_text_weak">#8A000000</color>
+    <color name="search_dropdown_scrim">#20000000</color>
 </resources>

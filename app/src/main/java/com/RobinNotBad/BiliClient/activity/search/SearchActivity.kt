@@ -41,6 +41,7 @@ import com.RobinNotBad.BiliClient.adapter.SearchSuggestionsAdapter
 import com.RobinNotBad.BiliClient.api.SearchApi
 import com.RobinNotBad.BiliClient.ui.widget.RoundSearchBar
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
+import com.RobinNotBad.BiliClient.util.SearchDropdownPolicy
 import com.RobinNotBad.BiliClient.util.SearchHistoryStore
 import com.RobinNotBad.BiliClient.util.SearchKeywordCleaner
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -54,12 +55,18 @@ import java.util.Objects
 
 class SearchActivity : InstanceActivity() {
     private var lastKeyword = "≠~`"
+    private lateinit var dropdownScrim: View
+    private lateinit var historyPanel: View
+    private lateinit var suggestionsPanel: View
     private lateinit var historyRecyclerview: RecyclerView
     private lateinit var suggestionsRecyclerview: RecyclerView
 
-    /** 历史区头部（左「搜索历史」标题 + 右「清空」入口），跟着历史浮层与记录条数一起显隐。 */
+    /** 历史区头部（左「搜索历史」标题 + 右「收起」「清空记录」入口），跟着历史浮层一起显隐。 */
     private lateinit var historyHeader: View
+    private lateinit var historyCollapseButton: TextView
     private lateinit var historyClearButton: TextView
+    private lateinit var suggestionsCollapseButton: TextView
+    private lateinit var searchClearButton: ImageView
     lateinit var searchHistoryAdapter: SearchHistoryAdapter
     lateinit var searchSuggestionsAdapter: SearchSuggestionsAdapter
     lateinit var viewPager: ViewPager2
@@ -78,8 +85,17 @@ class SearchActivity : InstanceActivity() {
     /** 输入框没给排序图标让位时的 paddingStart（XML 里是 8dp），收起图标时还原成它。 */
     private var keywordPaddingStart = 0
 
+    /** 输入框没给清空图标让位时的 paddingEnd（XML 里是 8dp），收起图标时还原成它。 */
+    private var keywordPaddingEnd = 0
+
     /** 至少搜过一次才显示排序入口：还没搜索时页面上是历史记录，给「排序」没有意义。 */
     private var hasSearched = false
+
+    /** 主动收起 / 搜索交还焦点期间置位，挡住系统 clearFocus() 反弹导致的误弹历史。 */
+    private var suppressFocusDropdown = false
+
+    /** 在已有搜索结果时点击框内「清空搜索框」按钮，跳过当次 afterTextChanged 的自动弹历史。 */
+    private var suppressEmptyHistory = false
 
     private var refreshing = false
     private var searchBarAnimator: ObjectAnimator? = null
@@ -152,13 +168,25 @@ class SearchActivity : InstanceActivity() {
             searchBar = findViewById(R.id.searchbar)
             RoundSearchBar.install(this, searchBar)
             categoryStrip = PageSegmentStrip(findViewById(R.id.headerPageSegments))
+            dropdownScrim = findViewById(R.id.dropdown_scrim)
+            historyPanel = findViewById(R.id.history_panel)
+            suggestionsPanel = findViewById(R.id.suggestions_panel)
             historyRecyclerview = findViewById(R.id.history_recyclerview)
             suggestionsRecyclerview = findViewById(R.id.suggestions_recyclerview)
             // 历史区已改为每条独立圆角横条，不再给整个 RecyclerView 套大底板背景
             WearShapes.search(keywordInput, suggestionsRecyclerview)
             historyHeader = findViewById(R.id.history_header)
+            historyCollapseButton = findViewById(R.id.history_collapse_button)
             historyClearButton = findViewById(R.id.history_clear_button)
+            suggestionsCollapseButton = findViewById(R.id.suggestions_collapse_button)
+            searchClearButton = findViewById(R.id.searchClearButton)
+            keywordPaddingEnd = keywordInput.paddingEnd
+            dropdownScrim.setOnClickListener { collapseSearchPanel() }
+            historyCollapseButton.setOnClickListener { collapseSearchPanel() }
+            suggestionsCollapseButton.setOnClickListener { collapseSearchPanel() }
             historyClearButton.setOnClickListener { showClearHistoryConfirm() }
+            searchClearButton.setOnClickListener { clearKeywordInput() }
+            refreshClearButton(keywordInput.text)
             if (com.RobinNotBad.BiliClient.ui.appearance.UiStyle.isLiquid()) {
                 val topBar = findViewById<View>(R.id.top)
                 val nightMask = resources.configuration.uiMode and
@@ -179,16 +207,9 @@ class SearchActivity : InstanceActivity() {
             viewPager.isUserInputEnabled = true
 
             keywordInput.onFocusChangeListener = View.OnFocusChangeListener { _, b ->
-                if (b) {
-                    val keyword = keywordInput.text.toString()
-                    // 只有「输入框有内容 且 确实拿到了建议」才显示建议列表，
-                    // 否则会出现建议列表空白、历史记录又看不见的情况
-                    if (keyword.isEmpty() || !suggestionsEnabled || searchSuggestions.isEmpty()) {
-                        showHistoryDropdown()
-                    } else {
-                        showSuggestionsDropdown()
-                    }
-                } else {
+                if (SearchDropdownPolicy.shouldShowDropdownOnFocus(b, suppressFocusDropdown)) {
+                    showAppropriateDropdownForCurrentInput()
+                } else if (!b) {
                     hideDropdowns()
                 }
             }
@@ -229,6 +250,10 @@ class SearchActivity : InstanceActivity() {
 
                 override fun onPageSelected(position: Int) {
                     super.onPageSelected(position)
+                    // 切分类页时收起浮层（修法 A），避免跨 Tab 仍被历史盖住
+                    if (isAnyDropdownVisible()) {
+                        collapseSearchPanel()
+                    }
                     updatePageName(position)
                     categoryStrip.render(position)
                     val fragmentCurr = findCategoryFragment(position)
@@ -257,7 +282,12 @@ class SearchActivity : InstanceActivity() {
             // 首次点击输入框时，系统只会把焦点交还给输入框，不会自动拉起输入法
             // （全工程之前没有一处 showSoftInput），用户会觉得「点了没反应」。
             // 用 post 把拉起动作延后到本轮点击事件处理完之后：否则刚 grant 的焦点会被同一轮事件撤回，键盘仍然不弹。
+            // 若输入框已持有焦点但浮层被收起（例如刚在结果态点过「清空搜索框」），
+            // onFocusChange 不会再触发，这里顺带重新打开历史/建议浮层，确保历史不会「叫不出来」。
             keywordInput.setOnClickListener { v ->
+                if (!isAnyDropdownVisible()) {
+                    showAppropriateDropdownForCurrentInput()
+                }
                 v.post {
                     val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
                     imm.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
@@ -272,7 +302,12 @@ class SearchActivity : InstanceActivity() {
             // （26.11.07 线上崩溃 #230：IndexOutOfBoundsException: Index: 1, Size: 1）
             searchHistoryAdapter.setOnClickListener { position ->
                 if (position < 0 || position >= searchHistory.size) return@setOnClickListener
-                keywordInput.setText(searchHistory[position])
+                val kw = searchHistory[position]
+                keywordInput.clearComposingText()
+                keywordInput.setText(kw)
+                keywordInput.setSelection(kw.length)
+                refreshClearButton(keywordInput.text)
+                searchKeyword(kw)
             }
             val deleteHistoryItem = { position: Int ->
                 if (position in 0 until searchHistory.size) {
@@ -281,7 +316,7 @@ class SearchActivity : InstanceActivity() {
                     searchHistoryAdapter.notifyItemRemoved(position)
                     searchHistoryAdapter.notifyItemRangeChanged(position, searchHistory.size - position)
                     SearchHistoryStore.save(searchHistory)
-                    // 删空了就把「搜索历史 + 清空」头一起收掉
+                    // 删空了就把「清空记录」入口收掉（已搜索态保留头部里的「收起」）
                     refreshHistoryClearButton()
                 }
             }
@@ -289,11 +324,7 @@ class SearchActivity : InstanceActivity() {
             searchHistoryAdapter.setOnDeleteClickListener { deleteHistoryItem(it) }
             historyRecyclerview.layoutManager = CustomLinearManager(this)
             historyRecyclerview.adapter = searchHistoryAdapter
-            if (searchHistory.size > 4) {
-                historyRecyclerview.isFocusable = true
-                historyRecyclerview.isFocusableInTouchMode = true
-                historyRecyclerview.requestFocus()
-            }
+            // 首次进入（未搜索）立即显示历史浮层，保证历史记录不会消失
             showHistoryDropdown()
 
             searchSuggestions = ArrayList()
@@ -311,58 +342,78 @@ class SearchActivity : InstanceActivity() {
             suggestionsRecyclerview.layoutManager = CustomLinearManager(this)
             suggestionsRecyclerview.adapter = searchSuggestionsAdapter
 
-            if (suggestionsEnabled) {
-                keywordInput.addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
-                    override fun afterTextChanged(s: Editable) {
-                        // searchKeyword() 内部也会 setText/clearFocus，会再次回调到这里；
-                        // 不拦住就会在搜索执行过程中又发起一次建议请求
-                        if (refreshing) return
+            // 清空按钮显隐不依赖「搜索建议」开关，因此 TextWatcher 无条件注册
+            keywordInput.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable) {
+                    refreshClearButton(s)
+                    // searchKeyword() 内部也会 setText/clearFocus，会再次回调到这里；
+                    // 不拦住就会在搜索执行过程中又发起一次建议请求
+                    if (refreshing) return
 
-                        val keyword = s.toString()
+                    val keyword = s.toString()
 
-                        if (suggestionRunnable != null) {
-                            handler.removeCallbacks(suggestionRunnable!!)
-                        }
-
-                        if (keyword.isEmpty()) {
-                            runOnUiThread {
-                                if (keywordInput.hasFocus()) {
-                                    showHistoryDropdown()
-                                }
-                            }
-                        } else {
-                            // 每次输入自增代际令牌，回调只认自己那一代
-                            suggestionGeneration++
-                            val gen = suggestionGeneration
-                            suggestionRunnable = Runnable {
-                                Thread {
-                                    try {
-                                        val suggestions = SearchApi.getSearchSuggestions(keyword)
-                                        runOnUiThread {
-                                            // 过期请求直接丢弃（乱序的根因），页面已销毁也不再碰视图
-                                            if (gen != suggestionGeneration || refreshing || isFinishing || isDestroyed) return@runOnUiThread
-                                            searchSuggestions.clear()
-                                            searchSuggestions.addAll(suggestions)
-                                            searchSuggestionsAdapter.notifyDataSetChanged()
-
-                                            if (suggestions.isNotEmpty()) {
-                                                showSuggestionsDropdown()
-                                            } else {
-                                                showHistoryDropdown()
-                                            }
-                                        }
-                                    } catch (e: Exception) {
-                                        Log.e("SearchActivity", "获取搜索建议失败", e)
-                                    }
-                                }.start()
-                            }
-                            handler.postDelayed(suggestionRunnable!!, 300)
-                        }
+                    if (suggestionRunnable != null) {
+                        handler.removeCallbacks(suggestionRunnable!!)
                     }
-                })
-            }
+
+                    if (keyword.isEmpty()) {
+                        // 清空文字后立刻作废在途建议，避免旧请求返回后把建议卡片重新盖上来
+                        suggestionGeneration++
+                        searchSuggestions.clear()
+                        searchSuggestionsAdapter.notifyDataSetChanged()
+                        val skipEmptyHistory = suppressEmptyHistory
+                        suppressEmptyHistory = false
+                        runOnUiThread {
+                            if (SearchDropdownPolicy.shouldShowHistoryOnEmptyText(
+                                    hasFocus = keywordInput.hasFocus(),
+                                    suppressEmptyHistory = skipEmptyHistory,
+                                    historyEnabled = historyEnabled
+                                )
+                            ) {
+                                showHistoryDropdown()
+                            }
+                        }
+                    } else {
+                        suppressEmptyHistory = false
+                        if (!suggestionsEnabled) return
+                        // 每次输入自增代际令牌，回调只认自己那一代
+                        suggestionGeneration++
+                        val gen = suggestionGeneration
+                        suggestionRunnable = Runnable {
+                            Thread {
+                                try {
+                                    val suggestions = SearchApi.getSearchSuggestions(keyword)
+                                    runOnUiThread {
+                                        // 过期请求、刷新中、页面销毁或输入框已失焦时直接丢弃，
+                                        // 防止晚到的空建议回调强行把历史重新盖到搜索结果上
+                                        if (!SearchDropdownPolicy.shouldApplySuggestionsResult(
+                                                genMatch = gen == suggestionGeneration,
+                                                refreshing = refreshing,
+                                                pageAlive = !isFinishing && !isDestroyed,
+                                                inputHasFocus = keywordInput.hasFocus()
+                                            )
+                                        ) return@runOnUiThread
+                                        searchSuggestions.clear()
+                                        searchSuggestions.addAll(suggestions)
+                                        searchSuggestionsAdapter.notifyDataSetChanged()
+
+                                        if (suggestions.isNotEmpty()) {
+                                            showSuggestionsDropdown()
+                                        } else {
+                                            showHistoryDropdown()
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e("SearchActivity", "获取搜索建议失败", e)
+                                }
+                            }.start()
+                        }
+                        handler.postDelayed(suggestionRunnable!!, 300)
+                    }
+                }
+            })
 
             val intentKeyword = intent.getStringExtra("keyword")
             if (intentKeyword != null) {
@@ -545,12 +596,17 @@ class SearchActivity : InstanceActivity() {
      */
     private fun showSearchEgg(content: String) {
         runOnUiThread {
-            keywordInput.clearFocus()
-            keywordInput.setText("")
-            // 作废还没返回的建议请求：否则它回来会把建议卡片重新盖在页面上
+            suppressFocusDropdown = true
+            suppressEmptyHistory = false
+            // 先作废建议请求、收浮层、交还列表焦点，再清输入框并 clearFocus，
+            // 避免系统把焦点反弹回输入框导致历史面板重新弹出
             suggestionGeneration++
             if (suggestionRunnable != null) handler.removeCallbacks(suggestionRunnable!!)
             hideDropdowns()
+            focusActiveResultList()
+            keywordInput.clearFocus()
+            keywordInput.setText("")
+            keywordInput.post { suppressFocusDropdown = false }
         }
         MsgUtil.showText(UiText.of("特殊彩蛋"), content)
     }
@@ -595,27 +651,20 @@ class SearchActivity : InstanceActivity() {
                 }
             }
 
-            val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            val curFocus: View?
-            if (getCurrentFocus().also { curFocus = it } != null) {
-                manager.hideSoftInputFromWindow(curFocus!!.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
-            }
-
-            // 搜索一旦真正执行，就要收起建议面板并作废还没返回的建议请求：
-            // 否则那个请求返回后会把建议卡片重新盖在搜索结果上
+            // 搜索一旦真正执行，就要收起浮层并作废还没返回的建议请求：
+            // 否则那个请求返回后会把建议卡片或历史面板重新盖在搜索结果上
             suggestionGeneration++
             if (suggestionRunnable != null) handler.removeCallbacks(suggestionRunnable!!)
-            runOnUiThread { hideDropdowns() }
-
             hasSearched = true
-            runOnUiThread { refreshSortBar() }
+            runOnUiThread {
+                collapseSearchPanel()
+                refreshSortBar()
+            }
 
             if (Objects.equals(lastKeyword, keyword)) {
                 // 同一个词再点一次搜索也要重搜：网络刚恢复时，用户最自然的动作就是再点一下搜索。
                 // 原先这里直接短路返回，失败后只能退出搜索页重进（反馈 #364）。
                 runOnUiThread {
-                    keywordInput.clearFocus()
-                    hideDropdowns()
                     val fragmentCurr =
                         findCategoryFragment(viewPager.currentItem)
                     fragmentCurr?.retry()
@@ -623,11 +672,6 @@ class SearchActivity : InstanceActivity() {
             } else {
                 refreshing = true
                 lastKeyword = keyword
-
-                runOnUiThread {
-                    hideDropdowns()
-                    keywordInput.clearFocus()
-                }
 
                 // 开关只影响显示：关掉也照记（列表看不见，但换个开关就回来）
                 if (!searchHistory.contains(keyword)) {
@@ -753,44 +797,223 @@ class SearchActivity : InstanceActivity() {
         }
     }
 
-    /** 历史 / 建议浮层统一从这里开关（浮层盖在列表上；排序图标在搜索框内部，两者不再抢地方）。 */
+    /** 按输入框是否有内容刷新右侧「清空搜索框」按钮（独立于搜索建议开关）。 */
+    private fun refreshClearButton(text: CharSequence?) {
+        if (!::searchClearButton.isInitialized || !::keywordInput.isInitialized) return
+        applyClearIconVisible(SearchDropdownPolicy.shouldShowClearButton(text))
+    }
+
+    /**
+     * 清空图标显隐 + 动态调整输入框 `paddingEnd`，避免文字穿到 `×` 图标下面。
+     * 只改 `paddingEnd`，保留 [applySortIconVisible] 维护的 `paddingStart`。
+     */
+    private fun applyClearIconVisible(visible: Boolean) {
+        searchClearButton.visibility = if (visible) View.VISIBLE else View.GONE
+        val paddingEnd = if (visible) ToolsUtil.dp2px(CLEAR_ICON_SLOT_DP) else keywordPaddingEnd
+        if (keywordInput.paddingEnd != paddingEnd) {
+            keywordInput.setPaddingRelative(
+                keywordInput.paddingStart,
+                keywordInput.paddingTop,
+                paddingEnd,
+                keywordInput.paddingBottom
+            )
+        }
+    }
+
+    /**
+     * 点击搜索框内「清空搜索框」（×）按钮：
+     * - 绝不触碰本地搜索历史（清空全部历史只走头部「清空记录」+ 二次确认）；
+     * - 已搜索态只清文字不强弹整屏历史（保留下方视频可读），同时拉起软键盘方便重输；
+     * - 未搜索态（首次进入）照常显示历史浮层。
+     */
+    private fun clearKeywordInput() {
+        suggestionGeneration++
+        suggestionRunnable?.let { handler.removeCallbacks(it) }
+        searchSuggestions.clear()
+        searchSuggestionsAdapter.notifyDataSetChanged()
+
+        val suppressHistory = SearchDropdownPolicy.shouldSuppressHistoryAfterClear(hasSearched)
+        suppressEmptyHistory = suppressHistory
+        keywordInput.clearComposingText()
+        keywordInput.setText("")
+        keywordInput.setSelection(0)
+        refreshClearButton(keywordInput.text)
+
+        if (suppressHistory) {
+            hideDropdowns()
+            // 确保输入焦点留在框内方便继续打字；下次再点输入框仍可手动叫出历史
+            if (!keywordInput.hasFocus()) {
+                suppressFocusDropdown = true
+                keywordInput.requestFocus()
+                keywordInput.post { suppressFocusDropdown = false }
+            }
+        } else {
+            showHistoryDropdown()
+        }
+        keywordInput.post {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(keywordInput, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    /** 主动收起历史/建议浮层并关闭软键盘，同时把焦点安全交还给当前结果列表。 */
+    private fun collapseSearchPanel() {
+        suppressFocusDropdown = true
+        suppressEmptyHistory = false
+        suggestionGeneration++
+        suggestionRunnable?.let { handler.removeCallbacks(it) }
+
+        val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val curFocus = currentFocus ?: keywordInput
+        manager.hideSoftInputFromWindow(curFocus.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
+
+        hideDropdowns()
+        focusActiveResultList()
+        if (keywordInput.hasFocus()) {
+            keywordInput.clearFocus()
+        }
+        keywordInput.post { suppressFocusDropdown = false }
+    }
+
+    /** 把焦点交给当前分类的结果列表，防止 clearFocus() 找不到候选者反弹回输入框。 */
+    private fun focusActiveResultList() {
+        val fragmentCurr = findCategoryFragment(viewPager.currentItem)
+        val rv = fragmentCurr?.view?.findViewById<View>(R.id.recyclerView) ?: return
+        rv.isFocusable = true
+        rv.isFocusableInTouchMode = true
+        rv.requestFocus()
+    }
+
+    private fun isAnyDropdownVisible(): Boolean {
+        if (!::historyPanel.isInitialized || !::suggestionsPanel.isInitialized) return false
+        return historyPanel.visibility == View.VISIBLE || suggestionsPanel.visibility == View.VISIBLE
+    }
+
+    /** 按当前输入内容决定打开建议还是历史（只有有内容且确实拿到建议才显示建议）。 */
+    private fun showAppropriateDropdownForCurrentInput() {
+        val keyword = keywordInput.text.toString()
+        if (keyword.isEmpty() || !suggestionsEnabled || searchSuggestions.isEmpty()) {
+            showHistoryDropdown()
+        } else {
+            showSuggestionsDropdown()
+        }
+    }
+
+    /**
+     * 按修法 A 动态限制浮层高度：
+     * - 未搜索过（`!hasSearched`）或容器尚未完成测量：传 `0` 取消限高，保证历史完整显示不压成 0px；
+     * - 已搜索过：限制为搜索栏下方可用高度的 52%，露出 dimmed 结果区供点遮罩收起。
+     */
+    private fun applyDropdownMaxHeight(panel: View) {
+        val lp = panel.layoutParams as? ConstraintLayout.LayoutParams ?: return
+        val containerHeight = viewPager.height - searchBar.height
+        val minPx = ToolsUtil.dp2px(DROPDOWN_MIN_HEIGHT_DP)
+        val maxPx = SearchDropdownPolicy.computeDropdownMaxHeightPx(
+            containerHeightPx = containerHeight,
+            hasSearched = hasSearched,
+            minPx = minPx
+        )
+        val targetMax = if (maxPx == SearchDropdownPolicy.UNSET_MAX_HEIGHT) 0 else maxPx
+        lp.constrainedHeight = true
+        if (lp.matchConstraintMaxHeight != targetMax) {
+            lp.matchConstraintMaxHeight = targetMax
+            panel.layoutParams = lp
+        }
+    }
+
+    /** 确保浮层弹出时搜索栏在屏内可见，避免浮层锚在滚走的搜索栏底下。 */
+    private fun ensureSearchBarVisible() {
+        if (!::searchBar.isInitialized) return
+        if (!searchBarVisible || searchBar.visibility != View.VISIBLE || searchBar.translationY != 0f) {
+            searchBarAnimator?.cancel()
+            searchBarAnimator = null
+            searchBarVisible = true
+            searchBar.translationY = 0f
+            searchBar.visibility = View.VISIBLE
+        }
+    }
+
+    /** 历史 / 建议浮层统一从这里开关（修法 A：包裹高度 + 已搜索态限高 + 防误触遮罩）。 */
     private fun showHistoryDropdown() {
+        if (!::historyPanel.isInitialized || !::suggestionsPanel.isInitialized) return
         // 开关关掉只是历史区不显示，记录仍在本地（26.11.23 起「关闭」= 隐藏，不再清空）
         if (!historyEnabled) {
-            historyRecyclerview.visibility = View.GONE
-            suggestionsRecyclerview.visibility = View.GONE
-            refreshHistoryClearButton()
+            hideDropdowns()
             return
         }
-        historyRecyclerview.visibility = View.VISIBLE
+        ensureSearchBarVisible()
+        suggestionsPanel.visibility = View.GONE
         suggestionsRecyclerview.visibility = View.GONE
+        historyPanel.visibility = View.VISIBLE
+        historyRecyclerview.visibility = View.VISIBLE
+        historyRecyclerview.isFocusable = true
+        historyRecyclerview.isFocusableInTouchMode = true
+        applyDropdownMaxHeight(historyPanel)
+        dropdownScrim.visibility = if (hasSearched) View.VISIBLE else View.GONE
         refreshHistoryClearButton()
+        // 首次测量前 viewPager.height 可能为 0，布局完成后再补算一次限高
+        if (viewPager.height <= 0) {
+            viewPager.post {
+                if (!isFinishing && !isDestroyed && historyPanel.visibility == View.VISIBLE) {
+                    applyDropdownMaxHeight(historyPanel)
+                }
+            }
+        }
     }
 
     private fun showSuggestionsDropdown() {
+        if (!::historyPanel.isInitialized || !::suggestionsPanel.isInitialized) return
+        ensureSearchBarVisible()
+        historyPanel.visibility = View.GONE
         historyRecyclerview.visibility = View.GONE
+        historyRecyclerview.isFocusable = false
+        historyRecyclerview.isFocusableInTouchMode = false
+        suggestionsPanel.visibility = View.VISIBLE
         suggestionsRecyclerview.visibility = View.VISIBLE
+        applyDropdownMaxHeight(suggestionsPanel)
+        dropdownScrim.visibility = if (hasSearched) View.VISIBLE else View.GONE
         refreshHistoryClearButton()
     }
 
     private fun hideDropdowns() {
-        historyRecyclerview.visibility = View.GONE
-        suggestionsRecyclerview.visibility = View.GONE
+        if (::historyPanel.isInitialized) historyPanel.visibility = View.GONE
+        if (::suggestionsPanel.isInitialized) suggestionsPanel.visibility = View.GONE
+        if (::dropdownScrim.isInitialized) dropdownScrim.visibility = View.GONE
+        if (::historyRecyclerview.isInitialized) {
+            historyRecyclerview.visibility = View.GONE
+            historyRecyclerview.isFocusable = false
+            historyRecyclerview.isFocusableInTouchMode = false
+        }
+        if (::suggestionsRecyclerview.isInitialized) {
+            suggestionsRecyclerview.visibility = View.GONE
+        }
         refreshHistoryClearButton()
     }
 
     /**
-     * 「清空」入口跟着历史浮层与记录条数走：只有历史浮层在显示、且确实有记录时才露出来。
-     *
-     * 早于历史加载（`searchHistory` 还没初始化）或控件还没 inflate 时直接跳过——
-     * `showHistoryDropdown()` 在 `asyncInflate` 里比历史读取更早被调用。
+     * 刷新历史区头部（「搜索历史 + 收起 + 清空记录」）：
+     * - 「清空记录」只在历史面板显示且确实有记录时出现；
+     * - 已搜索态即使暂无历史记录，仍保留头部里的「收起」按钮以便退出。
      */
     private fun refreshHistoryClearButton() {
         if (!::historyClearButton.isInitialized || !::searchHistory.isInitialized) return
-        val show = historyEnabled && historyRecyclerview.visibility == View.VISIBLE && searchHistory.isNotEmpty()
-        val vis = if (show) View.VISIBLE else View.GONE
-        if (::historyHeader.isInitialized) historyHeader.visibility = vis
-        historyClearButton.visibility = vis
+        val panelVisible = ::historyPanel.isInitialized && historyPanel.visibility == View.VISIBLE
+        val hasItems = searchHistory.isNotEmpty()
+        val showHeader = SearchDropdownPolicy.shouldShowHistoryHeader(
+            historyEnabled = historyEnabled,
+            panelVisible = panelVisible,
+            hasHistoryItems = hasItems,
+            hasSearched = hasSearched
+        )
+        val showClear = SearchDropdownPolicy.shouldShowHistoryClearButton(
+            historyEnabled = historyEnabled,
+            panelVisible = panelVisible,
+            hasHistoryItems = hasItems
+        )
+        if (::historyHeader.isInitialized) {
+            historyHeader.visibility = if (showHeader) View.VISIBLE else View.GONE
+        }
+        historyClearButton.visibility = if (showClear) View.VISIBLE else View.GONE
     }
 
     /** 清空全部搜索记录前的二次确认（26.11.11 反馈 #123：一键清空，多选不在本批范围）。 */
@@ -945,9 +1168,9 @@ class SearchActivity : InstanceActivity() {
     }
 
     private fun requestFragmentFocus() {
-        // 输入框已经持有焦点时就不要再抢：键盘弹出会改变布局并触发列表滚动回调，
-        // 而滚动回调（onScrolled）每次都会走到这里，把刚拉起的键盘又顶掉
-        if (keywordInput.hasFocus()) return
+        // 输入框已经持有焦点或浮层仍在显示时就不要再抢：键盘弹出会改变布局并触发列表滚动回调，
+        // 而滚动回调（onScrolled）每次都会走到这里，把刚拉起的键盘或浮层顶掉
+        if (keywordInput.hasFocus() || isAnyDropdownVisible()) return
         val fragmentCurr = findCategoryFragment(viewPager.currentItem)
         if (fragmentCurr != null) {
             fragmentCurr.refresh()
@@ -966,5 +1189,14 @@ class SearchActivity : InstanceActivity() {
          * 图标显示时输入框的 `paddingStart` 要撑到这么宽，收起时还原成 XML 里的 8dp。
          */
         const val SORT_ICON_SLOT_DP = 38f
+
+        /**
+         * 清空图标在搜索框右侧占掉的横向宽度：35dp 搜索按钮区 + 26dp 清空图标 + 3dp 间隙。
+         * 图标显示时输入框的 `paddingEnd` 撑到这么宽，收起时还原成 XML 里的 8dp。
+         */
+        const val CLEAR_ICON_SLOT_DP = 64f
+
+        /** 已搜索态浮层限高的下限（dp），确保超小屏上仍能露出头部与至少一条历史。 */
+        const val DROPDOWN_MIN_HEIGHT_DP = 72f
     }
 }

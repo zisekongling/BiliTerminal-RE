@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 搜索框内的「清空搜索框」图标：API 21+ 正本，随主题正文色着色。
+     API 19/20 兜底见 res/drawable/icon_clear_input.xml，两份要一起改。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?android:attr/colorForeground">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M6.4,19L5,17.6L10.6,12L5,6.4L6.4,5L12,10.6L17.6,5L19,6.4L13.4,12L19,17.6L17.6,19L12,13.4L6.4,19Z" />
+</vector>

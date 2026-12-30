@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 搜索浮层头部「收起」按钮的向上折叠箭头：16dp，走「着色」路线。
+     API 19/20 兜底用 @color/text_primary，API 21+ 正本在 res/drawable-v21/icon_collapse_up.xml；
+     按钮本身再按需要用 app:drawableTint="?attr/colorPrimary" 着主色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="@color/text_primary">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M7.4,15.4L6,14L12,8L18,14L16.6,15.4L12,10.8L7.4,15.4Z" />
+</vector>

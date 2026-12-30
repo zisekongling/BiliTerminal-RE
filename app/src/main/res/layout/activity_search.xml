@@ -18,85 +18,184 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/headerPageSegments" />
 
-    <!-- 搜索历史区的「搜索历史 + 清空」同行头：跟着历史浮层一起显隐（逻辑在 SearchActivity），
-         有历史记录才出现，点了走 TerminalDialog 二次确认。
-         刻意不设 focusable：它一抢焦点就会触发输入框的 onFocusChange(b=false)、
-         历史浮层连同自己一起被隐藏，点击会落到空处。 -->
+    <!-- 修法 A：结果已加载且浮层展开时，在浮层下方露出 dimmed 结果区；点击遮罩即收起浮层防误触。
+         刻意不设 focusable：点遮罩走 click 收起逻辑，避免误触发输入框焦点回调。 -->
+    <View
+        android:id="@+id/dropdown_scrim"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/search_dropdown_scrim"
+        android:clickable="true"
+        android:focusable="false"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/searchbar" />
+
+    <!-- 搜索历史包裹面板（修法 A）：随内容高度包裹并在已搜索态由代码限高，
+         避免历史较少时透明区域拉满全屏吞噬下方视频的点击与滑动。
+         面板自身 clickable=true、focusable=false，拦住卡片间隙点击但不抢输入框焦点。 -->
     <LinearLayout
-        android:id="@+id/history_header"
+        android:id="@+id/history_panel"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurface"
+        android:clickable="true"
+        android:focusable="false"
+        android:orientation="vertical"
+        android:visibility="gone"
+        app:layout_constrainedHeight="true"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/searchbar"
+        app:layout_constraintVertical_bias="0.0"
+        tools:visibility="visible">
+
+        <!-- 搜索历史区的「搜索历史 + 收起 + 清空记录」同行头：
+             刻意不设 focusable，避免点击时抢焦点触发输入框 onFocusChange(false)。 -->
+        <LinearLayout
+            android:id="@+id/history_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+            android:layout_marginTop="4dp"
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="6dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/history_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/search_history_title"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="@dimen/text_caption"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/history_collapse_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:drawablePadding="1dp"
+                android:focusable="false"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:text="@string/btn_menu_more_collapse"
+                android:textAppearance="@style/TextAppearance.ReBili.SegmentedLabel"
+                android:textColor="?attr/colorPrimary"
+                android:textSize="12sp"
+                app:drawableStartCompat="@drawable/icon_collapse_up"
+                app:drawableTint="?attr/colorPrimary" />
+
+            <TextView
+                android:id="@+id/history_clear_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="false"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:text="@string/search_history_clear_records"
+                android:textAppearance="@style/TextAppearance.ReBili.SegmentedLabel"
+                android:textColor="?attr/colorPrimary"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:visibility="visible" />
+        </LinearLayout>
+
+        <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+            android:id="@+id/history_recyclerview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="4dp"
+            android:clipToPadding="false"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:paddingVertical="2dp"
+            tools:itemCount="3"
+            tools:listitem="@layout/cell_search_history_bar" />
+    </LinearLayout>
+
+    <!-- 搜索建议包裹面板（修法 A）：同样随内容高度包裹并受限高，头部提供显式「收起」。 -->
+    <LinearLayout
+        android:id="@+id/suggestions_panel"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
-        android:layout_marginTop="4dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="6dp"
-        android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@+id/searchbar"
-        tools:visibility="visible">
-
-        <TextView
-            android:id="@+id/history_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/search_history_title"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="@dimen/text_caption"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/history_clear_button"
-            android:textAppearance="@style/TextAppearance.ReBili.SegmentedLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:clickable="true"
-            android:focusable="false"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
-            android:text="@string/uitext_searchactivity_009"
-            android:textColor="?attr/colorPrimary"
-            android:textSize="12sp"
-            android:visibility="gone"
-            tools:visibility="visible" />
-    </LinearLayout>
-
-    <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
-        android:id="@+id/history_recyclerview"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
-        android:layout_marginTop="2dp"
-        android:layout_marginBottom="4dp"
-        android:clipToPadding="false"
-        android:focusable="true"
-        android:focusableInTouchMode="true"
-        android:paddingVertical="2dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@+id/history_header"
-        tools:itemCount="3"
-        tools:listitem="@layout/cell_search_history_bar" />
-
-    <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
-        android:id="@+id/suggestions_recyclerview"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
-        android:layout_marginVertical="3dp"
-        android:paddingVertical="2dp"
+        android:layout_marginTop="3dp"
         android:background="@drawable/background_searchhistory"
+        android:clickable="true"
+        android:focusable="false"
+        android:orientation="vertical"
         android:visibility="gone"
+        app:layout_constrainedHeight="true"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/searchbar"
-        tools:itemCount="4"
-        tools:listitem="@layout/cell_choose" />
+        app:layout_constraintVertical_bias="0.0">
+
+        <LinearLayout
+            android:id="@+id/suggestions_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="2dp">
+
+            <TextView
+                android:id="@+id/suggestions_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/search_suggestions_title"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="@dimen/text_caption"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/suggestions_collapse_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:drawablePadding="1dp"
+                android:focusable="false"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:text="@string/btn_menu_more_collapse"
+                android:textAppearance="@style/TextAppearance.ReBili.SegmentedLabel"
+                android:textColor="?attr/colorPrimary"
+                android:textSize="12sp"
+                app:drawableStartCompat="@drawable/icon_collapse_up"
+                app:drawableTint="?attr/colorPrimary" />
+        </LinearLayout>
+
+        <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+            android:id="@+id/suggestions_recyclerview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingVertical="2dp"
+            tools:itemCount="4"
+            tools:listitem="@layout/cell_choose" />
+    </LinearLayout>
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/searchbar"
@@ -149,6 +248,24 @@
             app:layout_constraintBottom_toBottomOf="@+id/keywordInput"
             app:layout_constraintStart_toStartOf="@+id/keywordInput"
             app:layout_constraintTop_toTopOf="@+id/keywordInput"
+            tools:visibility="visible" />
+
+        <!-- 清空搜索框按钮（P1a）：仅在输入框有文字时出现，紧挨放大镜左侧，
+             避免与历史区「清空记录」撞名；右边内边距由 applyClearIconVisible 动态调整。 -->
+        <ImageView
+            android:id="@+id/searchClearButton"
+            android:layout_width="26dp"
+            android:layout_height="0dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/search_clear_input"
+            android:focusable="false"
+            android:padding="5dp"
+            android:scaleType="fitCenter"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@+id/keywordInput"
+            app:layout_constraintEnd_toStartOf="@+id/search"
+            app:layout_constraintTop_toTopOf="@+id/keywordInput"
+            app:srcCompat="@drawable/icon_clear_input"
             tools:visibility="visible" />
 
         <View
