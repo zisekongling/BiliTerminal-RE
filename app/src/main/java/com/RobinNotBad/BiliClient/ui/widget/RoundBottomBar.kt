@@ -59,8 +59,60 @@ object RoundBottomBar {
     private val appliedInset = WeakHashMap<View, Int>()
     private val faded = WeakHashMap<View, Boolean>()
     private val installed = WeakHashMap<View, Boolean>()
-    private val compacted = WeakHashMap<View, Boolean>()
+    private val compacted = WeakHashMap<View, String>()
     private val fixedLineBox = WeakHashMap<TextView, Boolean>()
+
+    private fun compactSignature(view: View): String = buildString {
+        if (view is TextView) {
+            append(view.visibility).append(':').append(view.text).append(';')
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i)
+                if (child is TextView) {
+                    append(child.id).append('=').append(child.visibility).append(':').append(child.text).append(';')
+                }
+            }
+        }
+    }
+
+    private fun maybeCompact(activity: BaseActivity, bar: View) {
+        if (!WatchChrome.isTight(activity)) return
+        if (bar !is ViewGroup && bar !is TextView) return
+        val sig = compactSignature(bar)
+        if (compacted[bar] == sig) return
+        compacted[bar] = sig
+        if (bar is ViewGroup) {
+            compactTextButtons(bar)
+        } else if (bar is TextView) {
+            compactSingleTextButton(bar)
+        }
+    }
+
+    private fun compactSingleTextButton(child: TextView) {
+        // TextView 未显式设置 minHeight 时 getter 返回 -1（不是 0）；先归零再套策略，
+        // 否则默认状态会被当成“非正数不处理”，整条收字分支被跳过。
+        val target = RoundBottomBarPolicy.compactedMinHeightPx(
+            child.minHeight.coerceAtLeast(0),
+            child.layoutParams?.height == ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        // TextView.minHeight 与 View.minimumHeight 是两个独立字段：前者是 TextView
+        // 自己排版用的最小行高（XML android:minHeight 写的那个），只改后者不生效。
+        if (child.minHeight != target) child.minHeight = target
+        if (child.minimumHeight != target) child.minimumHeight = target
+        if (target == 0) {
+            child.includeFontPadding = false
+            // 主题字体的额外行距仍会被 TextView 算进 wrap_content 高度；
+            // 单行按钮不需要它，留着就是底栏下方那截无名留白。
+            child.setLineSpacing(0f, 1f)
+            val padV = (2f * child.resources.displayMetrics.density).toInt()
+            if (child.paddingTop != padV || child.paddingBottom != padV) {
+                child.setPadding(child.paddingLeft, padV, child.paddingRight, padV)
+            }
+            WatchChrome.fitSingleLine(child)
+            WatchChrome.trimCompactHeight(child)
+            fixedLineBox[child] = true
+        }
+    }
 
     /**
      * 圆屏底栏去掉「宽屏档」给纯文字按钮多加的最小高度（26.12.15 反馈：横向能显示后仍觉底栏虚高）。
@@ -77,29 +129,7 @@ object RoundBottomBar {
         for (i in 0 until bar.childCount) {
             val child = bar.getChildAt(i)
             if (child !is TextView) continue
-            // TextView 未显式设置 minHeight 时 getter 返回 -1（不是 0）；先归零再套策略，
-            // 否则默认状态会被当成“非正数不处理”，整条收字分支被跳过。
-            val target = RoundBottomBarPolicy.compactedMinHeightPx(
-                child.minHeight.coerceAtLeast(0),
-                child.layoutParams?.height == ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            // TextView.minHeight 与 View.minimumHeight 是两个独立字段：前者是 TextView
-            // 自己排版用的最小行高（XML android:minHeight 写的那个），只改后者不生效。
-            if (child.minHeight != target) child.minHeight = target
-            if (child.minimumHeight != target) child.minimumHeight = target
-            if (target == 0) {
-                child.includeFontPadding = false
-                // 主题字体的额外行距仍会被 TextView 算进 wrap_content 高度；
-                // 单行按钮不需要它，留着就是底栏下方那截无名留白。
-                child.setLineSpacing(0f, 1f)
-                val padV = (2f * child.resources.displayMetrics.density).toInt()
-                if (child.paddingTop != padV || child.paddingBottom != padV) {
-                    child.setPadding(child.paddingLeft, padV, child.paddingRight, padV)
-                }
-                WatchChrome.fitSingleLine(child)
-                WatchChrome.trimCompactHeight(child)
-                fixedLineBox[child] = true
-            }
+            compactSingleTextButton(child)
         }
     }
 
@@ -148,19 +178,14 @@ object RoundBottomBar {
      * 只处理圆屏；方屏直接返回。可以在 `onCreate` 里调（内部等布局完成再算），重复调用无副作用。
      */
     fun inset(activity: BaseActivity, bar: View) {
-        val tight = WatchChrome.isTight(activity)
-        // 紧凑化只做一次：fitSingleLine / trimCompactHeight 都会 requestLayout，
-        // 若跟着 compute（onLayoutChange）反复执行，会在「布局 → 再请求布局」之间打转，
-        // 多选栏切换时表现为按钮一直 isLayoutRequested、自动化等待布局稳定超时。
-        if (tight && bar is ViewGroup && compacted[bar] != true) {
-            compactTextButtons(bar)
-            compacted[bar] = true
-        }
+        // 按可见子项的文案+可见性签名做紧凑化：文案动态变更会重算，相同签名不重复 requestLayout。
+        maybeCompact(activity, bar)
         if (!isRound(activity)) return
         val orig = originals.getOrPut(bar) {
             intArrayOf(bar.paddingLeft, bar.paddingTop, bar.paddingRight, bar.paddingBottom)
         }
         val compute = compute@{
+            maybeCompact(activity, bar)
             // 收回动画压到零高时没有可用的弦宽，不要把这一帧写成永久的全宽 padding。
             if (bar.width <= 0 || bar.height <= 0) return@compute
             val screenW = activity.screen_width
@@ -173,59 +198,84 @@ object RoundBottomBar {
             val loc = IntArray(2)
             bar.getLocationOnScreen(loc)
             var textLines = 0
-            val group = bar as? ViewGroup ?: return@compute
-            val horizontalBaselineAligned =
-                (group as? LinearLayout)?.let {
-                    it.orientation == LinearLayout.HORIZONTAL && it.isBaselineAligned
-                } == true
-            for (i in 0 until group.childCount) {
-                val c = group.getChildAt(i)
-                if (c.visibility != View.VISIBLE || c !is TextView) continue
+            if (bar is TextView) {
+                if (bar.visibility != View.VISIBLE) return@compute
                 val autoSized =
-                    TextViewCompat.getAutoSizeTextType(c) != TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE
-                when (
-                    RoundBottomBarPolicy.verticalBoundsMode(
-                        fixedLineBox = fixedLineBox[c] == true,
-                        autoSized = autoSized,
-                        horizontalBaselineAligned = horizontalBaselineAligned
-                    )
-                ) {
-                    RoundBottomBarPolicy.VerticalBoundsMode.BAR_CONTENT_BOX -> {
-                        // 紧凑行的求弦只依赖栏身位置；即使上轮把所有按钮压成零宽，也能重新恢复。
-                        // 自动缩字的行框会随可用宽度变高变矮：padding 一变，行框跟着变，
-                        // 再算出的安全 padding 又反向变回去（实测在 136/138px 之间每帧振荡）。
-                        // 这类按钮已被 trimCompactHeight 定成「封顶字号」的单行高度；
-                        // 栏又是按最高子项 + 上下 padding 的 wrap_content，所以直接取整栏的
-                        // 内容盒上下沿最稳。不能取子 View 的 top/bottom：横向 LinearLayout 按
-                        // baseline 对齐，字号一缩 top 就在 4px/7px 间跳（实测），反馈环仍在；
-                        // 也不能用 totalPadding*（居中会让它随当前字号反向变化）。
-                        val boxTop = loc[1] + bar.paddingTop
-                        val boxBottom = loc[1] + bar.height - bar.paddingBottom
-                        minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, boxTop.toFloat()),
-                            halfWidthAtY(screenW, screenH, boxBottom.toFloat()))
+                    TextViewCompat.getAutoSizeTextType(bar) != TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE
+                val fixedHeight = (bar.layoutParams?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT) > 0
+                if (fixedLineBox[bar] == true || autoSized || fixedHeight) {
+                    val boxTop = loc[1] + bar.paddingTop
+                    val boxBottom = loc[1] + bar.height - bar.paddingBottom
+                    minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, boxTop.toFloat()),
+                        halfWidthAtY(screenW, screenH, boxBottom.toFloat()))
+                    textLines++
+                } else {
+                    val layout = bar.layout ?: return@compute
+                    if (layout.lineCount <= 0) return@compute
+                    val top = loc[1] + bar.totalPaddingTop - bar.scrollY
+                    for (line in 0 until layout.lineCount) {
+                        val lineTop = top + layout.getLineTop(line)
+                        val lineBottom = top + layout.getLineBottom(line)
+                        minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, lineTop.toFloat()),
+                            halfWidthAtY(screenW, screenH, lineBottom.toFloat()))
                         textLines++
                     }
-                    RoundBottomBarPolicy.VerticalBoundsMode.VIEW_BOUNDS -> {
-                        // 固定高度自动缩字按钮（如更新页 44dp MaterialButton）：
-                        // 其自身 top/bottom 不受缩字影响，避免动态 lineTop/lineBottom 引发振荡。
-                        if (c.height <= 0) continue
-                        val viewTop = loc[1] + c.top
-                        val viewBottom = loc[1] + c.bottom
-                        minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, viewTop.toFloat()),
-                            halfWidthAtY(screenW, screenH, viewBottom.toFloat()))
-                        textLines++
-                    }
-                    RoundBottomBarPolicy.VerticalBoundsMode.LINE_BOX -> {
-                        if (c.width <= 0 || c.height <= 0) continue
-                        val layout = c.layout ?: continue
-                        if (layout.lineCount <= 0) continue
-                        val top = loc[1] + c.top + c.totalPaddingTop - c.scrollY
-                        for (line in 0 until layout.lineCount) {
-                            val lineTop = top + layout.getLineTop(line)
-                            val lineBottom = top + layout.getLineBottom(line)
-                            minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, lineTop.toFloat()),
-                                halfWidthAtY(screenW, screenH, lineBottom.toFloat()))
+                }
+            } else {
+                val group = bar as? ViewGroup ?: return@compute
+                val horizontalBaselineAligned =
+                    (group as? LinearLayout)?.let {
+                        it.orientation == LinearLayout.HORIZONTAL && it.isBaselineAligned
+                    } == true
+                for (i in 0 until group.childCount) {
+                    val c = group.getChildAt(i)
+                    if (c.visibility != View.VISIBLE || c !is TextView) continue
+                    val autoSized =
+                        TextViewCompat.getAutoSizeTextType(c) != TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE
+                    when (
+                        RoundBottomBarPolicy.verticalBoundsMode(
+                            fixedLineBox = fixedLineBox[c] == true,
+                            autoSized = autoSized,
+                            horizontalBaselineAligned = horizontalBaselineAligned
+                        )
+                    ) {
+                        RoundBottomBarPolicy.VerticalBoundsMode.BAR_CONTENT_BOX -> {
+                            // 紧凑行的求弦只依赖栏身位置；即使上轮把所有按钮压成零宽，也能重新恢复。
+                            // 自动缩字的行框会随可用宽度变高变矮：padding 一变，行框跟着变，
+                            // 再算出的安全 padding 又反向变回去（实测在 136/138px 之间每帧振荡）。
+                            // 这类按钮已被 trimCompactHeight 定成「封顶字号」的单行高度；
+                            // 栏又是按最高子项 + 上下 padding 的 wrap_content，所以直接取整栏的
+                            // 内容盒上下沿最稳。不能取子 View 的 top/bottom：横向 LinearLayout 按
+                            // baseline 对齐，字号一缩 top 就在 4px/7px 间跳（实测），反馈环仍在；
+                            // 也不能用 totalPadding*（居中会让它随当前字号反向变化）。
+                            val boxTop = loc[1] + bar.paddingTop
+                            val boxBottom = loc[1] + bar.height - bar.paddingBottom
+                            minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, boxTop.toFloat()),
+                                halfWidthAtY(screenW, screenH, boxBottom.toFloat()))
                             textLines++
+                        }
+                        RoundBottomBarPolicy.VerticalBoundsMode.VIEW_BOUNDS -> {
+                            // 固定高度自动缩字按钮（如更新页 44dp MaterialButton）：
+                            // 其自身 top/bottom 不受缩字影响，避免动态 lineTop/lineBottom 引发振荡。
+                            if (c.height <= 0) continue
+                            val viewTop = loc[1] + c.top
+                            val viewBottom = loc[1] + c.bottom
+                            minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, viewTop.toFloat()),
+                                halfWidthAtY(screenW, screenH, viewBottom.toFloat()))
+                            textLines++
+                        }
+                        RoundBottomBarPolicy.VerticalBoundsMode.LINE_BOX -> {
+                            if (c.width <= 0 || c.height <= 0) continue
+                            val layout = c.layout ?: continue
+                            if (layout.lineCount <= 0) continue
+                            val top = loc[1] + c.top + c.totalPaddingTop - c.scrollY
+                            for (line in 0 until layout.lineCount) {
+                                val lineTop = top + layout.getLineTop(line)
+                                val lineBottom = top + layout.getLineBottom(line)
+                                minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, lineTop.toFloat()),
+                                    halfWidthAtY(screenW, screenH, lineBottom.toFloat()))
+                                textLines++
+                            }
                         }
                     }
                 }
@@ -237,8 +287,10 @@ object RoundBottomBar {
             val side = sidePaddingPx(bar)
             val left = maxOf(side, (safeLeft - loc[0]).toInt()).coerceAtLeast(0)
             val right = maxOf(side, (loc[0] + bar.width - safeRight).toInt()).coerceAtLeast(0)
+            val topPad = if (bar is TextView) bar.paddingTop else orig[1]
+            val bottomPad = if (bar is TextView) bar.paddingBottom else orig[3]
             if (bar.paddingLeft != left || bar.paddingRight != right) {
-                bar.setPadding(left, orig[1], right, orig[3])
+                bar.setPadding(left, topPad, right, bottomPad)
                 // compute() 可能由 onLayoutChange 触发（此时父布局正在 layout 中），
                 // 直接 requestLayout 会被本次遍历吞掉，子控件仍停在旧 padding 的位置。
                 bar.post { bar.requestLayout() }

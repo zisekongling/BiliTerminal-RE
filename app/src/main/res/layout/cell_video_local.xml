@@ -23,7 +23,7 @@
              声明完全失效，行高由每张图自身比例决定（同 cell_video_list.xml 的问题） -->
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/linearLayout"
-            android:paddingVertical="14dp"
+            android:paddingVertical="6dp"
             android:paddingHorizontal="12dp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

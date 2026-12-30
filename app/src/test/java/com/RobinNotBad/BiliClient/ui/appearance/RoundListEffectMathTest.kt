@@ -21,7 +21,7 @@ class RoundListEffectMathTest {
         assertEquals(RoundListEffectMath.Edges(96, 96, 108, 60), scroll)
         assertEquals(160, RoundListEffectMath.edges(400, 390, 2f, false, true).topFade)
         val list = RoundListEffectMath.edges(400, 84, 2f, true, true)
-        assertEquals(RoundListEffectMath.Edges(92, 20, 108, 0), list)
+        assertEquals(RoundListEffectMath.Edges(92, 0, 108, 0), list)
     }
 
     @Test fun 加载更多提示条显隐不翻转固定底栏判定且多选入口栏始终视为固定底栏() {

@@ -355,7 +355,15 @@ public class ShortVideoBarsTest {
                     errors.add(label + "：隐藏顶栏点击未打开菜单");
                 }
                 scene.onActivity(a -> {
-                    if (opened[0] != 1 || shown(a, bar)) errors.add(label + "：隐藏顶栏点击误触其他控件");
+                    if (opened[0] != 1) {
+                        errors.add(label + "：隐藏顶栏点击未准确触发菜单");
+                    } else if (!newUi && shown(a, bar)) {
+                        errors.add(label + "：隐藏顶栏点击误触其他控件");
+                    } else if (newUi && (shown(a, R.id.shortNewMoreLayer) || shown(a, R.id.shortNewPanel))) {
+                        // 新版顶栏回菜单会先 pause()，ShortVideoOverlayState 约定暂停必须展开 shortNewControls；
+                        // 这里只允许控制层显露，仍严禁误触更多层或详情/评论面板。
+                        errors.add(label + "：隐藏顶栏点击误触其他控件");
+                    }
                 });
             } finally {
                 scene.onActivity(a -> a.menuClick = original.get());
