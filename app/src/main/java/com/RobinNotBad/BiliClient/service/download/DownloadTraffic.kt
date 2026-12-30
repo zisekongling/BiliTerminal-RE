@@ -13,7 +13,9 @@ internal class DownloadTraffic(
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     companion object {
-        const val DEFAULT_CONNECTIONS = 6
+        const val UNLIMITED = 0
+        const val DEFAULT_CONNECTIONS = 64
+        const val MAX_PARALLEL_TASKS = 10
         private const val MIN_DELAY_MS = 1_000L
         private const val MAX_DELAY_MS = 300_000L
         private const val DEFAULT_DELAY_MS = 15_000L
@@ -24,12 +26,23 @@ internal class DownloadTraffic(
         )
         private val gmt = TimeZone.getTimeZone("GMT")
         private val repeatedSpaces = Regex(" +")
-        fun limit(value: Int) = value.coerceIn(1, 64)
+
+        /** 0 或负数统一表示不限总连接数；正数按用户输入保留，不再强制封顶 64。 */
+        fun limit(value: Int): Int = if (value <= 0) UNLIMITED else value
     }
 
     class Plan(connections: Int, parallel: Int, requested: Int) {
-        val tasks = parallel.coerceIn(1, minOf(10, limit(connections)))
-        val split = requested.coerceIn(1, limit(connections) / tasks)
+        private val cap = limit(connections)
+        val tasks = if (cap == UNLIMITED) {
+            parallel.coerceIn(1, MAX_PARALLEL_TASKS)
+        } else {
+            parallel.coerceIn(1, minOf(MAX_PARALLEL_TASKS, cap))
+        }
+        val split = if (cap == UNLIMITED) {
+            requested.coerceAtLeast(1)
+        } else {
+            requested.coerceIn(1, (cap / tasks).coerceAtLeast(1))
+        }
     }
 
     @Volatile private var deadline: Long? = null

@@ -1718,12 +1718,31 @@ class SettingGroupActivity : RefreshListActivity() {
             SettingsKeys.DOWNLOAD_AUTO_RECONNECT,
             true
         )
+        input(
+            getString(R.string.download_max_reconnects),
+            getString(R.string.download_max_reconnects_desc),
+            SettingsKeys.DOWNLOAD_MAX_RECONNECTS,
+            "input_int",
+            com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings.DEFAULT_MAX_RECONNECTS.toString()
+        ) { text ->
+            text.toIntOrNull()?.let {
+                SharedPreferencesUtil.putInt(
+                    SettingsKeys.DOWNLOAD_MAX_RECONNECTS,
+                    com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings.clampMaxReconnects(it)
+                )
+            }
+        }
         input(getString(R.string.aria2_split), getString(R.string.aria2_split_desc), SettingsKeys.ARIA2_SPLIT, "input_int", "5")
 
         input(getString(R.string.download_connections), getString(R.string.download_connections_desc),
             SettingsKeys.DOWNLOAD_CONNECTIONS, "input_int", DownloadTraffic.DEFAULT_CONNECTIONS.toString()) { text ->
-            text.toIntOrNull()?.let {
-                SharedPreferencesUtil.putInt(SettingsKeys.DOWNLOAD_CONNECTIONS, DownloadTraffic.limit(it))
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) {
+                SharedPreferencesUtil.putInt(SettingsKeys.DOWNLOAD_CONNECTIONS, DownloadTraffic.UNLIMITED)
+            } else {
+                trimmed.toIntOrNull()?.let {
+                    SharedPreferencesUtil.putInt(SettingsKeys.DOWNLOAD_CONNECTIONS, DownloadTraffic.limit(it))
+                }
             }
         }
         title(getString(R.string.smart_cache))

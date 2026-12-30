@@ -442,10 +442,12 @@
     <string name="aria2_enable_desc">启用后将使用多线程高速下载引擎，支持视频、音频和图片文件的快速下载。</string>
     <!-- 断线自动重连（26.12.09）：单文件失败后原地重连续传，断网时等网络恢复 -->
     <string name="download_auto_reconnect">断线自动重连</string>
-    <string name="download_auto_reconnect_desc">下载中断后自动重连并从断点续传；断网时最多等 60 秒网络恢复，连续失败 4 次后停止。</string>
+    <string name="download_auto_reconnect_desc">下载中断后自动重连并从断点续传；断网时最多等 60 秒，有新数据落盘时自动重置重试次数。</string>
+    <string name="download_max_reconnects">任务最大重连次数</string>
+    <string name="download_max_reconnects_desc">1–20，默认 6。连续无进展超过此次数后停止；有新数据落盘会自动归零重新计数。</string>
 
     <string name="download_connections">总连接上限</string>
-    <string name="download_connections_desc">1–64，默认 6。按并行视频数平分，下一轮下载生效。设置过高容易触发限流。</string>
+    <string name="download_connections_desc">默认 64；填 0 或留空表示不限总连接数。按并行视频数平分，下一轮下载生效。提示：手表端并发过高易触发 412/429 风控限流、OOM 或句柄耗尽。</string>
     <string name="aria2_split">分片数</string>
     <string name="aria2_split_desc">单个文件下载时使用的分片数量，默认5。提高分片数可加速下载但会增加服务器负载</string>
 

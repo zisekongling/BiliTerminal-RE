@@ -15,21 +15,75 @@ package com.RobinNotBad.BiliClient.service.download
 object DownloadUrlCandidates {
 
     /**
+     * 劣质 P2P / PCDN 节点黑名单（参考 `ScottSloan/Bili23-Downloader` 的 `CDN.filter()`）。
+     * 只匹配主机名，绝不拿整条 URL 做子串匹配，避免误杀查询参数。
+     */
+    private val BLACKLIST_HOSTS = listOf(
+        "mcdn",
+        "pcdn",
+        "szbdyd.com",
+        "mountaintoys.cn",
+        "upos-sz-mirror14b.bilivideo.com",
+        "nexusedgeio.com",
+        "ahdohpiechei.com",
+    )
+
+    /** 判断某条 URL 的主机名是否命中劣质节点黑名单。 */
+    @JvmStatic
+    fun isBlacklisted(url: String?): Boolean {
+        val host = DownloadHostHealth.extractHost(url)
+        if (host.isEmpty()) return false
+        return BLACKLIST_HOSTS.any { host.contains(it) }
+    }
+
+    /** 过滤黑名单节点；如果全部被过滤，则兜底退回原列表（劣质链接也好过没有链接）。 */
+    @JvmStatic
+    fun filterPreferred(urls: Collection<String>?): List<String> {
+        if (urls.isNullOrEmpty()) return emptyList()
+        val deduped = LinkedHashSet<String>()
+        for (url in urls) {
+            if (url.isNotEmpty()) deduped.add(url)
+        }
+        if (deduped.isEmpty()) return emptyList()
+        val filtered = deduped.filterNot { isBlacklisted(it) }
+        return if (filtered.isNotEmpty()) filtered else deduped.toList()
+    }
+
+    /** 去重保序，并把正在冷却的节点整体挪到末尾（只降权、不丢弃）。 */
+    @JvmStatic
+    fun prioritizeHealthy(urls: Collection<String>?): List<String> {
+        if (urls.isNullOrEmpty()) return emptyList()
+        val healthy = ArrayList<String>()
+        val cooling = ArrayList<String>()
+        val seen = HashSet<String>()
+        for (url in urls) {
+            if (url.isEmpty() || !seen.add(url)) continue
+            if (DownloadHostHealth.isCooling(url)) {
+                cooling.add(url)
+            } else {
+                healthy.add(url)
+            }
+        }
+        healthy.addAll(cooling)
+        return healthy
+    }
+
+    /**
      * 组装候选线路。
      *
-     * 规则：去掉空串与重复项；主线路排第一（它是 B 站给的默认节点）；**没有主线路时**
-     * 备用线路仍然可用（音频用的是用户自选地址时，主线路可能为空）。
+     * 规则：去掉空串与重复项；过滤 PCDN/MCDN 等劣质节点（全被过滤时兜底保留原列表）；
+     * 主线路排第一（它是 B 站给的默认节点）；**没有主线路时**备用线路仍然可用；
+     * 冷却中的节点会被挪到末尾。
      */
     @JvmStatic
     fun of(primary: String?, backups: Collection<String>?): List<String> {
-        val candidates = ArrayList<String>()
-        if (!primary.isNullOrEmpty()) candidates.add(primary)
+        val raw = ArrayList<String>()
+        if (!primary.isNullOrEmpty()) raw.add(primary)
         if (backups != null) {
             for (backup in backups) {
-                if (backup.isNullOrEmpty()) continue
-                if (!candidates.contains(backup)) candidates.add(backup)
+                if (backup.isNotEmpty()) raw.add(backup)
             }
         }
-        return candidates
+        return prioritizeHealthy(filterPreferred(raw))
     }
 }

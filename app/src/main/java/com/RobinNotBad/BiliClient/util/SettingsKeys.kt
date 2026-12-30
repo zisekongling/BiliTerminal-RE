@@ -431,6 +431,8 @@ object SettingsKeys {
     const val DEV_DOWNLOAD_OLD = "dev_download_old"
     /** 断线自动重连（默认开，26.12.09）：读取点见 service/download/DownloadReconnectSettings。 */
     const val DOWNLOAD_AUTO_RECONNECT = "download_auto_reconnect"
+    /** 任务级最大重连次数（1–20，默认 6）：有新数据落盘时自动归零。 */
+    const val DOWNLOAD_MAX_RECONNECTS = "download_max_reconnects"
     const val DOWNLOAD_CONNECTIONS = "download_connections"
     const val ARIA2_SPLIT = "aria2_split"
     const val CACHE_QUICK_MODE = "cache_quick_mode"

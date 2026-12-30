@@ -67,4 +67,51 @@ class DownloadUrlCandidatesTest {
         assertTrue(DownloadUrlCandidates.of(null, null).isEmpty())
         assertTrue(DownloadUrlCandidates.of("", listOf("", "")).isEmpty())
     }
+
+    @Test
+    fun `过滤 PCDN 和 MCDN 节点并只匹配主机名`() {
+        DownloadHostHealth.reset()
+        val result = DownloadUrlCandidates.of(
+            "https://xy111.mcdn.bilivideo.cn/v.m4s",
+            listOf(
+                "https://upos-sz-mirror14b.bilivideo.com/v.m4s",
+                "https://upos-sz-mirror08c.bilivideo.com/v.m4s?tag=pcdn"
+            )
+        )
+        assertEquals(listOf("https://upos-sz-mirror08c.bilivideo.com/v.m4s?tag=pcdn"), result)
+    }
+
+    @Test
+    fun `全部命中黑名单时兜底退回原列表`() {
+        DownloadHostHealth.reset()
+        val result = DownloadUrlCandidates.of(
+            "https://a.mcdn.bilivideo.cn/v.m4s",
+            listOf("https://b.szbdyd.com/v.m4s")
+        )
+        assertEquals(
+            listOf("https://a.mcdn.bilivideo.cn/v.m4s", "https://b.szbdyd.com/v.m4s"),
+            result
+        )
+    }
+
+    @Test
+    fun `连续失败节点冷却降权到末尾且到期恢复`() {
+        var now = 1_000L
+        val oldClock = DownloadHostHealth.clockMs
+        DownloadHostHealth.clockMs = { now }
+        DownloadHostHealth.reset()
+        try {
+            val bad = "https://bad.bilivideo.com/a.m4s"
+            val good = "https://good.bilivideo.com/a.m4s"
+            DownloadHostHealth.reportFailure(bad)
+            DownloadHostHealth.reportFailure(bad)
+            assertTrue(DownloadHostHealth.isCooling(bad))
+            assertEquals(listOf(good, bad), DownloadUrlCandidates.of(bad, listOf(good)))
+            now += DownloadHostHealth.COOLDOWN_MS
+            assertEquals(listOf(bad, good), DownloadUrlCandidates.of(bad, listOf(good)))
+        } finally {
+            DownloadHostHealth.clockMs = oldClock
+            DownloadHostHealth.reset()
+        }
+    }
 }

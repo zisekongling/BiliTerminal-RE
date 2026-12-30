@@ -107,4 +107,28 @@ class DownloadReconnectBudgetTest {
         assertEquals(8_000L, DownloadReconnectPolicy.delayFor(budget.consumeReconnect()))
         assertFalse(budget.canReconnect(true, DownloadPathSpec.ERR_NETWORK, 0))
     }
+
+    @Test
+    fun `有新数据落盘时自动归零重连配额`() {
+        val budget = DownloadReconnectBudget()
+        repeat(5) { budget.consumeReconnect() }
+        assertEquals(5, budget.usedReconnects)
+        // 无进展（0 或未超过基准）不会归零
+        budget.onProgress(0L)
+        assertEquals(5, budget.usedReconnects)
+        // 落盘 68MB：视为有新进展，配额归零
+        budget.onProgress(68_566_260L, "video")
+        assertEquals(0, budget.usedReconnects)
+        assertTrue(budget.canReconnect(true, DownloadPathSpec.ERR_NETWORK, 0))
+        // 同样大小再报一次不会再次归零
+        budget.consumeReconnect()
+        budget.onProgress(68_566_260L, "video")
+        assertEquals(1, budget.usedReconnects)
+        // 视频流基准已记录为 68MB，再切换更小的音频流同样能触发归零
+        budget.onProgress(68_566_260L, "video")
+        assertEquals(1, budget.usedReconnects)
+        budget.consumeReconnect()
+        budget.onProgress(2_000_000L, "audio")
+        assertEquals(0, budget.usedReconnects)
+    }
 }

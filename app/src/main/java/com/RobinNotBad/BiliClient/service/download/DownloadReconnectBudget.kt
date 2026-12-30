@@ -30,12 +30,28 @@ class DownloadReconnectBudget(
     private val lock = Any()
     private var reconnects = 0
     private var offlineWaitedMs = 0L
+    private val baselineBytes = HashMap<String, Long>()
 
     /** 已用掉的重连次数。 */
     val usedReconnects: Int get() = synchronized(lock) { reconnects }
 
     /** 已用掉的断网等待时长。 */
     val usedOfflineWaitMs: Long get() = synchronized(lock) { offlineWaitedMs }
+
+    /**
+     * 记录已落盘的字节数（参考 Bili23-Downloader `_retry_baseline_size`）：
+     * 按文件 [key] 独立比较，避免视频流下完后音频流因体积更小而永远无法触发配额归零。
+     */
+    fun onProgress(downloadedBytes: Long, key: String = "") {
+        if (downloadedBytes <= 0L) return
+        synchronized(lock) {
+            val previous = baselineBytes[key] ?: 0L
+            if (downloadedBytes > previous) {
+                baselineBytes[key] = downloadedBytes
+                reconnects = 0
+            }
+        }
+    }
 
     /**
      * 这次失败该不该原地重连：开关开着、次数没用完、失败是网络类、HTTP 状态值得重发。
@@ -61,7 +77,7 @@ class DownloadReconnectBudget(
     }
 
     companion object {
-        /** 整条任务最多重连几次（不含首次尝试）：首次 + 6 次重连 = 7 次机会。 */
+        /** 整条任务连续无进展时最多重连几次（不含首次尝试）：首次 + 6 次重连 = 7 次机会。 */
         const val MAX_RECONNECTS = 6
     }
 }

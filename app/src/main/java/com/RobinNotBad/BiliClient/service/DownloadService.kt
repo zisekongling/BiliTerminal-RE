@@ -37,6 +37,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressMath
 import com.RobinNotBad.BiliClient.service.download.DownloadStreamTransfer
 import com.RobinNotBad.BiliClient.service.download.DownloadAudioSelection
+import com.RobinNotBad.BiliClient.service.download.DownloadHostHealth
 import com.RobinNotBad.BiliClient.service.download.DownloadUrlCandidates
 import com.RobinNotBad.BiliClient.service.download.DownloadSegmentMerger
 import com.RobinNotBad.BiliClient.service.download.DownloadSegmentPlan
@@ -846,7 +847,9 @@ class DownloadService : Service() {
     private fun runDownloadSection(downloadSection: DownloadSection): Boolean {
         groupedNotices.begin(downloadSection.partCount > 0)
         reconnectBudgets[downloadSection.id] = if (downloadSection.partCount > 0)
-            DownloadReconnectBudget(maxReconnects = 0) else DownloadReconnectBudget()
+            DownloadReconnectBudget(maxReconnects = 0)
+        else
+            DownloadReconnectBudget(maxReconnects = DownloadReconnectSettings.getMaxReconnects())
         try {
             return runDownloadSectionLocked(downloadSection)
         } finally {
@@ -1497,7 +1500,12 @@ class DownloadService : Service() {
         resumeTag: String? = null, taskBudget: DownloadReconnectBudget? = null
     ): Int {
         val budget = taskBudget ?: reconnectBudgets[sectionId]
-        val available = urls.filter { it.isNotEmpty() }.ifEmpty { listOf("") }
+        val rawAvailable = urls.filter { it.isNotEmpty() }
+        val available = if (rawAvailable.isEmpty()) {
+            listOf("")
+        } else {
+            DownloadUrlCandidates.prioritizeHealthy(DownloadUrlCandidates.filterPreferred(rawAvailable))
+        }
         val candidates = budget?.candidates(available) ?: available
         var lastResult = DownloadPathSpec.ERR_NETWORK
         for ((index, url) in candidates.withIndex()) {
@@ -1512,6 +1520,11 @@ class DownloadService : Service() {
                 val ready = awaitCooldown(sectionId)
                 if (ready != DownloadPathSpec.NORMAL) return ready
                 lastResult = downFileOnce(url, file, sectionId, baseProgress, endProgress, resumeTag, taskBudget)
+                if (lastResult == DownloadPathSpec.NORMAL) {
+                    DownloadHostHealth.reportSuccess(url)
+                } else if (lastResult == DownloadPathSpec.ERR_NETWORK || lastResult == ERR_REJECTED) {
+                    DownloadHostHealth.reportFailure(url)
+                }
                 if (budget?.deferNetworkFailure == true) {
                     if (lastResult == ERR_LIMITED) recordFailReason(sectionId, getString(R.string.text_download_cooling))
                     // 分片线程未退出时保留 ERR_ABANDON，不能把它重新排队写同一文件。
@@ -1798,6 +1811,10 @@ class DownloadService : Service() {
                 url, file, client, headers, totalSize,
                 sectionId, baseProgress, endProgress, resumeTag, outcome, attempts
             )
+            // 参考 Bili23-Downloader：本次尝试确实有新数据落盘时，把任务级重连配额归零
+            if (budget != null && file.isFile) {
+                budget.onProgress(file.length(), file.absolutePath)
+            }
             if (budget == null || !budget.canReconnect(autoReconnect, result, outcome.httpStatus)) {
                 if (result == DownloadPathSpec.ERR_NETWORK && budget != null && budget.usedReconnects > 0) {
                     Logu.e("DownloadService", "任务已重连 ${budget.usedReconnects} 次仍未成功，放弃：${file.name}")
@@ -1951,9 +1968,11 @@ class DownloadService : Service() {
                 // 续传请求必须落在 206 且总长对得上：200 说明服务端忽略了 Range（整份文件重发），
                 // 总长对不上说明这条线路给的是另一个文件。两种都不能接着写，关掉响应、清空、重发一次。
                 val rangeTotal = httpSession.contentRangeTotal(response)
+                val freshEtag = LegacyMediaDownload.strongEtag(response.header("ETag"))
+                val etagMismatch = savedRecord?.etag != null && freshEtag != null && freshEtag != savedRecord.etag
                 if (!DownloadResumePolicy.canAppend(response.code(), savedRecord?.total, knownTotal,
                         startBytes, rangeTotal, response.header("Content-Range"), response.body()?.contentLength() ?: -1L) ||
-                    (savedRecord?.etag?.let { it != response.header("ETag") } == true)) {
+                    etagMismatch) {
                     Logu.w("DownloadService", "续传不可用（HTTP ${response.code()}，总长 $rangeTotal），改为从头下载：${file.name}")
                     try { response.close() } catch (_: Exception) {}
                     if (!resetFile(file)) return DownloadPathSpec.ERR_FILE
@@ -2081,7 +2100,13 @@ class DownloadService : Service() {
                     headers.add("Range"); headers.add(range)
                     headers.add("If-Range"); headers.add(validator)
                 }
-                NetWorkUtil.get(url, headers)
+                val reqBuilder = okhttp3.Request.Builder().url(url).get()
+                var i = 0
+                while (i + 1 < headers.size) {
+                    reqBuilder.addHeader(headers[i], headers[i + 1])
+                    i += 2
+                }
+                httpSession.downloadClient().newCall(reqBuilder.build()).execute()
             },
             onHttpError = { code, retryAfter ->
                 httpSession.traffic.observe(code, retryAfter)
@@ -2332,21 +2357,23 @@ class DownloadService : Service() {
     }
 
     /**
-     * 下载单个分片（最多重试 3 次）。
+     * 下载单个分片（参考 Bili23-Downloader：最多重试 5 次，有字节推进不计入重试次数）。
      *
      * 起点取 [SegmentSharedState.progress] 里"本片已落盘字节"，而不是固定从分片起点开始：
      * 续传（存档里记着的进度）与同一次运行内的失败重试都从那里接着写，
-     * 已经写进文件的字节不再重下一遍。因此这里**不再**把失败尝试的字节回滚计数——
-     * 那些字节确实在文件里，老实现回滚是因为它重试时从分片起点整片重算。
+     * 已经写进文件的字节不再重下一遍。
      */
     private fun downloadSegment(url: String, file: File, client: okhttp3.OkHttpClient,
                                 headers: ArrayList<String>, start: Long, end: Long, idx: Int,
                                 sectionId: Long,
                                 shared: SegmentSharedState) {
         val segmentTotal = end - start + 1
-        val limit = if (reconnectBudgets[sectionId]?.deferNetworkFailure == true) 1 else 3
+        val limit = if (reconnectBudgets[sectionId]?.deferNetworkFailure == true) 1 else 5
+        val maxRounds = 64
         var attempts = 0
-        while (attempts < limit && started && !shared.anyFailed.get() && !isPaused(sectionId) && !shared.aborted.get()) {
+        var rounds = 0
+        while (attempts < limit && rounds < maxRounds && started && !shared.anyFailed.get() && !isPaused(sectionId) && !shared.aborted.get()) {
+            rounds++
             if (httpSession.traffic.remainingMs() > 0) {
                 shared.limited.set(true)
                 shared.anyFailed.set(true)
@@ -2426,7 +2453,7 @@ class DownloadService : Service() {
                 ok = false
                 // 分片失败原因必须留痕：不看日志的话，"服务端忽略 Range / 区间对不上"
                 // 只表现为"多线程慢、退回单连接"，根本查不出来。
-                if (attempts == limit - 1) {
+                if (written == 0L && attempts == limit - 1) {
                     Logu.e("DownloadService", "分片 $idx（$from-$end）$limit 次尝试失败：${e.message}")
                 }
             } finally {
@@ -2436,9 +2463,13 @@ class DownloadService : Service() {
                 // 字节已在循环里逐块计入 totalDownloaded / progress，这里不能再加一次
                 return
             }
-            attempts++
             // Range 被判不可用或整体已中止时，重试没有任何意义
             if (shared.rangeUnsupported.get() || shared.aborted.get()) break
+            // 参考 Bili23-Downloader：本轮确实推进了断点就不耗重试次数，直接带新 Range 续传
+            if (written > 0L) {
+                continue
+            }
+            attempts++
             if (attempts < limit) {
                 try {
                     Thread.sleep(DownloadReconnectPolicy.delayFor(attempts) + idx * 100L)

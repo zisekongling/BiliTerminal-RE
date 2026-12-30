@@ -5,9 +5,13 @@ import org.junit.Test
 
 class DownloadTrafficTest {
     @Test fun 队列与分片共享上限() {
-        assertEquals(6, DownloadTraffic.DEFAULT_CONNECTIONS)
-        assertEquals(64, DownloadTraffic.Plan(100, 1, 100).split)
-        assertEquals(1, DownloadTraffic.Plan(0, 10, 0).tasks)
+        assertEquals(64, DownloadTraffic.DEFAULT_CONNECTIONS)
+        assertEquals(100, DownloadTraffic.Plan(100, 1, 100).split)
+        assertEquals(10, DownloadTraffic.Plan(0, 10, 128).tasks)
+        assertEquals(128, DownloadTraffic.Plan(0, 10, 128).split)
+        assertEquals(DownloadTraffic.UNLIMITED, DownloadTraffic.limit(0))
+        assertEquals(DownloadTraffic.UNLIMITED, DownloadTraffic.limit(-5))
+        assertEquals(128, DownloadTraffic.limit(128))
         for (cap in 1..64) for (parallel in 1..10) for (requested in 1..64) {
             val plan = DownloadTraffic.Plan(cap, parallel, requested)
             assertTrue(plan.split in 1..requested)

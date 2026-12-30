@@ -376,6 +376,8 @@ object SettingsIndex {
             item(group, "aria2", R.string.aria2_enable, R.string.settingtext_settingsindex_021, SettingsKeys.ARIA2_ENABLED, "下载引擎")
             item(group, "legacy_downloader", R.string.settingtext_settinggroupactivity_052, R.string.settingtext_settingsindex_022, SettingsKeys.DEV_DOWNLOAD_OLD)
             item(group, "reconnect", R.string.download_auto_reconnect, R.string.download_auto_reconnect_desc, SettingsKeys.DOWNLOAD_AUTO_RECONNECT)
+            item(group, "max_reconnects", R.string.download_max_reconnects, R.string.download_max_reconnects_desc,
+                SettingsKeys.DOWNLOAD_MAX_RECONNECTS, "重试次数 自动重连 断线")
             item(group, "split", R.string.aria2_split, R.string.settingtext_settingsindex_025, SettingsKeys.ARIA2_SPLIT)
             item(group, "connections", R.string.download_connections, R.string.download_connections_desc,
                 SettingsKeys.DOWNLOAD_CONNECTIONS, "并发 线程数")

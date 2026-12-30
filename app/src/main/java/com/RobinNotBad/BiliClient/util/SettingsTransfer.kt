@@ -181,7 +181,11 @@ object SettingsTransfer {
             FolderPagePrefs.ENABLE, FolderPagePrefs.AUTO_REFRESH)
         enum(d, SettingsKeys.CACHE_SORT_FIELD, "manual", "name", "time", "size", "duration")
         enum(d, SettingsKeys.CACHE_DEFAULT_QUALITY, "highest", "64", "16", "audio_only", "dialog")
-        int(d, SettingsKeys.DOWNLOAD_CONNECTIONS) { it in 1..64 }
+        int(d, SettingsKeys.DOWNLOAD_CONNECTIONS) { it >= 0 }
+        int(d, SettingsKeys.DOWNLOAD_MAX_RECONNECTS) {
+            it in com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings.MIN_MAX_RECONNECTS..
+                com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings.MAX_MAX_RECONNECTS
+        }
         int(d, SettingsKeys.PARALLEL_DOWNLOAD_VIDEOS) { it in 1..10 }
 
         bool(n, SettingsKeys.PRIVATE_MSG_INTERCEPT_TIP_ENABLE,
