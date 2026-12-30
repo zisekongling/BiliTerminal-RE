@@ -2892,7 +2892,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 2. 网络请求**必须**在 `CenterThreadPool.run {}` 里调，API 方法是阻塞的。
 3. 新增页面：选基类（第 3.2 节）→ 注册 Manifest → 如需菜单入口再改 `MenuActivity.btnNames` + `loadMenuEnabled` 默认值。
 4. 新增 API：加在 `api/` 下对应类里，用 `NetWorkUtil.getJson/post` + `FormData`，纯解析部分抽成 `static` 函数以便单测。
-5. 改动后跑 `./gradlew.bat :app:assembleDebug`（本地以编译通过 + 真机手测为准；解析逻辑改动补 `app/src/test/` 单测）。CI 不只看这一条：`.github/workflows/ci.yml` 的 `build-and-test` job（push / PR 到 `main`、手工触发）依次跑 `:app:verifyVersionConsistency`、`:app:assembleDebug`、`:app:testStandardDebugUnitTest`、`:app:testCoexistDebugUnitTest`（两个 flavor 共用同一份 `app/src/test`，但构建配置不同，都得绿）、`:app:assembleRelease`（unsigned：CI 不写签名材料；R8 + `shrinkResources` + `keep.pro` 冒烟，两个 flavor × 3 ABI 分包 + 通用包）。发版链另在 `build-release.yml`：`verify-version`（tag ↔ versionName/versionCode/更新日志锚点硬校验）→ `build-and-release`（只跑 `testStandardDebugUnitTest` + 签名 `assembleRelease`）。
+5. 改动后跑 `./gradlew.bat :app:assembleDebug`（本地以编译通过 + 真机手测为准；解析逻辑改动补 `app/src/test/` 单测）。手表 UI 回归不进 CI/CD，见[本地运行说明](../scripts/watch-ui/README.txt)。`.github/workflows/ci.yml` 的 `build-and-test` job（push / PR 到 `main`、手工触发）依次跑 `:app:verifyVersionConsistency`、`:app:assembleDebug`、`:app:testStandardDebugUnitTest`（两个 flavor 共用同一份 `app/src/test`，只跑普通版）、关键回归用例核对、`:app:assembleRelease`（unsigned：CI 不写签名材料；R8 + `shrinkResources` + `keep.pro` 冒烟，两个 flavor × 3 ABI 分包 + 通用包）。发版链另在 `build-release.yml`：`verify-version`（tag ↔ versionName/versionCode/更新日志锚点硬校验）→ `build-and-release`（只跑 `testStandardDebugUnitTest` + 分别签名构建两个 flavor）。
 6. 改完顺手看一眼 `docs/review/fix-progress.md` 的待办，如果修掉了其中的条目就更新它。
 
 ---

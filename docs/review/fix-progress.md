@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.30 手表 UI 回归移出 CI/CD**：原工作流移至 `scripts/watch-ui/watch-ui.yml` 存档，不再触发圆屏、方屏、短视频实验及覆盖门禁；[本地测试方式](../../scripts/watch-ui/README.txt)不变。
+
 - **26.12.30 取消 UP 主投稿近七天限制**：`SmartCache.checkQueue` 选取所选 UP 主投稿时不再按 `created` 过滤近七天，第一页投稿全部进入候选；只保留容量（MB）与条数上限规则。`SmartCachePolicy.recent` 与对应单测删除。**未验证（L2，交人工）**：真机选中超过七天投稿的 UP 主后能自动缓存到旧投稿。
 
 - **26.12.30 智能缓存成功时静默不弹提示（L0 纯逻辑已验，L2 待真机人工）**：`DownloadService` 单任务完成时调用 `notifyCompletion` 带上 `automatic = SmartCache.isAutomatic(downloadSection)`，`DownloadNotifier.notifyCompletion` 对自动任务直接返回（不弹成功 toast、不发完成通知）；手动缓存仍走原提示。自动任务的识别由 `SmartCachePolicy.isAutomaticTask` 判定（任务 id、aid 与认领账号三者都匹配），排除 SQLite 复用 rowid 把后续手动任务误当自动任务；`SmartCache` 在 `completed` / `failed` / `skipExclusive` / 任务被删除时解除认领。`SmartCachePolicyTest` 新增用例。**未验证（L2，交人工）**：真机开启智能缓存后自动缓存成功不出现成功提示，手动点缓存仍弹「下载成功」toast 与通知。
