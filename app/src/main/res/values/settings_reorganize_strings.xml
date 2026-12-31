@@ -34,6 +34,9 @@
     <string name="reorganize_groups_watch_perf_desc">高性能、省电模式与异步加载</string>
     <string name="reorganize_groups_watch_input">表冠与输入</string>
     <string name="reorganize_groups_watch_input_desc">表冠滚动与缩放参数</string>
+    <!-- 公共构建的表冠滚动倍率（没有私有灵敏度注入时显示） -->
+    <string name="setting_crown_speed_name">表冠滚动倍率</string>
+    <string name="setting_crown_speed_desc">每格滚动距离，1.0× 为系统基准（约 64dp）；滚动偏快就调小</string>
     <string name="reorganize_groups_browse_search">搜索</string>
     <string name="reorganize_groups_browse_search_desc">类别、排序、建议与历史</string>
     <string name="reorganize_groups_browse_recommend">推荐与短视频</string>

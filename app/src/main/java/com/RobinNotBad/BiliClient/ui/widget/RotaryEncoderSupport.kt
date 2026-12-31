@@ -156,10 +156,17 @@ internal object RotaryEncoderSupport {
         if (target == null) OptionalFeatures.inputSensitivity(kind, NEUTRAL_MULTIPLE)
         else OptionalFeatures.inputSensitivity(target, kind, NEUTRAL_MULTIPLE)
 
-    private fun targetSensitivity(target: View): Float = sensitivityOf(
+    internal fun targetSensitivity(target: View): Float = sensitivityOf(
         if (target is RecyclerView) OptionalFeatures.INPUT_KIND_LIST else OptionalFeatures.INPUT_KIND_SCROLL,
         target
     )
+
+    /** 目标当前的灵敏度百分比（四舍五入成整数档位），供累积/平滑的状态归属使用。 */
+    internal fun crownPercentFor(target: View): Int =
+        Math.round(targetSensitivity(target) * 100f)
+
+    /** 编码器一格的基准倍率（公开侧未注入时为 1）。 */
+    internal fun inputScrollScaleValue(): Float = OptionalFeatures.inputScrollScale()
 
     /** 总开关关闭时走「系统优先、App 补位」，开启时走老的「App 先接管」。 */
     fun isSystemFirstMode(): Boolean = !isEnabled()
@@ -231,15 +238,20 @@ internal object RotaryEncoderSupport {
 
         val actual = if (scrollTarget === view) multiple else targetSensitivity(scrollTarget)
         if (actual <= 0f) return false
-        val dy = crownPixelDelta(scrollTarget, event, actual) ?: return false
-        if (!RotaryEventPolicy.shouldConsume(dy)) {
+        val delta = crownDeltaFor(scrollTarget, event, crown, actual) ?: return false
+        if (delta == 0f) {
             probe("控件级：位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
         }
-        if (scrollTarget === view) {
-            RotaryOverlay.observe(view)
-            smoothScrollBy(dy)
-        } else smoothScrollVertically(scrollTarget, dy)
+        val percent = crownPercentFor(scrollTarget)
+        val discrete = crown == CrownSourcePolicy.ENCODER &&
+                CrownInputPolicy.shouldFrameSmooth(
+                    event.device != null,
+                    event.isFromSource(CrownInputPolicy.SOURCE_ROTARY_ENCODER),
+                    rawScrollRatio(event)
+                )
+        // 执行层统一走「亚像素累积 → 即时滚动 / 离散整格逐帧平滑」，不再每格 round 后直接 smoothScrollBy
+        CrownScrollEngine.scroll(view, scrollTarget, percent, delta, discrete)
         if (requestFocus) view.requestFocus()
         return true
     }
@@ -463,23 +475,63 @@ internal object RotaryEncoderSupport {
         val multiple = targetSensitivity(target)
         if (multiple <= 0f) return false
 
-        val dy = crownPixelDelta(target, event, multiple) ?: return false
-        if (!RotaryEventPolicy.shouldConsume(dy)) {
+        val delta = crownDeltaFor(target, event, crown, multiple) ?: return false
+        if (delta == 0f) {
             probe("兜底：位移为 0，不吞事件", event, "target=${target.javaClass.simpleName} multiple=$multiple")
             return false
         }
-        if (!smoothScrollVertically(target, dy)) return false
-        if (successProbed.compareAndSet(false, true)) {
+        val percent = crownPercentFor(target)
+        val discrete = crown == CrownSourcePolicy.ENCODER &&
+                CrownInputPolicy.shouldFrameSmooth(
+                    event.device != null,
+                    event.isFromSource(CrownInputPolicy.SOURCE_ROTARY_ENCODER),
+                    rawScrollRatio(event)
+                )
+        val dy = CrownScrollEngine.scroll(root, target, percent, delta, discrete)
+        if (dy != 0 && successProbed.compareAndSet(false, true)) {
             probe("兜底：滚动成功（本进程首次）", event, "dy=$dy target=${target.javaClass.simpleName}")
         }
         return true
     }
 
-    /** 本次事件的滚动量：优先 `AXIS_SCROLL`，为 0 时回落 `AXIS_VSCROLL`。 */
+    /**
+     * 本容器一次事件的**小数**像素量（未取整，供 [CrownScrollEngine] 做亚像素累积/帧平滑）。
+     *
+     * 编码器来源走 [CrownInputPolicy.deltaPx]（不取整）；滚轮来源沿用
+     * [CrownSourcePolicy.wheelScrollDelta] 的「保留量级 + 封顶」口径。位移按一屏封顶（反馈 #235）。
+     * 返回 null 表示这次不接管。
+     */
+    private fun crownDeltaFor(view: View, event: MotionEvent, crown: Int, multiple: Float): Float? {
+        val ratio = rawScrollRatio(event)
+        val factor = verticalScrollFactorOf(view)
+        val viewport = view.height - view.paddingTop - view.paddingBottom
+        return when (crown) {
+            CrownSourcePolicy.ENCODER -> {
+                val raw = CrownInputPolicy.deltaPx(ratio, factor, inputScrollScaleValue(), multiple)
+                clampDeltaToViewport(raw, viewport)
+            }
+
+            CrownSourcePolicy.WHEEL -> {
+                val d = CrownSourcePolicy.wheelScrollDelta(ratio, factor, multiple, wheelMaxStepsOf(view))
+                clampDeltaToViewport(d.toFloat(), viewport)
+            }
+
+            else -> null
+        }
+    }
+
+    private fun clampDeltaToViewport(delta: Float, viewport: Int): Float {
+        if (delta == 0f || viewport <= 0) return delta
+        return delta.coerceIn(-viewport.toFloat(), viewport.toFloat())
+    }
+
+    /** 本次事件的滚动量：按 `AXIS_SCROLL → AXIS_VSCROLL → AXIS_HSCROLL → AXIS_WHEEL` 顺序取第一个有效轴。 */
     private fun rawScrollRatio(event: MotionEvent): Float =
-        RotaryEventPolicy.rawScrollRatio(
+        CrownInputPolicy.axisValue(
             event.getAxisValue(MotionEvent.AXIS_SCROLL),
-            event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+            event.getAxisValue(MotionEvent.AXIS_HSCROLL),
+            event.getAxisValue(MotionEvent.AXIS_WHEEL)
         )
 
     /** 供可选输入组件读取方向：+1 向下、-1 向上、0 非表冠或无轴值。这里不接管滚动。 */
@@ -515,7 +567,7 @@ internal object RotaryEncoderSupport {
      * `listPreferredItemHeight`），所以系统优先模式下的补位要按 App 口径重新算一遍目标距离，
      * 见 [RotaryEventPolicy.systemFirstTargetDelta]。
      */
-    private fun verticalScrollFactorOf(view: View): Float =
+    internal fun verticalScrollFactorOf(view: View): Float =
         OptionalFeatures.inputScrollFactor(view, scaledVerticalScrollFactorOf(view))
 
     /**
@@ -961,7 +1013,7 @@ internal object RotaryEncoderSupport {
      * ViewPager，比的是「装我的那个直接子 View」的序号——离屏页可以有任意多个
      * （offscreenPageLimit = 页数），所以不能只判「差一页」。
      */
-    private fun isInsideOffscreenPagerPage(view: View): Boolean {
+    internal fun isInsideOffscreenPagerPage(view: View): Boolean {
         var child = view
         while (true) {
             val parent = child.parent ?: return false
@@ -1052,10 +1104,63 @@ internal object RotaryEncoderSupport {
         return RotaryEventPolicy.clampToViewport(dy, viewport)
     }
 
-    private fun isScrollable(view: View): Boolean = when (view) {
+    internal fun isScrollable(view: View): Boolean = when (view) {
         is RecyclerView, is ScrollView -> view.canScrollVertically(1) || view.canScrollVertically(-1)
         is NestedScrollView -> canScrollNestedVertically(view)
         else -> false
+    }
+
+    /**
+     * 按**方向**判断容器还能不能继续滚：方向 > 0 表示看后续内容（向下），< 0 表示回看前面。
+     *
+     * 与 [isScrollable] 的「能不能滚」不同：逐帧平滑的每一帧都要确认目标在当前方向仍可滚，
+     * 否则到边界后会继续 `scrollBy` 把容器顶住（或滚过头）。`NestedScrollView` 沿用
+     * [canScrollNestedVertically] 的自行测量。
+     */
+    internal fun canScrollDirection(view: View, direction: Int): Boolean {
+        if (direction == 0) return false
+        if (!view.isShown || view.width <= 0 || view.height <= 0) return false
+        return when (view) {
+            is RecyclerView, is ScrollView, is android.widget.AbsListView,
+            is android.webkit.WebView -> view.canScrollVertically(direction)
+            is NestedScrollView -> canScrollNestedVertically(view, direction)
+            else -> false
+        }
+    }
+
+    /**
+     * 即时竖直滚动（文档口径）：表冠是密集小事件流，`smoothScrollBy` 每格起一段动画并取消上一段，
+     * 结果只挪几像素就停；改为直接 `scrollBy`，小数流即时跟手，离散整格由帧平滑器分摊。
+     */
+    internal fun scrollImmediately(view: View, dy: Int): Boolean {
+        if (dy == 0) return false
+        if (view is android.widget.EditText) return scrollEditorImmediately(view, dy)
+        if (view !is RecyclerView && view !is NestedScrollView && view !is ScrollView &&
+            view !is android.widget.AbsListView && view !is android.webkit.WebView
+        ) return false
+        RotaryOverlay.observe(view)
+        view.scrollBy(0, dy)
+        return true
+    }
+
+    /** 多行输入框自身滚动有界（0..内容高-可视高），避免 `scrollBy` 越界后弹回。 */
+    private fun scrollEditorImmediately(editor: android.widget.EditText, dy: Int): Boolean {
+        val layout = editor.layout ?: return false
+        val viewport = editor.height - editor.compoundPaddingTop - editor.compoundPaddingBottom
+        val max = Math.max(0, layout.height - viewport)
+        val next = (editor.scrollY + dy).coerceIn(0, max)
+        if (next == editor.scrollY) return false
+        editor.scrollTo(editor.scrollX, next)
+        return true
+    }
+
+    private fun canScrollNestedVertically(view: NestedScrollView, direction: Int): Boolean {
+        if (view.childCount == 0) return false
+        val child = view.getChildAt(0) ?: return false
+        val viewport = view.height - view.paddingTop - view.paddingBottom
+        if (viewport <= 0 || child.height <= viewport) return false
+        val max = child.height - viewport
+        return if (direction < 0) view.scrollY > 0 else view.scrollY < max
     }
 
     /**

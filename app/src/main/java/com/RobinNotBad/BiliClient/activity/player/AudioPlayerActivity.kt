@@ -93,6 +93,9 @@ import kotlin.math.min
  */
 class AudioPlayerActivity : BaseActivity() {
 
+    /** 听歌页自己按「表冠调音」开关消费事件（[onGenericMotionEvent]），基类控制器放行。 */
+    override fun rotaryHandledByPage(): Boolean = true
+
     /** 禁用右滑退出手势，避免与 ViewPager2 三屏左右滑冲突。 */
     override val forceNoSwipeTheme: Boolean = true
 

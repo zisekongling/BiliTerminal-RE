@@ -55,6 +55,7 @@ import com.RobinNotBad.BiliClient.util.AudioNotificationPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CrownSpeedPrefs
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
 import com.RobinNotBad.BiliClient.util.FileUtil
@@ -340,6 +341,17 @@ class SettingGroupActivity : RefreshListActivity() {
             "updates" -> buildNonPlayerGroup(groupType)
             "watch_input" -> {
                 sections.addAll(OptionalFeatures.inputSettingsSections(this))
+                if (!OptionalFeatures.inputSensitivityInjected()) {
+                    // 公共构建没有私有灵敏度档位：给一个统一倍率项，线性改变每格滚动距离。
+                    listChoose(
+                        getString(R.string.setting_crown_speed_name),
+                        getString(R.string.setting_crown_speed_desc),
+                        SettingsKeys.CROWN_SCROLL_SCALE,
+                        CrownSpeedPrefs.DEFAULT_VALUE,
+                        CrownSpeedPrefs.LABELS,
+                        CrownSpeedPrefs.VALUES
+                    )
+                }
                 if (CrownCapture.AVAILABLE) {
                     switch(getString(CrownCapture.title), getString(CrownCapture.description),
                         SettingsKeys.CROWN_CAPTURE_ENABLED, true) { CrownCapture.applySetting(this, it) }
@@ -1436,7 +1448,8 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         subGroup("watch_long", R.drawable.icon_setting_sliders)
         subGroup("watch_perf", R.drawable.icon_setting_lab)
-        if (CrownCapture.AVAILABLE || OptionalFeatures.inputSettingsSections(this).isNotEmpty()) {
+        if (CrownCapture.AVAILABLE || OptionalFeatures.inputSettingsSections(this).isNotEmpty() ||
+            !OptionalFeatures.inputSensitivityInjected()) {
             subGroup("watch_input", R.drawable.icon_setting_sliders)
         }
     }

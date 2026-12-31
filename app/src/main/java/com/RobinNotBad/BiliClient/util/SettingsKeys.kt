@@ -909,6 +909,14 @@ object SettingsKeys {
     const val AUDIO_CROWN_VOLUME = "audio_crown_volume"
 
     /**
+     * 表冠每格滚动倍率（百分数字符串，"100" = 1.0×）。
+     *
+     * 公共构建没有私有灵敏度注入时由 [CrownSpeedPrefs] 读取，作用于所有滚动容器；
+     * 私有构建提供分档灵敏度时该值不参与换算。
+     */
+    const val CROWN_SCROLL_SCALE = "crown_scroll_scale"
+
+    /**
      * 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688），默认 true。
      *
      * 关：沿用 App 内软件音量（10% 一档，最高 150%）；开：一按改系统媒体音量一档，
