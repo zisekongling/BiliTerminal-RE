@@ -9,7 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.Drawable
-import android.media.AudioDeviceCallback
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
@@ -66,6 +65,7 @@ import com.RobinNotBad.BiliClient.service.PlaybackService
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
 import com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView
 import com.RobinNotBad.BiliClient.ui.widget.RotaryOverlay
+import com.RobinNotBad.BiliClient.util.BluetoothOutput
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
@@ -328,7 +328,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 只当「可关闭的句柄」用：弹窗本身一律由 [TerminalDialog.actionList] 造，这里存基类即可。 */
     internal var speakerWarnDialog: android.app.Dialog? = null
     /** 「仅蓝牙」档（反馈 #460）要跟着蓝牙插拔重算增益，这个回调句柄在 onDestroy 里注销。 */
-    internal var audioDeviceCallback: AudioDeviceCallback? = null
+    internal var audioOutputWatch: BluetoothOutput.Registration? = null
 
     @JvmField var text_title: TextView? = null
     internal lateinit var text_subtitle: TextView

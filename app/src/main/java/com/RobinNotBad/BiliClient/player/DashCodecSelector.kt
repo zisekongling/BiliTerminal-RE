@@ -29,7 +29,7 @@ internal object DashCodecSelector {
             val original = IjkMediaPlayer.DefaultMediaCodecSelector.sInstance
                 .onMediaCodecSelect(mp, mime, profile, level)
             if (mime != "video/avc" && mime != "video/hevc") return@setOnMediaCodecSelectListener original
-            val options = runCatching { candidates(mime, width, height) }.getOrDefault(emptyList())
+            val options = runCatching { candidates(mime, profile, level, width, height) }.getOrDefault(emptyList())
             val selected = choose(original, options)
             Logu.i("播放", "DASH>硬解器 $mime ${width}x$height 默认=$original 选择=$selected 能力=$options")
             selected
@@ -37,7 +37,7 @@ internal object DashCodecSelector {
     }
 
     @RequiresApi(29)
-    private fun candidates(mime: String, width: Int, height: Int): List<Candidate> =
+    private fun candidates(mime: String, profile: Int, level: Int, width: Int, height: Int): List<Candidate> =
         MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.mapNotNull { info ->
             runCatching {
                 if (info.isEncoder || info.isAlias || !info.isHardwareAccelerated ||
@@ -46,7 +46,8 @@ internal object DashCodecSelector {
                 if (caps.isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback) ||
                     caps.isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_TunneledPlayback)) return@mapNotNull null
                 val video = caps.videoCapabilities ?: return@mapNotNull null
-                val supported = video.areSizeAndRateSupported(width, height, 60.0)
+                val supported = video.areSizeAndRateSupported(width, height, 60.0) &&
+                    !DashCodecFormatGuard.rulesOut(caps, mime, profile, level, width, height)
                 val measured = if (supported) video.getAchievableFrameRatesFor(width, height)?.lower else null
                 Candidate(info.name, supported, measured?.takeIf { it.isFinite() && it > 0.0 })
             }.getOrNull()

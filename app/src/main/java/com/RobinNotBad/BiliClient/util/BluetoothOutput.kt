@@ -5,6 +5,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import androidx.annotation.RequiresApi
 
 /**
  * 当前有没有连着蓝牙音频输出（26.12.08，反馈 #460 的「仅蓝牙」档要用）。
@@ -30,7 +31,7 @@ object BluetoothOutput {
         val manager = audioManager(context) ?: return false
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isBluetoothOutput(it.type) }
+                Api23.hasBluetoothOutput(manager)
             } else {
                 @Suppress("DEPRECATION")
                 manager.isBluetoothA2dpOn
@@ -41,42 +42,45 @@ object BluetoothOutput {
         }
     }
 
-    private fun isBluetoothOutput(type: Int): Boolean = when (type) {
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-        AudioDeviceInfo.TYPE_BLE_HEADSET,
-        AudioDeviceInfo.TYPE_BLE_SPEAKER -> true
-        else -> false
-    }
+    /** 项目自有句柄。旧系统的 EventBus 会反射 Activity 的所有方法，签名不能引用 API 23 类型。 */
+    fun interface Registration { fun close() }
 
-    /**
-     * 监听输出设备插拔，返回的句柄交给 [unwatch]。API 23 以下没有这个能力，返回 null。
-     *
-     * 回调在系统的音频线程里来，调用方自己要切回主线程再动播放器。
-     */
-    fun watch(context: Context, onChanged: () -> Unit): AudioDeviceCallback? {
+    fun watch(context: Context, onChanged: () -> Unit): Registration? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
         val manager = audioManager(context) ?: return null
-        val callback = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = onChanged()
-            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = onChanged()
-        }
         return try {
-            manager.registerAudioDeviceCallback(callback, null)
-            callback
+            Api23.watch(manager, onChanged)
         } catch (e: Exception) {
             Logu.w("BluetoothOutput", "注册输出设备回调失败：" + e.message)
             null
         }
     }
 
-    /** 注销 [watch] 返回的回调；传 null 是空操作。 */
-    fun unwatch(context: Context, callback: AudioDeviceCallback?) {
-        if (callback == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        try {
-            audioManager(context)?.unregisterAudioDeviceCallback(callback)
-        } catch (e: Exception) {
-            Logu.w("BluetoothOutput", "注销输出设备回调失败：" + e.message)
+    /** API19–22 不加载本类。API23+ 仍在原 manager 注册、传递同一个回调、用它注销。 */
+    @RequiresApi(23)
+    private object Api23 {
+        fun hasBluetoothOutput(manager: AudioManager): Boolean =
+            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+                when (it.type) {
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> true
+                    else -> false
+                }
+            }
+
+        fun watch(manager: AudioManager, onChanged: () -> Unit): Registration {
+            val callback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = onChanged()
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = onChanged()
+            }
+            manager.registerAudioDeviceCallback(callback, null)
+            return Registration {
+                try {
+                    manager.unregisterAudioDeviceCallback(callback)
+                } catch (e: Exception) {
+                    Logu.w("BluetoothOutput", "注销输出设备回调失败：" + e.message)
+                }
+            }
         }
     }
 }
