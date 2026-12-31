@@ -87,6 +87,15 @@ class CacheSortOrderTest {
     }
 
     @Test
+    fun `降序保留同值和未知项各自的扫描顺序且不改原列表`() {
+        val scan = arrayListOf(3, 4, 2, 0, 1)
+        val times = listOf(0L, Long.MAX_VALUE, 1L, -1L, Long.MAX_VALUE)
+        val result = order(scan, CacheSortOrder.Spec.of(CacheSortOrder.Field.TIME), timeAt = { times[it] })
+        assertEquals(listOf(4, 1, 2, 3, 0), result)
+        assertEquals(listOf(3, 4, 2, 0, 1), scan)
+    }
+
+    @Test
     fun `手动顺序原样返回`() {
         val scan = listOf(4, 2, 0)
         assertEquals(scan, order(scan, CacheSortOrder.Spec.MANUAL))

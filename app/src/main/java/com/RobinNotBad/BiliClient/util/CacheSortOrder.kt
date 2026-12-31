@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.util
 
 import java.text.Collator
+import java.util.Collections
 import java.util.Locale
 
 /**
@@ -16,7 +17,7 @@ import java.util.Locale
  * 三条口径（26.12.03 与用户逐条定下）：
  * 1. 未知值固定排末尾，不随方向翻转——时长没探全、修改时间为 0 的条目如果混进排序里，
  *    每切一次方向就会有一批「看起来随机」的东西窜到最前面。
- * 2. 值相等时保持扫描顺序（[sortedWith] 是稳定排序），一次重排不会让整张表抖动。
+ * 2. 值相等时保持扫描顺序（[sortWith] 是稳定排序），一次重排不会让整张表抖动。
  * 3. 只排视频：夹与夹之间仍然只靠长按拖动（见 CacheListAdapter.rebuildFlatList 的注释）。
  */
 object CacheSortOrder {
@@ -134,10 +135,9 @@ object CacheSortOrder {
             if (isKnown(index)) known.add(index) else unknown.add(index)
         }
 
-        // 降序用 reversed() 而不是反向比较里再包一层：相等项仍然比较为 0，稳定排序照样保持扫描顺序
-        val ordered = ArrayList<Int>(scanIndices.size)
-        ordered.addAll(if (spec.ascending) known.sortedWith(comparator) else known.sortedWith(comparator.reversed()))
-        ordered.addAll(unknown)
-        return ordered
+        // Comparator.reversed() 从 API 24 才可用。只反转比较器，等值项仍保持扫描顺序。
+        known.sortWith(if (spec.ascending) comparator else Collections.reverseOrder(comparator))
+        known.addAll(unknown)
+        return known
     }
 }

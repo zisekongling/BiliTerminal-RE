@@ -34,6 +34,7 @@ class Java8ApiGuardTest {
     private data class Ban(val token: String, val why: String)
 
     private val bans = listOf(
+        Ban("comparator.reversed(", "Comparator.reversed 需要 API 24，降序请用 Collections.reverseOrder(comparator)"),
         Ban(".computeIfAbsent(", "它的 λ 是 java.util.function.Function（API 24）；改用 ConcurrentHashMap.putIfAbsent"),
         Ban("java.util.function", "整个包 API 24 才有"),
         Ban("java.util.stream", "整个包 API 24 才有"),
