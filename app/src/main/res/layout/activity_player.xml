@@ -1133,7 +1133,7 @@
             android:adjustViewBounds="true"
             android:background="?android:attr/selectableItemBackground"
             android:scaleType="fitXY"
-            android:src="@mipmap/subtitle_off" />
+            app:srcCompat="@drawable/icon_player_cc_off" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:contentDescription="@string/setting_player_btn_loop"
@@ -1147,7 +1147,7 @@
             android:adjustViewBounds="true"
             android:background="?android:attr/selectableItemBackground"
             android:scaleType="fitXY"
-            android:src="@mipmap/loopoff" />
+            app:srcCompat="@drawable/icon_player_loop_off" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:contentDescription="@string/setting_player_btn_audio_only"
@@ -1268,7 +1268,7 @@
             android:adjustViewBounds="true"
             android:background="?android:attr/selectableItemBackground"
             android:scaleType="fitXY"
-            android:src="@mipmap/rotate" />
+            app:srcCompat="@drawable/icon_player_rotate" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:id="@+id/lock_btn"

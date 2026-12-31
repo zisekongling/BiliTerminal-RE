@@ -543,9 +543,11 @@ class PlayerUiLayoutTest {
 
     @Test
     fun `player buttons avoid shadowed legacy mipmaps`() {
+        assertEquals(R.drawable.icon_player_rotate, PlayerButtons.byKey(PlayerButtons.ROTATE)?.iconRes)
+        assertEquals(R.drawable.icon_player_loop_off, PlayerButtons.byKey(PlayerButtons.LOOP)?.iconRes)
+        assertEquals(R.drawable.icon_player_cc_off, PlayerButtons.byKey(PlayerButtons.SUBTITLE)?.iconRes)
         val legacyShadowed = setOf(
             R.mipmap.danmakuoff,
-            R.mipmap.rotate,
             R.mipmap.morehide
         )
         PlayerButtons.ALL.forEach { button ->
