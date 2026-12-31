@@ -36,6 +36,10 @@ class AddFavoriteActivity : RefreshListActivity() {
         aid = intent.getLongExtra("aid", 0)
         accountMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)
         accountGeneration = NetWorkUtil.getAccountGeneration()
+        if (intent.getLongExtra(EXTRA_ACCOUNT_GENERATION, accountGeneration) != accountGeneration) {
+            finish()
+            return
+        }
         if (accountMid == 0L) {
             MsgUtil.showMsg(ApiErrorText.loginRequired())
             finish()
@@ -44,6 +48,7 @@ class AddFavoriteActivity : RefreshListActivity() {
 
         // 已成功的操作跨 Activity 重建保留；尚未收到结果的请求不视为成功。
         if (savedInstanceState?.getLong(EXTRA_AID) == aid && savedInstanceState.getLong(EXTRA_ACCOUNT_MID) == accountMid &&
+            savedInstanceState.getLong(EXTRA_ACCOUNT_GENERATION, -1) == accountGeneration &&
             savedInstanceState.containsKey(EXTRA_INITIAL_FAVORITE) && savedInstanceState.containsKey(STATE_FINAL_FAVORITE)) {
             restoredOutcome = FavoritePickerOutcome(savedInstanceState.getBoolean(EXTRA_INITIAL_FAVORITE),
                 savedInstanceState.getBoolean(STATE_FINAL_FAVORITE))
@@ -92,6 +97,7 @@ class AddFavoriteActivity : RefreshListActivity() {
         if (outcome != null && currentAccount()) {
             outState.putLong(EXTRA_AID, aid)
             outState.putLong(EXTRA_ACCOUNT_MID, accountMid)
+            outState.putLong(EXTRA_ACCOUNT_GENERATION, accountGeneration)
             outState.putBoolean(EXTRA_INITIAL_FAVORITE, outcome.initiallyFavorite)
             outState.putBoolean(STATE_FINAL_FAVORITE, outcome.favorite)
         }
@@ -120,7 +126,7 @@ class AddFavoriteActivity : RefreshListActivity() {
         finishRequested = false
         updateResult(unconfirmed)
         val outcome = confirmedOutcome().takeIf { currentAccount() }
-        if (unconfirmed && currentAccount()) TerminalContext.getInstance().invalidateCachedVideo(aid, intent.getStringExtra("bvid"))
+        if (unconfirmed && currentAccount()) TerminalContext.getInstance().invalidateCachedVideo(aid, intent.getStringExtra("bvid"), accountGeneration)
         super.finish()
         if (unconfirmed) {
             // 已确认的操作仍回传；超时的这笔不能假装成功或失败，下一次进入选择页会重新读取服务端。

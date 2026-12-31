@@ -25,6 +25,7 @@ import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.util.AnimationUtils
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CommentTimeJump
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -37,6 +38,14 @@ import java.util.concurrent.TimeUnit
 
 class VideoInfoActivity : BaseActivity() {
     override val allowEdgeToEdgeRoundBottom: Boolean get() = true
+
+    private val detailGeneration = NetWorkUtil.getAccountGeneration()
+
+    override fun onResume() {
+        super.onResume()
+        // 从账号页返回时丢弃整页旧模型（含子页、待显示对话框和互动监听器）。
+        if (intent.getStringExtra("type") != "media" && detailGeneration != NetWorkUtil.getAccountGeneration()) recreate()
+    }
 
     private var aid: Long = 0
     private var bvid: String? = null
@@ -125,6 +134,7 @@ class VideoInfoActivity : BaseActivity() {
         // 视频详情页的教程与翻页提示都由 BaseActivity 按 Tutorials 注册表集中触发，这里不再手动调用
         setPageName(UiText.of("视频详情"))
         TerminalContext.getInstance().getVideoInfoByAidOrBvId(aid, bvid).observe(this) { result ->
+            if (detailGeneration != NetWorkUtil.getAccountGeneration()) return@observe
             result.onSuccess { videoInfo ->
                 aid = videoInfo.aid
                 bvid = videoInfo.bvid
