@@ -4,6 +4,8 @@ import android.content.Intent
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -32,6 +34,8 @@ class PlayerSpeedLockDeviceTest {
         val prefs = SharedPreferencesUtil.getSharedPreferences()
         val key = SettingsKeys.PLAYER_SPEED_LOCK
         val warn = SettingsKeys.PLAYER_SPEAKER_WARN
+        // 建立无障碍观察连接，使真实控件能分发播报事件。
+        inst.uiAutomation.serviceInfo
         val roundKey = SettingsKeys.UI_ROUND
         val saved = prefs.all.filterKeys { it == key || it == warn || it == roundKey }
         val video = File.createTempFile("speed-lock-subtitle-", ".mp4", inst.targetContext.cacheDir)
@@ -146,7 +150,27 @@ class PlayerSpeedLockDeviceTest {
                         assertSeparated()
                         assertEquals(translation, subtitle.translationY, 0f)
                         root.rotation = originalRotation
-                        assertTrue(capsule.performClick())
+                        // 观察真实手动解锁入口：只从现有控制层播报一次，不靠遮住视频的消息浮层。
+                        val messages = mutableListOf<String>()
+                        val host = controls.parent as ViewGroup
+                        host.setAccessibilityDelegate(object : View.AccessibilityDelegate() {
+                            override fun onRequestSendAccessibilityEvent(
+                                parent: ViewGroup, child: View, event: AccessibilityEvent,
+                            ): Boolean {
+                                if (child === controls && event.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT) {
+                                    messages.addAll(event.text.map { it.toString() })
+                                }
+                                return super.onRequestSendAccessibilityEvent(parent, child, event)
+                            }
+                        })
+                        try {
+                            assertTrue(capsule.performClick())
+                            // 重复触发已隐藏胶囊的监听器，不应重复播报。
+                            assertTrue(capsule.performClick())
+                            assertEquals(listOf(a.getString(R.string.player_speed_lock_cancelled)), messages)
+                        } finally {
+                            host.setAccessibilityDelegate(null)
+                        }
                         layout()
                         assertFalse(a.speedLockState.active)
                         assertEquals(1.25f, a.currentSpeed, 0.001f)

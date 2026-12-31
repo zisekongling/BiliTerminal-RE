@@ -173,7 +173,7 @@ internal fun PlayerActivity.activateSpeedLock() {
  *
  * 恢复也不写「沿用上次倍速」：那一条记录的是用户自己的正常选择，不应被一次临时锁定改写。
  */
-internal fun PlayerActivity.cancelSpeedLock(showMessage: Boolean = false) {
+internal fun PlayerActivity.cancelSpeedLock(announceUnlock: Boolean = false) {
     val restoreSpeed = PlayerSpeedLockPolicy.restoreSpeed(speedLockState) ?: return
     speedLockState = PlayerSpeedLockPolicy.State()
     when (PlayerSpeedLockPolicy.restoreTarget(isLiveMode, externalAudioSpeedLocked)) {
@@ -188,8 +188,9 @@ internal fun PlayerActivity.cancelSpeedLock(showMessage: Boolean = false) {
         }
     }
     updateSpeedLockHint()
-    if (showMessage) {
-        MsgUtil.showMsg(UiText.of(getString(R.string.player_speed_lock_cancelled)))
+    if (announceUnlock) {
+        // 胶囊消失即为视觉反馈；从仍挂载的控制层播报，不再叠加 Toast / 消息条。
+        layout_control.announceForAccessibility(getString(R.string.player_speed_lock_cancelled))
     }
     autohideReset()
     Logu.d("SpeedLock", "cancelled, restore=$restoreSpeed")
