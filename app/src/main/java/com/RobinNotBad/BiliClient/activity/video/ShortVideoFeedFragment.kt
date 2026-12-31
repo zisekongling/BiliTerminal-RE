@@ -207,7 +207,7 @@ class ShortVideoFeedFragment : Fragment() {
      */
     fun pauseForShellSwipe() {
         val adapter = feedAdapter ?: return
-        if (adapter.isCurrentPlaying()) {
+        if (adapter.wantsPlayback()) {
             pausedByShellSwipe = true
             adapter.pauseCurrent()
         }
@@ -317,7 +317,7 @@ class ShortVideoFeedFragment : Fragment() {
         // 计时暂停但不结算：横滑去详情页再滑回来还是同一条，时长要继续累加
         ShortVideoWatchReporter.pause()
         feedAdapter?.let { adapter ->
-            wasPlayingWhenPaused = adapter.isCurrentPlaying()
+            wasPlayingWhenPaused = adapter.wantsPlayback()
             adapter.pauseCurrent()
         }
     }

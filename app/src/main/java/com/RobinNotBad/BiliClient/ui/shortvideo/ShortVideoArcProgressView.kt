@@ -31,7 +31,8 @@ class ShortVideoArcProgressView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     private var fraction = 0f
-    private var dragging = false
+    internal var dragging = false
+        private set
     private var idle = false
 
     /** 以下像素量都在 onSizeChanged 里按规格重算，换分辨率只换尺寸。 */
