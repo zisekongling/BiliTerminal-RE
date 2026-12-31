@@ -188,15 +188,12 @@ internal object RotaryEncoderSupport {
      * @param multiple    灵敏度倍率，≤ 0 直接不处理
      * @param requestFocus 是否在滚动后抢焦点。`RecyclerView`/`ScrollView` 原本会抢，
      *        `NestedScrollView` 原本不抢——这个差异原样保留，避免改变现有手感。
-     * @param smoothScrollBy 竖直平滑滚动动作。`View` 本身没有可访问的 `smoothScrollBy`，
-     *        只有各具体子类有，所以由调用方传进来（`{ smoothScrollBy(0, it) }`）。
      */
     fun handle(
         view: View,
         event: MotionEvent,
         multiple: Float,
-        requestFocus: Boolean,
-        smoothScrollBy: (Int) -> Unit
+        requestFocus: Boolean
     ): Boolean {
         if (multiple <= 0f) return false
         if (isOffscreenPageWidget(view)) return false
@@ -213,7 +210,7 @@ internal object RotaryEncoderSupport {
         // 反馈 #243：本机表冠被报成滚轮、或滚动基准被 ROM 压到 8px 以下时，自动切兼容模式，
         // 从这里开始完全按 26.11.16.4 的旧口径处理（见 [handleCompat]）。
         maybeAutoEnableCompat(view, event, crown)
-        if (isCompatMode()) return handleCompat(view, event, multiple, requestFocus, smoothScrollBy)
+        if (isCompatMode()) return handleCompat(view, event, multiple, requestFocus)
         // 落点自己滚不动时**先向上找可滚祖先**（反馈 #235），找到就由 App 滚它。
         //
         // 这条针对 #166 那种「外层滚、内层撑满」的结构：#235 的消息页是
@@ -657,8 +654,7 @@ internal object RotaryEncoderSupport {
         view: View,
         event: MotionEvent,
         multiple: Float,
-        requestFocus: Boolean,
-        smoothScrollBy: (Int) -> Unit
+        requestFocus: Boolean
     ): Boolean {
         if (!RotaryEventPolicy.isRotaryEvent(event.action, event.source)) {
             if (RotaryEventPolicy.isScrollEvent(event.action)) {
@@ -671,8 +667,10 @@ internal object RotaryEncoderSupport {
             probe("兼容：位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
         }
-        RotaryOverlay.observe(view)
-        smoothScrollBy(dy)
+        if (!smoothScrollVertically(view, dy)) {
+            probe("兼容：目标类型不支持平滑滚动", event, "view=${view.javaClass.simpleName} dy=$dy")
+            return false
+        }
         if (requestFocus) view.requestFocus()
         return true
     }
@@ -1074,9 +1072,8 @@ internal object RotaryEncoderSupport {
     /**
      * 按容器类型竖直平滑滚动 [view]。
      *
-     * 控件级入口平时用调用方传进来的 λ（子类可能覆写 `smoothScrollBy`），只有「改滚祖先」时才走这里
-     * ——祖先的类型是运行时才确定的，只能自己分发。[isScrollable] 已把范围限定在这三个类，所以返回
-     * false 只是防御（类型判断与滚动能力判断不同步的瞬间）。
+     * 兼容档的控件级入口与「改滚祖先」都走这里：目标类型在运行时才确定，只能自己分发。
+     * 支持范围与 [isScrollable] 保持一致，返回 false 只是防御（类型判断与滚动能力判断不同步的瞬间）。
      */
     private fun smoothScrollVertically(view: View, dy: Int): Boolean {
         RotaryOverlay.observe(view)

@@ -16,6 +16,10 @@ import kotlin.math.round
  * 为什么单独成文件而不是塞进 [RotaryEncoderSupport]：这些状态机不碰 View、不读设置，
  * 语义（方向、归属、上限、守恒）能先用单测钉死。既有实现里的 `SOURCE_ROTARY_ENCODER`
  * 位判断、滚轮来源放宽（[CrownSourcePolicy]）与兼容档都保留，这一层只补文档要求的新算法。
+ *
+ * 注：[isCrownDeviceName]、[isRotaryEventSource]、[isMouseStyleRotaryEvent] 目前只是
+ * 参考策略与单测用例，实际来源分类仍由 [CrownSourcePolicy] 的位判断负责；后续若接线路由层，
+ * 需要同步评估 OPPO 鼠标式表冠的兼容档行为。
  */
 object CrownInputPolicy {
 

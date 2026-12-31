@@ -62,7 +62,7 @@ class RotaryNestedScrollView @JvmOverloads constructor(
             this, event,
             RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
             requestFocus = false
-        ) { smoothScrollBy(0, it) }
+        )
         if (handled) return true
         return super.dispatchGenericMotionEvent(event)
     }

@@ -32,7 +32,7 @@ class RotaryScrollView @JvmOverloads constructor(
                 this, event,
                 RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
                 requestFocus = true
-            ) { smoothScrollBy(0, it) }
+            )
         ) return true
         return super.onGenericMotionEvent(event)
     }

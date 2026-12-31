@@ -143,7 +143,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
                 this, event,
                 RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
                 requestFocus = true
-            ) { smoothScrollBy(0, it) }
+            )
         ) return true
         return super.onGenericMotionEvent(event)
     }

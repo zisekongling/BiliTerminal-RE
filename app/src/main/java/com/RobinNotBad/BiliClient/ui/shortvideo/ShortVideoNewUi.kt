@@ -1604,7 +1604,7 @@ class ShortVideoNewUi(
         if (state.panelVisible) {
             val scroll = panelContent.parent as? ScrollView ?: return true
             if (!scroll.canScrollVertically(1) && !scroll.canScrollVertically(-1)) return true
-            return RotaryEncoderSupport.handle(scroll, event, multiple, false) { scroll.smoothScrollBy(0, it) }
+            return RotaryEncoderSupport.handle(scroll, event, multiple, false)
         }
         val ratio = RotaryEventPolicy.rawScrollRatio(
             event.getAxisValue(MotionEvent.AXIS_SCROLL),

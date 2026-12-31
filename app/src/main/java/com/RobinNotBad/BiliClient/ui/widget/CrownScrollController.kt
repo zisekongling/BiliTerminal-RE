@@ -21,7 +21,8 @@ import java.lang.ref.WeakReference
  *    滚轮来源的兼容兜底都保留在 [RotaryEncoderSupport]）；
  * 2. 单行输入框持焦 → 不抢输入法焦点，交还 `super`（设置页数值输入框自己挂的监听器仍能收到）；
  * 3. 多行输入框持焦 → 只滚输入框自身或祖先链上的滚动容器，不滚无关列表；
- * 4. 普通页面 → 焦点所在祖先链优先找可滚容器，找不到再在作用域内深度优先找；
+ * 4. 普通页面 → 焦点所在祖先链优先找可滚容器，找不到再在作用域内深度优先找
+ *    （同层自上层向下遍历，叠层浮层优先于被遮挡的底层列表）；
  * 5. 没目标 → 若页面内存在反方向可滚容器说明已到边界（调边界钩子并吞掉，避免旧兜底无效滚动）；
  *    若整页根本没有可滚容器或为无效事件/禁用倍率，则交回 `super` / 页面自带监听。
  *
@@ -106,9 +107,6 @@ internal class CrownScrollController {
             return false
         }
         RotaryOverlay.observe(target)
-        // 顶层拦截不会进入 RotaryNestedScrollView.dispatchGenericMotionEvent，这里补回用户滚动交互通知
-        (target as? RotaryNestedScrollView)?.onUserScrollInteraction?.invoke()
-
         val percent = RotaryEncoderSupport.crownPercentFor(target)
         val factor = RotaryEncoderSupport.verticalScrollFactorOf(target)
         val viewport = target.height - target.paddingTop - target.paddingBottom
@@ -117,6 +115,17 @@ internal class CrownScrollController {
         )
         if (delta != 0f && viewport > 0) {
             delta = delta.coerceIn(-viewport.toFloat(), viewport.toFloat())
+        }
+        if (delta == 0f) {
+            // 基准/倍率为 0 等导致位移为 0：不消费，交回现有链路
+            reset()
+            return false
+        }
+        // 顶层拦截不会进入 RotaryNestedScrollView.dispatchGenericMotionEvent，这里补回用户滚动交互通知
+        var current: View? = target
+        while (current != null) {
+            if (current is RotaryNestedScrollView) current.onUserScrollInteraction?.invoke()
+            current = current.parent as? View
         }
         val discrete = CrownInputPolicy.shouldFrameSmooth(
             event.device != null,
@@ -203,7 +212,8 @@ internal class CrownScrollController {
         if (view is EditText) return null
         if (RotaryEncoderSupport.canScrollDirection(view, direction)) return view
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
+            // 后加入的子视图绘制在上层，自后向前遍历让浮层/对话框先于底层列表被检查
+            for (i in view.childCount - 1 downTo 0) {
                 val child = view.getChildAt(i) ?: continue
                 findFirstScrollable(child, direction)?.let { return it }
             }
