@@ -15,6 +15,8 @@
 
 ## 项目简介
 
+开发入口 · [文档索引](docs/README.md) · [多人协作与交接](docs/agents/workflow.md) · [验证矩阵](docs/agents/testing.md)
+
 这是一个**极其轻量级**的 **B 站 Android 客户端**，名字来源于原神中的「虚空终端」。本项目是 [哔哩终端 BiliClient](https://gitee.com/RobinNotBad/BiliClient) 停更后的改版分支，基于原版 2.7.0 开发，在保留原版轻量、流畅、低配设备友好的特性的同时，对代码进行了**全面 Kotlin 重构**，并持续新增了大量功能。
 
 ---

@@ -715,7 +715,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ## 7. 改功能前必须知道的坑（按"会不会踩到"排序）
 
-> 本节共 72 个 `### 7.x` 小节（≈5.4 万 token）。**另有 `### 7.56`（收藏夹管理页）/ `### 7.57`（播放器内切 1080P）/ `### 7.59`（外置卷交给外部播放器）三节误放在 §9 末尾**，它们同样是坑点，按 §7 对待。
+> 按关键词检索全文的 `### 7.x`。部分坑点（如 §7.56 收藏夹、§7.57 清晰度、§7.59 外置卷）位于 §9 后部。
 
 ### 7.1 本轮已修复（26.09.08，已验证，别再当 bug 修一遍）
 
@@ -2451,7 +2451,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ## 9. API 层映射表（68 个文件，改功能时定位用）
 
-> **注意**：本节末尾三节 `### 7.56` / `### 7.57` / `### 7.59` 是误放在这里的坑点内容（本属 §7），不是 API 映射；只用映射表读到 `### 视频与播放` 之前的分组即可，那三节按坑点单独查。
+> 接口映射从「视频与播放」开始，按接口名定位。遇到 `### 7.x` 即进入补充坑点。
 
 按功能域分组。`api/` 下 48 个 Java + 20 个 Kotlin（26.12.12 实测；`BilibiliIDConverter` 已删除，见下）。`ApiErrorText`（共用错误文案）与 `StorySeenStore`（短视频跨会话去重记忆）不是接口类，未单独列行。
 
@@ -2900,7 +2900,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 2. 网络请求**必须**在 `CenterThreadPool.run {}` 里调，API 方法是阻塞的。
 3. 新增页面：选基类（第 3.2 节）→ 注册 Manifest → 如需菜单入口再改 `MenuActivity.btnNames` + `loadMenuEnabled` 默认值。
 4. 新增 API：加在 `api/` 下对应类里，用 `NetWorkUtil.getJson/post` + `FormData`，纯解析部分抽成 `static` 函数以便单测。
-5. 改动后跑 `./gradlew.bat :app:assembleDebug`（本地以编译通过 + 真机手测为准；解析逻辑改动补 `app/src/test/` 单测）。手表 UI 回归不进 CI/CD，见[本地运行说明](../scripts/watch-ui/README.txt)。`.github/workflows/ci.yml` 的 `build-and-test` job（push / PR 到 `main`、手工触发）依次跑 `:app:verifyVersionConsistency`、`:app:assembleDebug`、`:app:testStandardDebugUnitTest`（两个 flavor 共用同一份 `app/src/test`，只跑普通版）、关键回归用例核对、`:app:assembleRelease`（unsigned：CI 不写签名材料；R8 + `shrinkResources` + `keep.pro` 冒烟，两个 flavor × 3 ABI 分包 + 通用包）。发版链另在 `build-release.yml`：`verify-version`（tag ↔ versionName/versionCode/更新日志锚点硬校验）→ `build-and-release`（只跑 `testStandardDebugUnitTest` + 分别签名构建两个 flavor）。
+5. 按[协作流程](agents/workflow.md)比对工作树、审查与交接。按[测试分册](agents/testing.md)做 L0，解析逻辑补 `app/src/test/` 单测。CI 构建任务见[构建分册](agents/build.md)，手表 UI 另按[本地运行说明](../scripts/watch-ui/README.txt)验证。
 6. 改完顺手看一眼 `docs/review/fix-progress.md` 的待办，如果修掉了其中的条目就更新它。
 
 ---

@@ -1,6 +1,6 @@
 # 构建与单测
 
-> 日常四条命令在 `AGENTS.md`；本册是构建 / 单测 / 装包 / 构建缓存报错时的完整手册。遇到编译怪象先读这里再动手。
+> 运行前先看本页「构建前的机器检查」。纯文档按[验证矩阵](testing.md)处理。
 
 ## 命令
 
@@ -57,7 +57,7 @@
 
 ## 构建前的机器检查（26.12.09 起）
 
-每次开 gradle 之前先查两项，判定口径写在 `AGENTS.md` 的「构建」节，这里记怎么查：
+每次开 Gradle 之前先查两项，含快筛和 TUI。由当次构建负责人确认，避免两个会话同时抢跑。
 
 - **内存**：`powershell -NoProfile -Command '$os=Get-CimInstance Win32_OperatingSystem; "freeMB=" + [math]::Round($os.FreePhysicalMemory/1024)'`，可用 < 6 GB 视为紧张。**命令里只放 ASCII 字面量**——PS5.1 的 stdout 到管道按 GBK 输出，写中文标签会变成乱码（见全局 `AGENTS.md`「本机环境」）。
 - **并行构建**：`./gradlew.bat --status` 里有 `BUSY` 的 daemon，或 `Get-CimInstance Win32_Process` 里出现 `GradleDaemon` / `GradleWrapperMain` / `KotlinCompileDaemon`，就算有构建在跑（别的 worktree 也算，它们共用同一份 CPU 与内存）。
@@ -71,7 +71,7 @@
 - `:app:processStandardDebugResources` 失败：`…\compile_and_runtime_not_namespaced_r_class_jar\standardDebug\processStandardDebugResources\R.jar: 另一个程序正在使用此文件，进程无法访问。`——两个构建同时写同一份 R jar。
 - `:app:compileStandardDebugKotlin` 失败：`java.lang.OutOfMemoryError: Java heap space`，或退化成 `Not enough memory to run compilation`——`kotlin.daemon.jvmargs` 的 2 G 被两个 daemon 摊薄。
 
-**判据**：报错路径落在 `app/build/` 里、且 `Get-Process java` 能看到不止一组 gradle wrapper + daemon。**解法**：串行。先确认没有别的构建在跑——`Get-ChildItem app/build -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 3` 看最近一两分钟还有没有新产物——再单独跑一次。多个会话共用一个工作树时**显式约定「谁先跑、跑完回一句」**，别凭感觉并发。顺带：并发会话还会互相 `git stash` / `git add -A` 卷走对方在制品，见 `docs/agents/workflow.md`「同一个工作树上有多个会话」。
+**判据**：报错路径落在 `app/build/` 里、且 `Get-Process java` 能看到不止一组 gradle wrapper + daemon。**解法**：串行。先确认没有别的构建在跑——`Get-ChildItem app/build -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 3` 看最近一两分钟还有没有新产物——再单独跑一次。多个会话共用一个工作树时**显式约定「谁先跑、跑完回一句」**，别凭感觉并发。顺带：并发会话还会互相 `git stash` / `git add -A` 卷走对方在制品，见 `docs/agents/workflow.md`「隔离工作树」。
 
 ## 构建节奏：快筛 / 全量 / 串行（26.12.01 起）
 
@@ -81,14 +81,14 @@
 | 档 | 什么时候 | 命令 |
 | --- | --- | --- |
 | 快筛 | 改 Kotlin 的过程中，每改完一小块 | `./gradlew.bat :app:compileStandardDebugKotlin` |
-| 全量 | 准备提交前，**一次**跑完 | `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` |
+| 全量 | 非纯文档候选，提交前一次跑完 | `./gradlew.bat :app:verifyVersionConsistency :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=2 --no-configuration-cache`，成功后 `python scripts/ci/regression.py app/build/test-results/testStandardDebugUnitTest` |
 | 加固 | 动到清单 / 资源 / 私有注入 / 发版前 | 再加 `:app:assembleRelease` |
 
 - **快筛不替代全量**：它只证明 Kotlin 语法与引用没错，不证明资源、清单、Java 侧没问题。提交前那一档
   不能省，`AGENTS.md` 的 L0 口径不变。
 - 一条命令里连写多个 task 只付一次配置开销，比连跑两条快得多。
 - **跨会话仍然串行**：共用 `app/build` 时两条 gradle 会撞 R.jar、把 Kotlin daemon 顶到 OOM，判据与
-  解法见上一节「同工作区并发构建」。真要并行就让一方去 worktree（独立 `app/build`）。
+  解法见上一节「同工作区并发构建」。独立 worktree 隔离构建目录，同机仍须串行。
 
 ## build cache 回放陈旧资源
 

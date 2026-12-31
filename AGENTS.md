@@ -6,43 +6,25 @@
 
 **与用户交流、代码注释、文档一律中文。**
 
-## 多提问
+## 开工先确认三件事
 
-**先问清楚再动手**：问一句几秒钟，猜错要返工一轮。下面这些岔路口先停下来问用户：
+1. 运行 `git status -sb`、`git rev-parse HEAD`、`git worktree list`。核实仓库、基线和现有改动。先查源码与历史，需求、产品取舍、影响范围仍不明时一次问清。删文件、清单与网络白名单、私有仓、发布和对外操作确认授权范围。
+2. 单人小改直接做。多人先读[协作流程](docs/agents/workflow.md)，约定路径、验收条件和集成人。**一个可写会话一个分支和工作树，同一文件一名写入者，同机 Gradle 串行**。同树只允许一人写，其他人只读。
+3. 定位靠标题与关键词，行号会漂移。只查与任务有关的条目，别通读大文档。
 
-| 该问的情形 | 长什么样 |
+```bash
+git grep -nE '^## |^### 7[.]' -- docs/architecture-map.md
+git grep -n -F -e '具体类名或关键词' -- docs/review/fix-progress.md docs/FEATURES.md
+```
+
+| 任务 | [架构地图](docs/architecture-map.md)定位 |
 | --- | --- |
-| 需求有歧义 | 一句话能读出两种做法；没说清改哪个页面 / 哪个 flavor / 哪个版本 |
-| 取舍是主观的 | 文案措辞、交互手感、功能放哪个入口、旧行为留不留 |
-| 动作不可逆或对外 | 删代码删文件、改清单与网络白名单、发版、向第三方仓库提交、动 `private/` |
-| 影响面看不全 | 会牵连多处调用或多个 flavor；代码与文档冲突、分不清该信谁 |
-| 只有人能判 | L2 人工验收项（看画面 / 听声音 / 判手感），替用户拍板不如问一句 |
+| 首次进入 / 页面 | §1 分层、§10 检查清单 / §3 导航、§8 UI 基建 |
+| 网络与 API | §6 网络、§9 接口映射，先读 `docs/bilibili-api-notes.md`，按接口查 `bilibili-API/` |
+| 播放、弹幕、下载 | §7.4 播放、§7.51 时钟、§7.27 下载服务、§7.54 合并。亮屏与顶栏查 §7.52、§7.53 |
+| 具体故障 | 全文检索对应的 `### 7.x`，部分在 §9 后面。台账按关键词查 §1 现状、§2 待办 |
 
-**怎么问**：一次问全，不挤牙膏；每题给 2–3 个具体选项，标出推荐哪个和理由，让用户一句话就能定；能自己查的（源码、文档、`git log`）先查完，提问时把查到的结论一起写上。
-
-需求已明确、只剩动手的活（改文案、跑测试、修编译错）直接做——提问留给上面那类真岔路口。
-
-## 先读架构地图（按 § 查，别整份读）
-
-`docs/architecture-map.md` 实测 **425,607 字节 / 2,324 行 ≈ 12.3 万 token**（26.11.24 复核）——整份读完就是十二万 token 量级，一次任务里绝大部分是浪费。按下面这张表只读你需要的那几节（行号是 26.11.24 复核值，文件改版后仍会漂移，对不上就用 `grep -n "^## N\."` 重新定位）：
-
-| 你要干什么 | 只读这几节 | token |
-| --- | --- | --- |
-| 第一次进仓库、要搞清分层 | §1 `10–198` + §10 `2317–2324` | ≈7.3k |
-| 新增页面 / 改列表 / 改 UI 模板 | §8 `1705–2126` + §3 `246–326` | ≈17.0k |
-| 改 API 解析 / 找某接口在哪个文件 | §9 `2127–2316` + §6 `387–698` | ≈23.4k |
-| 改播放器 / 弹幕 / 下载 | §7.4 `737–830` + §7.27 `1159–1208` + §7.51 `1486–1501` + §7.54 `1525–1537`（动亮屏 / 顶栏再加 §7.52 `1502–1509`、§7.53 `1510–1524`，+1.8k） | ≈15.0k |
-| 撞到某个具体坑 | 先 `grep -n "关键词" docs/architecture-map.md` 命中单个 `§7.x` 再读 | 1–3k |
-
-三条铁律：
-
-- **§7 是坑点库，不是必读章节**：`699` 起至 §8 之前（行号会随增补漂移，用 `grep -n "^### 7\."` 定位）、81 个 `### 7.x`、≈7.4 万 token，**永远不要通读**，用 grep 定位到那一节。
-- **`§9` 末尾三节（7.56 收藏夹管理页 / 7.57 播放器内切 1080P / 7.59 外置卷 FileProvider，`2237–2292`，≈6.4k token）是误放在那里的坑点**，不是 API 映射——读 §9 读到 `2127–2316` 就够，那三节按坑点单独 grep（文内两处已标交叉引用）。
-- **`docs/review/fix-progress.md` 平时只读 §1 + §2**（§1 `19–1682` ≈20.7 万、§2 `1683–1978` ≈2.9 万）；`§3` 起 `1979–3661` 行是历史流水（≈12.6 万 token），§4 / §5 在 `3662–3807`，只有要查「某轮改动到底怎么改的」才按关键词 grep 进去。
-
-其他参考：`docs/README.md`（文档总索引）、`bilibili-API/`（B 站接口文档快照，**197 份 / 5.5MB，按接口名 grep 单份，别通读**）、`docs/bilibili-api-notes.md`（接口与风控常识，改 API 前读）、`docs/FEATURES.md`（用户可见功能总表，≈3.4 万 token，按章 grep）、`docs/superpowers/specs/`（功能设计文档，只读与你这次改动相关的那一份）、`docs/tutorial-system-redesign.md`（教程系统重做中——**改教程前先读它**，全份仅 2.4k，可以整读）。**`docs/archive/` 里全是历史资料，记录的是当时、不是现状**，别照着它改代码。
-
-**本机还有一份不在版本库里的历史索引**：`.local/session-history/`（`.gitignore` 的 `/.local/` 已覆盖，公开仓里没有这个目录，没有就跳过）。里面是 2026-10-20~11-22 那轮长会话的**用户原话时间线 + 拍板规则表**，源数据是 134 MB 的 `events.jsonl`。要查「某个决定 / 某条规矩当初是怎么定的、为什么这么定」时**先翻它**，比 grep 全量事件流便宜；它记的是当时的判断，与现状冲突时仍以活文档和源码为准。
+[文档总索引](docs/README.md)按任务选读。改教程先看 `docs/tutorial-system-redesign.md`。设计方案查 `docs/superpowers/specs/`，历史决定可查本机 `.local/session-history/`（若存在）。`docs/archive/` 只作历史证据。
 
 ## 分册索引（按"我正在做什么"读）
 
@@ -53,7 +35,7 @@
 | 加/改「不进公开仓库」的功能（`private/`、`OptionalFeatures` 门面、发版注入） | `docs/optional-features.md` |
 | 构建 / 单测 / 装包 / 遇到构建怪错误 | `docs/agents/build.md` |
 | 发版 / 更新日志 / Release 说明 | `docs/agents/release.md` |
-| 准备提交、准备说"应该没问题" | `docs/agents/workflow.md` |
+| 认领 / 多会话并行 / 审查 / 提交与交接 | [协作流程](docs/agents/workflow.md) |
 | 写 run_code / 读文件 / 改文件报了错 | `docs/agents/agent-tooling.md` |
 | 改完要验证、想上模拟器、判断这条测试该不该交给人工 | `docs/agents/testing.md` |
 | 改 API 解析 / 播放器 / 弹幕 / 下载等易踩区 | `docs/agents/pitfalls.md` |
@@ -65,11 +47,9 @@
 - 典型 vibe coding 产物：代码大量由 AI 生成。**改动前先读源码核实，注释和文档都可能是错的。**
 - 版本号按 YY.MM.DD，分**稳定 / 测试 / 实验**三通道：`app/build.gradle` 里只手写 `appVersionDate`，`versionCode` / `versionName` 全部由它派生（命令行 `-Pchannel=stable|beta|exp`、`-Pseq=N`）。口径与发版规则见 [`docs/version-channels.md`](docs/version-channels.md)，**改版本号规则先改那份文档**。
 
-## 架构（三条与直觉相反的）
+## 架构速记
 
-1. **入口是 `BiliTerminal.kt`**（26.09.10 由 `BiliTerminal.java` 迁移而来）。原 `BiliTerminalApp.kt` 已于 26.10.02 整体删除——它从未被实例化，只因 `SplashActivity` 的 UETool 逻辑引用其静态方法而残留；那些方法与常量已移入 `BiliTerminal.kt` 伴生对象。全局 Context 取 `BiliTerminal.context`——它在 companion 里用 `@JvmField` 暴露成**静态字段**，所以 Java 侧仍是 `BiliTerminal.context` 的字段读法，Kotlin 侧按需 `!!`。
-2. **没有 DI / Retrofit / ViewModel**——26.09.11 死代码清理后这已是**事实**而非"死依赖残留"：Hilt、Retrofit、kotlinx-serialization、Jetpack Navigation、protobuf-javalite、geetest sensebot、asynclayoutinflater、cardview、lifecycle-viewmodel-ktx 等**已全部从 `app/build.gradle` 移除**，`ksp` 与 `kotlin.plugin.serialization` 两个插件也一并去掉。原先 24 个空目录（`di/`、`network/`、`data/`、`ui/base` 等）已删除。新功能写进 `api/` + `activity/`，沿用静态方法 + `org.json`。
-3. **只有一条链**：`activity/` → `api/`（全同步阻塞）→ `util/` → `model/`。导航由 `MenuActivity.btnNames` + `util/MenuConfig.kt` 决定。
+入口 `BiliTerminal.kt`，全局上下文 `BiliTerminal.context`。导航查 `MenuActivity.btnNames` 与 `util/MenuConfig.kt`。按 `activity/` → `api/` → `util/` → `model/` 查业务，沿用静态方法与 `org.json`，不要假定有 DI、Retrofit 或 ViewModel。
 
 ## 每个改动都守
 
@@ -77,21 +57,21 @@
 - **run_code 一次只做一件事**：查就只查、改就只改、构建就只构建；用 `return` 回结构化值，长输出截断。
 - **超过 30 秒的活一律后台**：`bash` 起后台 job，期间做别的，回来收 `job_output`；不许 sleep 轮询。
 - 网络请求包在 `CenterThreadPool.run { }` 里。
-- **小步提交**：改动切成能独立验证的小步（`assembleDebug` + 相关单测通过）再做下一步，别一次堆大量改动。**做完自己 commit + push 到 `main`**，不等催；commit message 与 co-author 格式见 `docs/agents/workflow.md`。**例外**：动到私有功能 / 开源边界的改动（新增或搬迁逆向产物、改 `private/` 机制、清公开侧残留）**开分支开发、最后交 PR**，见下一节。
+- **小步提交**，按[协作流程](docs/agents/workflow.md)自查、提交与集成。并行成员仅交自己的分支，集成人统一核验和执行已授权的远程操作。私有功能与开源边界改动必须走分支和 PR。
 - **改完必须验证，不许只说"应该没问题"**，分三级（细则、预算、止损与交接单模板见 `docs/agents/testing.md`）：
-  - **L0 静态**：每个改动都做——`assembleDebug` + 相关单测绿。只证明纯函数没写错，**不证明功能能用**。
+  - **L0** 每个候选必做。纯文档按分册跑快速检查，其余跑双版 Debug + 相关单测。只报告实际结果。
   - **L1 设备可观测**：结论能用**文字/数字读出来**时做（日志原文、控件树文字与 bounds、落盘文件结构、HTTP 状态码），用 Debug 包 + `adb`/调试桥跑；**两轮上限，每轮 ≤10 分钟**，测不出来立刻止损写交接单，别反复试。
   - **L2 人工验收**：结论只能靠**看画面 / 听声音 / 判手感 / 主观取舍**时，**不要自己上模拟器硬试**——写交接单交给人，并在 `docs/review/fix-progress.md` 记「未验证：<项>」。
 - **不许攒交接单**：需要人测的改动提交后立刻给交接单，别攒到发版前一次堆几十条。
 - 用户可见文案一律进 `app/src/main/res/values/strings.xml`（写法与纯函数例外见 `docs/agents/dev-conventions.md`）。
 - **界面设计稿进 `design/`（已 gitignore）**：可交互 HTML 预览、原型、截图与配套的文字 spec 草稿（短视频播放器、播放器界面重设计那类一整套）都写这里，不进版本库；定稿后的取舍 / 验收口径 / 踩到的坑回迁 `docs/` 的活文档。
 - 不轻易引入新第三方库；**一切功能优先考虑手表端**，手机等设备只是顺便适配。
-- **改完同步文档**：修 bug / 关待办 → `docs/review/fix-progress.md`；改架构 / 基建 → `docs/architecture-map.md`；新增用户可见功能 → `docs/FEATURES.md`；接口 / 风控结论 → `docs/bilibili-api-notes.md`；本文件描述的内容变了 → 改对应分册。改任何 `.md` 后跑 `npx --yes markdownlint-cli2 "*.md" "{docs,.dsh,scripts,ledger}/**/*.md" "private/**/*.md" "!docs/archive/**"`，**要求 0 错误**（范围口径、`bilibili-API/` 为何排除、规则豁免见 `docs/agents/docs.md`）。
+- 按[文档维护](docs/agents/docs.md)同步对应活文档。改 Markdown 后跑完整 markdownlint，要求 0 错误。
 - **「同步上游 / 拉取上游」默认同时同步 `private/`**：用户说同步上游时，除了 `git fetch upstream` 并合并 `upstream/main`，还要 `git -C private fetch origin` 再把 `private/` 快进到 `origin/main`（只做快进；私有仓有本地提交、分叉或未提交改动就停下报告，不强行合并）；两边的同步结果一起汇报。
 
 ## 安全红线（常驻摘要，细则见 `docs/agents/security.md`）
 
-- 新增 Activity 一律 `android:exported="false"`；Release 包全应用**只有 4 个导出组件**——3 个 Activity（`SplashActivity`、`GetIntentActivity`、`ExternalVideoActivity`）加 1 个无障碍 Service（后台播放保活，26.12.08 起；无障碍服务只能由 `system_server` 跨 UID 绑定，且被签名级权限 `BIND_ACCESSIBILITY_SERVICE` 保护）。各自理由见 `docs/agents/security.md`，**别照着给别的 Service 开 exported**。
+- 新增 Activity 默认 `android:exported="false"`。主清单导出 3 个 Activity、2 个桌面别名和受 `BIND_ACCESSIBILITY_SERVICE` 保护的无障碍服务。明细见[安全分册](docs/agents/security.md)，不得照搬给其他服务。
 - 只走 https；明文域名白名单只放行 `bilibili.com` / `hdslb.com` / `bilivideo.com` / `afdiancdn.com`，加域名要写原因。
 - `android:allowBackup` 保持 `false`，并保留主清单的 `tools:replace="android:allowBackup"`。
 - 调试页只进 Debug 包，入口用编译期常量 `BuildConfig.DEBUG` 包住；Debug 包的外部可达组件必须挂 `android.permission.DUMP`。
@@ -165,24 +145,7 @@
 
 ## 构建
 
-**每次调用构建 / 单测工具前，先做两道检查再决定开不开跑**（26.12.09 起）——本机 32 GB，gradle daemon 4 G + kotlin daemon 2 G，两条构建并行就把余量吃光，硬上会撞成假编译错（`Not enough memory to run compilation`、`OutOfMemoryError: Java heap space`、`R.jar: 另一个程序正在使用此文件`），排查成本远大于等两分钟（实测见 `docs/agents/build.md`「环境坑」与「同工作区并发构建」）。`assembleDebug` / 单测 / 快筛 / `python build_tui.py` 都算一次构建，都受这条约束。
-
-1. **看内存**：
-   `powershell -NoProfile -Command '$os=Get-CimInstance Win32_OperatingSystem; "freeMB=" + [math]::Round($os.FreePhysicalMemory/1024)'`
-   → 可用物理内存**低于 6 GB（≈两个 daemon 的配额）即为紧张**。
-2. **看有没有别的构建在跑**（本机任一工作区、`outputs/worktrees/wt-*` 都算）：
-   `./gradlew.bat --status` 里有 `BUSY` 的 daemon，或
-   `powershell -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object { $_.Name -like "java*" } | Select-Object ProcessId,CommandLine'` 里出现 `GradleDaemon` / `GradleWrapperMain` / `KotlinCompileDaemon`。
-3. **判定**：两项都干净才开跑；**内存紧张或已有构建在跑 → 不构建**，等旧的结束再开（自己的构建一律后台起、`job_output` 收，别人的靠第 2 步复查到没有构建进程为止）。等待期间别用「先跑个快筛试试」顶上——快筛同样是 gradle，一样抢那份内存。
-
-```bash
-./gradlew.bat :app:assembleDebug                 # 本地编译验证（两个 flavor 都编）；CI 也跑这一步
-./gradlew.bat :app:testStandardDebugUnitTest     # 纯 JVM 单测（普通版）
-./gradlew.bat :app:testCoexistDebugUnitTest      # 纯 JVM 单测（共存版，同源码）
-./gradlew.bat :app:assembleRelease               # 正式包（R8 + ABI 分包，两个 flavor 都出）
-```
-
-单测任务名必须带 flavor 前缀（`testDebugUnitTest` 已不存在）；交互式构建 / 装包用 `python build_tui.py`；环境坑、缓存回放、增量编译坏掉、量体积与 APK 构成见 `docs/agents/build.md`。
+**每次运行 Gradle 前先检查机器**，含快筛、单测和 TUI。可用内存低于 6 GB，或任一工作树有构建进程时暂停构建，改做审查或文档。检查命令、环境坑和完整任务名见[构建分册](docs/agents/build.md)。单测必须带 flavor，如 `:app:testStandardDebugUnitTest`。
 
 ## 原生库
 

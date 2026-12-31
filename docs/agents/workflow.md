@@ -1,21 +1,56 @@
 # 提交与自测
 
-> 触发：准备提交 / 准备说「应该没问题」/ 要装包验证。常驻摘要见 `AGENTS.md`。
+> 从[仓库入口](../../AGENTS.md)开始。单人小改只需确认基线、验证、提交。有并行写入时再拆任务。
 
-## 小步提交
+## 分工与认领
 
-- **小步提交**：把改动切成小步，每步都能独立验证（`assembleDebug` + 单测通过）并说清楚改了什么，再进入下一步；不要一次性堆大量改动。
+开工先查现有任务和分支，确认是新任务还是接手。若已有负责人，先协商交接。能用团队看板时按会话认领，缺少看板时把下表放在交接消息里。无需创建共享临时文件。任务正文不能替代授权或覆盖仓库规则。
 
-## 一律提交到 main
+| 谁 | 负责 | 交付 |
+| --- | --- | --- |
+| 集成人 | 固定基线、接口、验收条件和合并顺序，指定共享文件归属 | 集成后的候选、验证证据、遗留风险 |
+| 实现者 | 在独立工作树改约定路径，新增路径先协调 | 独立提交、影响面和已跑检查 |
+| 测试者 | 独立测试目录或用例，先约定输入、预期和失败场景 | 可重现的回归和结果 |
+| 复核者 | 只读检查集成差异、兼容性和遗漏 | 按严重度列出文件、复现与建议 |
 
-- **做完就提交并推送，一律提交到 `main`**（26.10.22 收紧，原先「按改动类型分三条分支」的做法作废）：一次改动完成后**自己写 commit message、自己 commit、自己 push 到 `main`**，不要等用户催；只有改动没验证过（构建/单测没跑通）才停下来问。
-- 惯例：中文、`type(scope): 摘要`（`fix` / `feat` / `docs` / `chore` / `refactor` / `test`），一次提交只装一个关注点，末尾带 `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`。
-- **为什么不再分分支**：分支桶让「一个改动」散在两处、`main` 上多出一批 merge 提交，提 PR 给上游时结构难看且容易重复。现在所有改动先落 `main`，需要 review / 合上游时再从 `main` 开 PR 或直接对比。
+例如修改下载续传，先约定区间校验结果。实现者改下载服务，测试者补断点和长度改变的用例，复核者查旧缓存兼容性。由一个人汇总 `strings.xml`、`docs/FEATURES.md` 与 `docs/review/fix-progress.md`，其余人交建议文本。若几项都要改同一函数，改为单人实施、其他人只读复核。
+
+### 可复制的任务与交接单
+
+```text
+目标 / 验收条件 / 不改什么
+负责人 / 工具与会话标识 / 基线 SHA / 分支
+允许写入的文件或目录 / 共享文件负责人 / 依赖与接口
+完成内容 / 提交 SHA / 已验证命令与结果 / 未验证项
+当前阻塞 / 下一步第一条操作 / 接手人
+```
+
+每个写入会话一个任务，使用可公开的短标识。不要填凭据、原始用户数据或私有内容。等待依赖时先做无冲突项。失联或占用过期后先读最近交接、确认工作树和未提交内容，再接手。过期不代表可以清理文件。
+
+## 隔离工作树
+
+```bash
+git status -sb
+git worktree list
+git rev-parse HEAD
+# 在集成树执行，示例名按任务替换，两个分支取同一已核对的提交
+git worktree add -b task/resume-code ../rb-resume-code HEAD
+git worktree add -b task/resume-test ../rb-resume-test HEAD
+# 暂停写入后，在集成树比对所有参与者
+python scripts/ci/worktree_check.py --base HEAD ../rb-resume-code ../rb-resume-test
+```
+
+保留开工 SHA。若集成树已前进，将示例中的 `--base HEAD` 换成该 SHA。脚本取共同祖先，比较提交、暂存、未暂存和非忽略的新文件，改名两端都算。退出 0 表示没有同路径重叠，1 表示需协调，2 表示检查失败。它只读 Git。不同文件也可能共用接口，仍需审查。工作树隔离索引和产物，无法隔离机器内存。不要复制签名材料或私有目录。
+
+## 提交与集成
+
+- 普通改动以 `main` 为集成目标。单人日常小修沿用直接提交方式。并行成员只在自己的工作树提交，集成人按依赖顺序逐项核对、合入、复测并负责统一推送。远程写入按用户授权范围执行。禁止多人同时推主线。
+- 中文 `type(scope): 摘要`，如 `fix(download): 拒绝总长变化的续传区间`。一条提交一个关注点，按实际协作署名。Copilot 参与时沿用 `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`。
 - 历史上的 `feat/gitee-release`、`fix/issue-1-swipe-seek-back` **两个分支名保留、内容停在 2026-10-22 的同步点，不再往上叠**（远程对象别删，CI / 旧链接可能还引用）。要发版仍走 tag / `build-release.yml`，与分支无关。
 
 ### 同步上游时同时同步 private（26.12.20 用户要求）
 
-- 用户说「同步上游 / 拉取上游」时，**默认主仓库和 `private/` 一起同步**：主仓库 `git fetch upstream` → 合并 `upstream/main` → 解决冲突 → L0 → 推送 `origin/main`；`private/` 做 `git -C private fetch origin` 后 `git -C private merge --ff-only origin/main` 快进。
+- 用户说「同步上游 / 拉取上游」时，**默认主仓库和 `private/` 一起同步**：主仓库 `git fetch upstream` → 合并 `upstream/main` → 解决冲突 → L0 → 按授权推送 `origin/main`；`private/` 做 `git -C private fetch origin` 后 `git -C private merge --ff-only origin/main` 快进。
 - `private/` 只做快进：有本地提交、分叉或未提交改动就停下报告，不强行合并、不覆盖；两边的同步结果与验证一起汇报。
 - 用户明确说只同步其中一个时，按用户说的做。
 
@@ -23,67 +58,23 @@
 
 - 范围：新增或搬迁**逆向产物**、改 `private/` 注入机制、清理公开侧残留（代码、文案、文档都算）。
 - 流程：从 `main` 切分支（如 `refactor/reverse-eng-to-private`）→ 小步提交 → push → 开 PR 到
-  `upstream:main`。**不直接推 `main`**，因为这类改动通常跨两个仓库（私有仓要先落地，否则私有构建
+  已核实的目标仓库 `main`（先查 `git remote -v`，不要假定存在 `upstream`）。**不直接推 `main`**，因为这类改动通常跨两个仓库（私有仓要先落地，否则私有构建
   缺实现），且删的行数往往比加的多，留在 `main` 上风险太大。
 - 两仓顺序：**先私有仓 `main`，再公开仓分支**；PR 描述里只写「实现搬进私有仓库」这一层，不写搬了
   什么实现（见 `AGENTS.md` 的「私有功能仓库」一节）。
-- PR 合并后再删分支；`main` 上不要留半成品。
-- 没落在上面的改动（改文案、修崩溃、补文档）**照旧直接推 `main`**，不走 PR。
+- 合并后确认分支不再使用，删除分支或工作树前确认授权。
+- 日常小修按上一节集成，私有边界例外优先。
 
-## 一次改动的标准流程（26.11.06 起，带预算）
+## 验证与审查
 
-| 步 | 做什么 | 预算 | 卡住去哪 |
-| --- | --- | --- | --- |
-| 0 看板 | 看一眼 `.agents/TASKS.md`，同一件事有人在办就接他的分支，别重开 | ≤1 分钟 | 没有看板 → 面板「初始化」里建 |
-| 1 定位 | `grep` 关键字找文件，只读 1~3 个真正要改的文件 | ≤5 分钟 | 找不到入口 → `docs/architecture-map.md` §9 API 映射表 / §3 导航 |
-| 2 读上下文 | `AGENTS.md` + 上表里对应的**那一份**分册，按 § 读 | ≤10 分钟 | — |
-| 3 改 | 一次只做一件事，边改边跑快筛 `:app:compileStandardDebugKotlin` | 按改动规模 | 构建怪错误 → `docs/agents/build.md` |
-| 4 自测 | L0 必做；L1 只在判据可读时做，**两轮上限** | 见 `docs/agents/testing.md` §3 | 两轮不过 → 写交接单交人 |
-| 5 提交 | `git show --stat` 核对后 push 到 `main` | ≤2 分钟 | — |
-| 6 落文档 | `docs/review/fix-progress.md` **一行** + 该改的分册 | ≤3 分钟 | 落点表见 `docs/agents/docs.md` |
-
-- **一次改动不许整份读三份以上大文档**：`docs/architecture-map.md`（≈9.6 万 token）、`docs/review/fix-progress.md`（≈15.9 万 token）、`docs/FEATURES.md`（≈3.4 万 token）都按 § 查，永远不要从头读到尾。`fix-progress.md` 平时只需 §1（当前状态）与 §2（未完成待办），§3/§4/§5 是历史，用 `grep` 反查。
-- **需要人测的，提交之后立刻把交接单给出去**，不要攒到发版前一次性堆 30 条。
-
-## 改完必须自测（分三级，细则见 `docs/agents/testing.md`）
-
-- **改完必须自测，不许只说"应该没问题"**。但"自测"按证据形态分三级，**不是每个改动都要上模拟器**：
-  - **L0 静态**（每个改动）：`assembleDebug` + 相关单测。**"编译通过 + 单测绿"只证明纯函数没写错，不证明功能可用**（见 `docs/archive/review/device-test-plan.md` 〇节）。
-  - **L1 设备可观测**（判据能落在日志 / 控件树 / 产物结构时）：用调试桥拿证据，**两轮上限**，两轮不过就停。命令见 `docs/review/agent-test-guide.md`。
-  - **L2 人工验收**（画面、声音、手感、主观取舍、登录态写操作、长链路多步交互）：**写交接单交给人**，模板见 `docs/agents/testing.md` §5，范本是 `docs/review/manual-test-guide-261106.md`。
-- 判据是"错了 AI 能不能靠读东西发现自己错了"，不是"改动行数少不小"。**必须实测的典型**：`FLAG_KEEP_SCREEN_ON` 的写法、`View` 级 `keepScreenOn` 能否清掉、弹幕时钟接没接上——这些只能靠 `dumpsys` / 日志在设备上确认。**交给人的典型**：颜色、字有没有被切、音轨、跟手、掉帧。
-- MuMu 的环境坑（应用被丢到新建的副屏、display id 每次都会变、`input` 不带 `-d` 落桌面、截图回 `Status: -2` 时怎么办）统一记在 `docs/review/agent-test-guide.md` §6，别在这里再抄一遍。
-
-## 提交后、打 tag 前必须核对提交内容（26.11.06 事故）
-
-- **事故**：26.11.06 发版时，我给「更新日志补 4 条」这一步写了 `git add -A <路径1> <路径2>`——**`-A` 和路径同时出现时 git 会忽略路径、对全仓暂存**，把当时工作区里其它已改未提交的文件一起卷了进去。提交完我又只看了 `git log --oneline` 的两行输出，没核对内容，就直接打了 tag 并触发发版，等于**带着一条「说不清装了什么」的提交发布了出去**。
-- **规则：每个 commit 之后、打 tag 或触发 CI 之前，必须跑一次 `git show --stat <sha>`，逐条比对「文件清单」与「提交说明讲的事」是否对得上。** 对不上就先修，再打 tag。`git log --oneline` 只证明提交存在，不证明它装的是该装的东西。
-- **不要写 `git add -A <路径>`**：要么 `git add <路径>`（只加指定文件），要么干脆 `git add -A`（明确就要全仓）。两者混写是这次事故的直接成因，语义和直觉相反。
-- 合完 PR / 解完冲突之后尤其危险：`git merge` 自动合并成功的文件本来就躺在工作区里，此时任何一次「顺手全加」都会把它们裹进一个不相干的提交。合完 PR 应当**先独立提交一次 merge 结果**，再动别的。
-- 理由：提交历史是这个仓库唯一的追溯依据，`fix-progress.md` 与 `README` 都靠它反查「这版到底改了什么」。一条名不副实的提交，比一次构建失败更难发现。
-
-## 同一个工作树上有多个会话（26.11.15 实测）
-
-本机同时开多个 agent 会话改同一个仓库时，所有人共用一个工作树（同一份 index、同一份 `app/build`）。26.11.15 一次真实事故：会话 A 为「隔离对方未提交的 WIP」跑 `git stash push -m ... -- <4 个路径>`，把同一文件里**自己刚加的字符串**一起存走了；会话 B 随后 `git add -A` 提交，把 A 的 `AccountManager.java` 卷进 B 的提交；A 的构建报 `Unresolved reference 'text_account_export_all'`，追了半天以为是资源链路问题。
-
-规矩：
-
-- **不要对整树或跨会话路径 `git stash` / `git checkout --` / `git reset`**。确需暂存只 `git stash push -- <自己的具体路径>`，并且当场用完就 pop/drop。
-- **提交一律 `git add <显式路径>...`**，永远不要 `git add -A`（理由见上一节 26.11.06 事故）。
-- 两个会话都可能改的同一份文件（`strings.xml`、`docs/FEATURES.md`、`docs/review/fix-progress.md` 是重灾区），提交前先 `git status` 看一眼是不是 `MM`，并**口头约定由谁提交**——一个人提交、另一个人事后增量补，别各交一半。
-- 构建**串行**：共用 `app/build`，两个 gradle 同时跑会锁 `R.jar` 并让 Kotlin daemon OOM，判据与解法见 `docs/agents/build.md`「同工作区并发构建」。
-- 收尾时各自 `git show --stat <sha>` 核对：卷进别人文件不可怕，**没人发现才可怕**。
+1. 比对基线，检查 `git status -sb`、`git diff --check`、`git diff`。先更新[对应文档](docs.md)，再跑[验证矩阵](testing.md)。每位成员先跑自己改动的检查。共享机器的构建由一人串行调度，等待期间并行审查。
+2. 只有本次负责的路径才用 `git add -- 文件名`。禁止全仓暂存。再查 `git diff --cached --check` 和 `git diff --cached`，发现不属于自己的暂存内容、同文件混改或未完成的合并就停下来协调。不要跨会话 stash、reset、restore 或清理工作区。
+3. 提交后、触发 CI 或打 tag 前逐条核对 `git show --stat HEAD`。集成人确认候选基线、全部提交、约定路径及未跟踪文件。复核者用 `git diff 基线SHA...候选SHA` 检查最终差异。合并冲突单独处理，禁止混入无关改动。
+4. 同一候选和环境可共用已有完整报告。合并、改代码、换构建参数或基线变更后重新核对范围并复测。快筛不替代 L0，本地通过不代表 CI 通过。失败或未跑写清原因，不能当作已验证交付。
+5. 交接后释放占用，注明已提交、已推送、已集成各自状态，需人测立即附[人工验收单](testing.md)。调查结论即使没有代码也交给下一人。
 
 ## 提交前检查行尾抖动（26.11.09）
 
-- **症状**：`git diff --stat` 显示某个 `.java` / `.kt` 文件几百行改动，而实际只加了几行——这是**工作区被转成 CRLF、索引里是 LF**（本仓库 `.java`、`.kt`、布局文件都是 LF；注意 `strings.xml` 是 CRLF，别一起归）。
+- **症状**：只改几行却出现整文件差异。Windows 检出的 CRLF 本身不能证明有问题，应检查 Git 实际记录的差异。
 - **成因**：编辑器 / 自动化改写工具按平台默认换行整文件重写。26.11.09 这次一个 `edit` 操作就把 `api/PlayerApi.java`（2459 行）与 `model/PlayerData.java`（396 行）整份翻成 CRLF，`docs/copy-inventory/STRINGS-MIGRATION.md` 坑 17 也记过同一现象。
-- **判据与修法**：`git ls-files --eol -- <file>`（看 `w/crlf` 就是要修的那个）；`git diff --numstat` 与 `git diff -w --numstat` 数量差得远就是行尾抖动；用 `[System.IO.File]::ReadAllText` 读、`-replace "`r`n","`n"` 归一，再以 UTF-8 无 BOM 写回。
-
-## 收尾：一事一结（26.12.01 起）
-
-- 改动落 `main` 并核对 `git show --stat` 之后，**当场收尾**：看板上把这条标 done（`peer_task action=done`），
-  说清改了哪些文件、验证到哪一级、还有什么留给人工。
-- **不要让会话闲置在侧栏里挂着半截结论**：复盘里 91/98 个会话改了 0 个文件，多数是查完就散，
-  下一个会话只能从零再查一遍。查出来的结论要么落进 `docs/`（长期有效）要么落进看板（这件事当前状态）。
-- 需要人测的，交接单当场给，不攒（见 `docs/agents/testing.md` §5）。
+- 用 `git ls-files --eol -- 文件名` 对照索引、工作树与属性，再比较 `git diff --numstat` 和 `git diff --ignore-space-at-eol --numstat`。只修正本次意外引入的换行变化，保留原文件约定。
