@@ -26,6 +26,33 @@ class SearchDropdownPolicyTest {
     }
 
     @Test
+    fun initialPageSelectionAndUnsearchedCategoryChangesKeepHistoryVisible() {
+        assertFalse(SearchDropdownPolicy.shouldCollapseOnCategorySelection(0, 0, false, true))
+        assertFalse(SearchDropdownPolicy.shouldCollapseOnCategorySelection(0, 1, false, true))
+        assertFalse(SearchDropdownPolicy.shouldCollapseOnCategorySelection(1, 1, true, true))
+        assertTrue(SearchDropdownPolicy.shouldCollapseOnCategorySelection(1, 0, true, true))
+        assertTrue(SearchDropdownPolicy.shouldCollapseOnCategorySelection(0, 1, false, false))
+    }
+
+    @Test
+    fun focusTransferIntoHistoryDoesNotHideRows() {
+        assertFalse(SearchDropdownPolicy.shouldHideOnInputFocusLoss(false, true, true, true))
+        assertFalse(SearchDropdownPolicy.shouldHideOnInputFocusLoss(false, false, false, true))
+        assertFalse(SearchDropdownPolicy.shouldHideOnInputFocusLoss(true, false, true, true))
+        assertTrue(SearchDropdownPolicy.shouldHideOnInputFocusLoss(false, false, true, true))
+        assertTrue(SearchDropdownPolicy.shouldHideOnInputFocusLoss(false, false, false, false))
+    }
+
+    @Test
+    fun reopeningExecutedSearchShowsHistoryInsteadOfStaleSuggestions() {
+        assertTrue(SearchDropdownPolicy.shouldUseSuggestions("new", true, true, "new", "old"))
+        assertFalse(SearchDropdownPolicy.shouldUseSuggestions("old", true, true, "old", "old"))
+        assertFalse(SearchDropdownPolicy.shouldUseSuggestions("new", true, true, "old", "other"))
+        assertFalse(SearchDropdownPolicy.shouldUseSuggestions("", true, true, "", null))
+        assertFalse(SearchDropdownPolicy.shouldUseSuggestions("new", false, true, "new", null))
+    }
+
+    @Test
     fun emptyTextShowsHistoryNormallyUnlessSuppressedOrDisabled() {
         // 普通删空 + 有焦点 + 开关开 → 必须能看见历史
         assertTrue(

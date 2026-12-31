@@ -26,6 +26,36 @@ object SearchDropdownPolicy {
     fun shouldShowDropdownOnFocus(hasFocus: Boolean, suppressFocusDropdown: Boolean): Boolean =
         hasFocus && !suppressFocusDropdown
 
+    /** 首次布局也会派发 onPageSelected；同一页的通知绝不能当作用户切页。
+     * 未搜索时显示的是全局历史（与分类无关），切分类仍保留它；结果态才需要收起旧分类上的浮层。
+     */
+    fun shouldCollapseOnCategorySelection(
+        previousPosition: Int,
+        selectedPosition: Int,
+        hasSearched: Boolean,
+        historyVisible: Boolean
+    ): Boolean = previousPosition != selectedPosition && (hasSearched || !historyVisible)
+
+    /** 焦点移到浮层的列表/条目时继续显示，以支持方向键和表冠。
+     * 首次进入尚无搜索结果时，系统自动补焦也不能把历史盖掉。
+     */
+    fun shouldHideOnInputFocusLoss(
+        inputHasFocus: Boolean,
+        dropdownHasFocus: Boolean,
+        hasSearched: Boolean,
+        historyVisible: Boolean
+    ): Boolean = !inputHasFocus && !dropdownHasFocus && (hasSearched || !historyVisible)
+
+    /** 结果页再次点已执行的关键词时应可查看历史，而不是被上次的旧建议占据。 */
+    fun shouldUseSuggestions(
+        keyword: String,
+        suggestionsEnabled: Boolean,
+        hasSuggestions: Boolean,
+        suggestionsKeyword: String?,
+        lastSearchedKeyword: String?
+    ): Boolean = keyword.isNotEmpty() && suggestionsEnabled && hasSuggestions &&
+        keyword == suggestionsKeyword && keyword != lastSearchedKeyword
+
     /**
      * 输入框被清空后是否自动弹回搜索历史。
      *

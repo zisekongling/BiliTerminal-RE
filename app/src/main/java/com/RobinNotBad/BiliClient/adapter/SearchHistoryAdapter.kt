@@ -10,7 +10,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
-import com.RobinNotBad.BiliClient.util.StringUtil
 import java.util.ArrayList
 
 class SearchHistoryAdapter(
@@ -81,7 +80,8 @@ class SearchHistoryAdapter(
         val deleteBtn: View = itemView.findViewById(R.id.btn_history_delete)
 
         fun show(text: String) {
-            text_view.text = StringUtil.htmlToString(text)
+            // 这是用户原始关键词，不是服务端高亮 HTML；HTML 实体等字符也必须原样显示。
+            text_view.text = text
         }
     }
 }
