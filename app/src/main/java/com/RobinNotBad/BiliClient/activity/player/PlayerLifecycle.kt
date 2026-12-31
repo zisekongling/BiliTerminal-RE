@@ -17,7 +17,6 @@ import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
 import com.RobinNotBad.BiliClient.service.PlaybackService
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
-import com.RobinNotBad.BiliClient.util.BluetoothOutput
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DisguiseGesture
@@ -274,8 +273,8 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
     speakerWarnDialog = null
     awaitingSpeakerConfirm = false
     // 蓝牙插拔回调跟着页面走，别留在 AudioManager 里操作已销毁的播放器
-    BluetoothOutput.unwatch(this, audioDeviceCallback)
-    audioDeviceCallback = null
+    audioOutputWatch?.close()
+    audioOutputWatch = null
     // 封面色取色用的是 `Glide.with(applicationContext)`：它的 RequestManager 挂在**进程级**，
     // 不会随 Activity 销毁自动清理，所以那个匿名 CustomTarget 必须自己 clear。
     // 不清的话，页面销毁后请求仍在跑、资源回来时 target 已无人引用却仍处于 acquired 状态，

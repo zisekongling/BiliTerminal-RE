@@ -127,7 +127,7 @@ internal fun PlayerActivity.initVolumePanel() {
 
     // 「仅蓝牙」档（反馈 #460）：耳机插上/拔掉要当场重算。不重算的话，拔掉耳机那一刻
     // 「该不该出声」的判断还停在旧状态上——正是这个档位想避免的外放。
-    audioDeviceCallback = BluetoothOutput.watch(this) {
+    audioOutputWatch = BluetoothOutput.watch(this) {
         runOnUiThread {
             if (!isFinishing && !isDestroyed) applyVolumeGain()
         }

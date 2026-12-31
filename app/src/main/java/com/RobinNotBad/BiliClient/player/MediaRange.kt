@@ -19,14 +19,19 @@ internal data class MediaRange(val start: Long, val end: Long?) {
             return MediaRange(start, end)
         }
 
-        fun responseTotal(value: String?, expectedStart: Long, length: Long): Long? {
+        fun responseTotal(value: String?, expectedStart: Long, length: Long): Long? =
+            responseBounds(value, expectedStart, length)?.total
+
+        data class ResponseBounds(val last: Long, val total: Long)
+
+        fun responseBounds(value: String?, expectedStart: Long, length: Long): ResponseBounds? {
             val fields = responsePattern.matchEntire(value.orEmpty())?.groupValues ?: return null
             val start = fields[1].toLongOrNull() ?: return null
             val end = fields[2].toLongOrNull() ?: return null
             val total = fields[3].toLongOrNull() ?: return null
             if (start != expectedStart || end < start || end >= total) return null
             if (length >= 0L && length != end - start + 1) return null
-            return total
+            return ResponseBounds(end, total)
         }
 
         /** 慢速换线时备线必须恰好覆盖请求的整段 [expectedStart]..[expectedEnd] 且总长一致。 */

@@ -31,6 +31,9 @@ class DashRoutingPolicyTest {
         assertEquals(software, DashRoutingPolicy.decoderOptions(116, 12, false, is32Bit = false))
         assertNull(DashRoutingPolicy.decoderOptions(80, 7, true, is32Bit = true))
         assertNull(DashRoutingPolicy.decoderOptions(0, 7, true, is32Bit = true))
+        // 4K 实际送达的 qn=120 绝不触发 1080P60 专用策略，不借测试强塞硬解。
+        for (codec in listOf(7, 12, 13)) for (legacy in listOf(true, false))
+            assertNull(DashRoutingPolicy.decoderOptions(120, codec, true, is32Bit = legacy))
     }
 
     @Test
