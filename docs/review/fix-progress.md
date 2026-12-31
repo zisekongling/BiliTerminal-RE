@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.31 消息与通知搜索落点**：消息数量检查、新动态数量检查、私信自动已读、私信拦截提示、私信未读标记和私信名字跑马灯现在由通知页按搜索使用的同一目录渲染，沿用原存档。华为 Simba-AL00 原表的定位与点击待复测。
+
 - **26.12.30 合入 Fork `Steve16234/BiliTerminal-RE` `50dce99` / `7f7ea56` 并修复 3 处审查问题（L0 已验，L2 待真机人工）**：保留原始历史合入 `50dce99`（智能缓存条数上限 `SMART_COUNT`、跳过 87008、自动缓存成功静默、取消 UP 主投稿 7 天限制）与 `7f7ea56`（播放错误码 10000 自动降档清晰度），并紧随修复：① `PlayerEngine.switchQuality` 增加 `onUnavailable` 可选回调，`PlayerRecovery.handlePlayerError` 在未切档/无播放器/取流异常时回落弹出 `showErrorGuide`，避免停在无引导黑屏态；② `SmartCache.completed` 用 `try/finally` + `return@runCatching` 防止非局部 `return` 跳过 `clearOwnership()`，`autoRecords` 对 `JSONObject` 解析增加 `runCatching`/`opt*` 容错；③ `strings.xml` 中 `smart_up_desc` 移除已失效的「近 7 天」表述。**L0**：`assembleStandardDebug` 通过，5 套件 / 71 项单测全绿（0 失败/错误/跳过）。**未验证（L2，交人工）**：10000 自动降档及降档失败弹引导、智能缓存条数上限与超限回收、取消 7 天限制拉取旧投稿、87008 自动跳过与自动成功静默。
 
 - **26.12.30 播放错误码 10000 自动切换清晰度（L0 待验，L2 待真机人工）**：部分手表播放报 10000（当前清晰度这条流放不了，换一档就正常）时，`PlayerErrorPolicy` 新增 `Kind.QUALITY`、`isQualityUnsupported`（what/extra 都认）、`shouldAutoSwitchQuality`、`nextLowerQuality`；`PlayerRecovery.handlePlayerError` 在普通重试前先自动降一档清晰度（`switchQuality`，预算 `autoQualityFallbackUsed` 最多 2 次，播起来一段后归还），无更低档或预算用尽才弹原引导（新增文案 `player_port_err_msg_quality`）。直播/本地/听视频不触发。`PlayerErrorPolicyTest` 补 4 组用例。**未验证（L2，交人工）**：手表播放遇到 10000 时自动切到下一档清晰度继续播放，不再停在错误码弹窗。
