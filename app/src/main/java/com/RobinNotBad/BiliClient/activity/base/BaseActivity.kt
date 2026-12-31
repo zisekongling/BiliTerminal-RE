@@ -37,6 +37,7 @@ import com.RobinNotBad.BiliClient.tutorial.TutorialHints
 import com.RobinNotBad.BiliClient.tutorial.TutorialPagerActivity
 import com.RobinNotBad.BiliClient.tutorial.TutorialStore
 import com.RobinNotBad.BiliClient.tutorial.Tutorials
+import com.RobinNotBad.BiliClient.ui.widget.CrownScrollController
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import com.RobinNotBad.BiliClient.ui.widget.RotaryOverlay
 import com.RobinNotBad.BiliClient.ui.widget.TopbarHeightPolicy
@@ -100,14 +101,47 @@ private const val ROUND_CLOCK_TOP_DP = 4f
 private const val ROUND_TITLE_GAP_DP = 3f
 
 open class BaseActivity : AppCompatActivity() {
+    /**
+     * 表冠 Activity 顶层控制器：统一识别、主动找目标、亚像素累积、离散整格逐帧平滑。
+     * 只在开关开启且非兼容档时接管编码器事件；其余情况立刻交还旧链路。
+     */
+    private val crownController = CrownScrollController()
+
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
         RotaryOverlay.dispatch(window.decorView, event) { input ->
             com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, input, this) ||
-                onBeforeViewMotion(input) || super.dispatchGenericMotionEvent(input)
+                onBeforeViewMotion(input) ||
+                dispatchCrownAtActivity(input) ||
+                super.dispatchGenericMotionEvent(input)
         }
 
     /** 需要先于焦点链处理输入的页面也使用转换后的事件，不再重复进入窗口分发。 */
     protected open fun onBeforeViewMotion(event: MotionEvent): Boolean = false
+
+    /**
+     * Activity 顶层表冠路由（在视图树分发之前）。
+     *
+     * 页面自己用 `onGenericMotionEvent` 消费表冠（看图缩放、听歌页音量开关等）时覆写返回 true，
+     * 这里就完全不介入，事件照旧走 `super` 到页面自己的处理。
+     */
+    private fun dispatchCrownAtActivity(event: MotionEvent): Boolean {
+        if (rotaryHandledByPage()) return false
+        return crownController.dispatch(window.decorView, event, rotaryScrollScope()) { root, direction ->
+            onRotaryBoundary(root, direction)
+        }
+    }
+
+    /** 覆盖为 true 的页面自己处理表冠（缩放/音量/翻页），基类控制器放行。 */
+    protected open fun rotaryHandledByPage(): Boolean = false
+
+    /**
+     * 表冠路由作用域：默认 null（整窗扫描）。多 tab 页面可覆写为当前选中子页的根视图，
+     * 防止离屏子页仍 attached 时被焦点或遍历选中。
+     */
+    protected open fun rotaryScrollScope(): View? = null
+
+    /** 表冠到边界/无目标时的扩展点（翻页、加载更多）。direction > 0 表示看后续内容。 */
+    protected open fun onRotaryBoundary(root: View, direction: Int) {}
 
     @JvmField var window_width: Int = 0
     @JvmField var window_height: Int = 0
@@ -1084,6 +1118,7 @@ open class BaseActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        crownController.reset()
         val blocked = RightSwipeBack.isBlocked()
         // 窗口主题只能在创建时切换。已强制 NoSwipe 的看图、短视频、音频页无需重建。
         if (blocked != blockedRightSwipeOnCreate && !forceNoSwipeTheme &&
@@ -1159,9 +1194,22 @@ open class BaseActivity : AppCompatActivity() {
      * 关闭时 [ReboundMotion.observe] 直接返回，行为与之前完全一致。
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) RotaryOverlay.cancel(window.decorView)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            RotaryOverlay.cancel(window.decorView)
+            crownController.reset()
+        }
         ReboundMotion.observe(this, ev)
         return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onPause() {
+        crownController.reset()
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) crownController.reset()
+        super.onWindowFocusChanged(hasFocus)
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN, sticky = true)

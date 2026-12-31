@@ -58,7 +58,8 @@ object OptionalFeatures {
     // ==================== 表冠适配：参数与设置页 ====================
     //
     // 公共侧只保留通用的旋转输入控件（`ui/widget/Rotary*`）；这里的每个值都是「可调参数」，
-    // 由私有注入给出，取不到时用中性默认值（行为等同未调参：表冠不额外接管）。
+    // 由私有注入给出，取不到时用中性默认值。总开关是唯一例外：公共构建没有私有注入、
+    // 也就没有设置项能关它，默认启用，由顶层 `CrownScrollController` 统一接管。
 
     /** 表冠参数类别。与私有侧的口径一致，**不要改数值**。 */
     const val INPUT_KIND_LIST = 1
@@ -82,21 +83,29 @@ object OptionalFeatures {
         return resolved
     }
 
-    /** 表冠适配总开关。 */
+    /** 表冠适配总开关。私有注入缺席（公共构建）时默认启用。 */
     fun inputEnabled(): Boolean = runCatching {
-        holderMethod("inputEnabled")?.invoke(null) == true
-    }.getOrDefault(false)
+        // 私有 FeatureHolder 在场时仍由它决定（支持用户手动关闭）；
+        // 取不到该方法（公共构建 / 旧版私有注入）时按启用处理：表冠适配已是公共代码的一部分，
+        // 由顶层 CrownScrollController 统一接管，所有容器走同一套基准，不再依赖框架的 64dp 换算。
+        val method = holderMethod("inputEnabled")
+        if (method == null) true else method.invoke(null) == true
+    }.getOrDefault(true)
 
     /** 系统漏报圆屏时，是否允许按设备特征兜底启用圆屏布局。 */
     fun inputRoundFallback(): Boolean = runCatching {
         holderMethod("inputRoundFallback")?.invoke(null) == true
     }.getOrDefault(false)
 
-    /** 某类控件的灵敏度倍数；取不到时用 [fallback]。 */
+    /** 某类控件的灵敏度倍数；私有注入取不到时用 [fallback] × 公共倍率（[CrownSpeedPrefs]）。 */
     fun inputSensitivity(kind: Int, fallback: Float): Float = runCatching {
         holderMethod("inputSensitivity", Integer.TYPE, java.lang.Float.TYPE)
             ?.invoke(null, kind, fallback) as? Float
-    }.getOrNull() ?: fallback
+    }.getOrNull() ?: (fallback * CrownSpeedPrefs.scale())
+
+    /** 私有侧是否提供按控件分档的灵敏度（提供时公共的单一倍率项不显示，也不参与换算）。 */
+    fun inputSensitivityInjected(): Boolean =
+        holderMethod("inputSensitivity", Integer.TYPE, java.lang.Float.TYPE) != null
 
     /** 可选实现可以依据实际目标取值，旧版本继续使用原接口。 */
     fun inputSensitivity(target: View, kind: Int, fallback: Float): Float = runCatching {

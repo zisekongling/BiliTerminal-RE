@@ -226,6 +226,9 @@ private class ImagePage(val container: FrameLayout, val photoView: PhotoView) {
 private data class ImageBounds(val width: Int, val height: Int, val mimeType: String?)
 
 class ImageViewerActivity : BaseActivity() {
+    /** 看图页自己在 [onGenericMotionEvent] 里处理表冠缩放，基类控制器放行。 */
+    override fun rotaryHandledByPage(): Boolean = true
+
     /** 可选输入模块通过反射调用，只负责应用页面已有的缩放限制。 */
     @androidx.annotation.Keep
     fun scaleContentBy(factor: Float): Boolean {

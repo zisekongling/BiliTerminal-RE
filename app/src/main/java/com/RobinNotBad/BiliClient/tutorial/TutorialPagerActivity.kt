@@ -19,13 +19,14 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.ui.widget.CrownSteps
+import com.RobinNotBad.BiliClient.ui.widget.CrownTarget
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.google.android.material.button.MaterialButton
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -42,6 +43,9 @@ import kotlin.math.max
  * 入参：`ids`（教程 id 列表，串行顺序）、`index`（从第几个开始）。
  */
 class TutorialPagerActivity : BaseActivity() {
+
+    /** 教程页自己把表冠用作翻页（[setupRotaryPaging]），基类控制器放行。 */
+    override fun rotaryHandledByPage(): Boolean = true
 
     companion object {
         /** GUIDE 的强制停留时长（秒）。 */
@@ -86,8 +90,8 @@ class TutorialPagerActivity : BaseActivity() {
     private var tutorial: Tutorial? = null
 
     private var elapsedSeconds = 0
-    /** 表冠翻页的累计量：不到 [ROTARY_STEP] 不翻页，避免一格滚轮翻两页。 */
-    private var rotaryAccumulated = 0f
+    /** 表冠翻页的整步累积器：不到一整步不翻页，避免一格小数轴值翻两页。 */
+    private val rotarySteps = CrownSteps(CrownTarget.LIST.mouseStepIntervalMs)
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
@@ -227,6 +231,7 @@ class TutorialPagerActivity : BaseActivity() {
         // 表盘标题本来就窄，加了会把标题挤断，用户要的是内容不是提示语。
         titleView.text = target.title
         elapsedSeconds = 0
+        rotarySteps.reset()
         handler.removeCallbacks(ticker)
 
         pageAdapter.notifyDataSetChanged()
@@ -350,17 +355,21 @@ class TutorialPagerActivity : BaseActivity() {
         ) {
             return false
         }
-        // 与 RotaryScrollView 保持同向：向下滚 = 往后翻
-        rotaryAccumulated += -event.getAxisValue(MotionEvent.AXIS_SCROLL) * multiple
-        if (abs(rotaryAccumulated) >= ROTARY_STEP) {
+        // 与 RotaryScrollView 保持同向：向下滚 = 往后翻；累积成整步（未满一步保留余量）
+        val steps = rotarySteps.take(-event.getAxisValue(MotionEvent.AXIS_SCROLL), multiple, false, event.eventTime)
+        if (steps != 0) {
             val target = tutorial
-            val next = pager.currentItem + if (rotaryAccumulated > 0) 1 else -1
+            val next = pager.currentItem + steps
             if (target != null && next in 0 until target.pageCount) {
                 pager.setCurrentItem(next, true)
             }
-            rotaryAccumulated = 0f
         }
         return true
+    }
+
+    override fun onPause() {
+        rotarySteps.reset()
+        super.onPause()
     }
 
     override fun onBackPressed() {
