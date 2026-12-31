@@ -31,7 +31,7 @@ object MySpaceMenu {
         Item("recent_likes", R.drawable.icon_like_0, UiText.of("最近点赞")),
         Item("recent_coins", R.drawable.icon_coin_0, UiText.of("最近投币")),
         Item("favorite", R.drawable.icon_star, UiText.of("收藏")),
-        Item("bangumi", R.drawable.icon_bangumi, UiText.of("追番列表")),
+        Item("bangumi", R.drawable.icon_menu_movie, UiText.of("追番列表")),
         Item("history", R.drawable.icon_history, UiText.of("历史记录")),
         // 观看报告（26.12.06）：数据全在本机算，入口紧跟「历史记录」
         Item("watch_report", R.drawable.icon_menu_bars, UiText.of("观看报告")),
@@ -39,7 +39,7 @@ object MySpaceMenu {
         Item("black_list", R.drawable.icon_setting_person_blocked, UiText.of("黑名单")),
         Item("creative", R.drawable.icon_creative_center, UiText.of("创作中心")),
         Item("vip", R.drawable.icon_vip_crown, UiText.of("大会员")),
-        Item("login_record", R.drawable.icon_time, UiText.of("登录记录")),
+        Item("login_record", R.drawable.icon_menu_clock, UiText.of("登录记录")),
         Item("coin_log", R.drawable.icon_coin_0, UiText.of("硬币变化记录")),
         Item("exp_log", R.drawable.icon_menu_trend, UiText.of("经验变化记录")),
         Item("edit_profile", R.drawable.icon_setting_idcard, UiText.of("编辑个人资料"))
