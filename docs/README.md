@@ -22,6 +22,7 @@
 | 改教程系统 | [`tutorial-system-redesign.md`](tutorial-system-redesign.md) | 重做进行中，旧链路未删完——**动之前先读它** |
 | 整理设置与预留插件入口 | [手表端设置整理方案](superpowers/specs/2026-12-18-settings-reorganization.md) · [公开设置逐项对账表](superpowers/specs/2026-12-18-settings-inventory.md) | 首页分类、旧选项去向、目标标识与存档键对账、搜索兼容、插件管理显示条件和验收任务 |
 | 设计主题插件 | [主题插件系统设计](superpowers/specs/2026-12-16-theme-plugins.md) | 已确认的六项选择、最小包示例、混搭规则、安装回退和阶段验收 |
+| API 层壳化 / 接口源插件化 | [API 层壳化与声明式接口源设计](superpowers/specs/2026-12-31-api-shell-declarative-sources.md) | 契约分层、声明式接口配置、执行器安全边界、源协议与签名、JSON 库选型、公开与私有划分和分阶段迁移（尚未实施） |
 | 规划主题重构 / 审计外观 | [外观系统路线图](superpowers/specs/2026-12-15-appearance-roadmap.md) · [P0、P1 审计规范](superpowers/specs/2026-12-15-appearance-audit.md) | 先查旧版基线、设置交互与屏幕矩阵，再安排组件迁移 |
 | 改菜单设置 / 启动页 | [`superpowers/specs/2026-10-20-menu-start-page.md`](superpowers/specs/2026-10-20-menu-start-page.md) | 启动页单选（默认推荐、失效写回）与说明块折叠/长按隐藏的需求、验收与设计 |
 | 改短视频取流 | [`superpowers/specs/2026-10-21-short-video-feed-protocol.md`](superpowers/specs/2026-10-21-short-video-feed-protocol.md) | 取流参数、分页状态归属、横屏过滤与跨批去重、降级池策略；动 `ShortVideoFeedApi` 前先读 |
