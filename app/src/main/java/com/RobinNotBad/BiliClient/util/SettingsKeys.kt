@@ -326,6 +326,8 @@ object SettingsKeys {
      */
     const val SEARCH_HISTORY_ENABLE = "search_history_enable"
     const val BACK_DISABLE = "back_disable"
+    /** 仅装入采集助手的实验包使用，控制浮钮，不自动开始采集。 */
+    const val CROWN_CAPTURE_ENABLED = "crown_capture_enabled"
     /** 仅阻止右滑退出，不禁用实体键、无障碍返回或顶栏按钮。 */
     const val BLOCK_RIGHT_SWIPE_BACK = "block_right_swipe_back"
     /** 一级页面按返回打开菜单，再从菜单退出。默认关闭。 */

@@ -321,6 +321,15 @@ Android 13 及以上在页面恢复时按开关启用 AndroidX 返回回调。�
 - `RotaryEventPolicy` 负责轴值和位移计算。可选输入参数经 `OptionalFeatures` 读取，无扩展时使用中性值。图片、视频、音量和短视频仍由页面自行判断，独立播放器不继承 `BaseActivity`。
 - 输入转换不做二次缩放。库激活时，`RotaryOverlay` 只为表冠跟踪当前目标，按列表实际滚动回调或容器 `scrollY` 的变化确认位移，最多等待 100 ms、每次至多请求一次触感。下一次滚动或触摸按下取消旧观察；不覆盖已有监听，不全局重映射点击触感。
 
+**应用内表冠采集（26.12.30）**
+
+- 默认构建使用 `src/noCrownCapture` 的空挂点，采集实现、专用资源、测试、设置项和搜索入口均不启用。仅在实验通道显式传入 `-PcrownCapture=true` 时编入 `app/src/crownCapture`，本次参数为 `-Pchannel=exp -Pseq=3 -PcrownCapture=true`。
+- `CROWN_CAPTURE_ENABLED` 默认开启，只控制浮钮，不恢复采集会话。点 × 和设置开关共用存档。关闭时摘除浮钮和观察器，放弃未完成的引导，结束并保存自由记录。保存成功只在本次进程隐藏浮钮。
+- `BiliTerminal` 随前台 Activity 挂卸 `CrownCapturePanel`，`CrownCapture` 持有进程内会话。`RotaryOverlay.dispatch` 在转换前只采原始输入一次。点按引导拦截底页滚动；长按自由模式透传，换页重挂观察器。最后一个页面停止且不是配置切换时，取消引导或结束并保存自由记录。
+- `CrownCaptureLog` 在事件有效期内快照每个指针 0–63 轴，历史样本逐点展开；日志头有机型和轴名表。`eventUptimeMs` 与 `receivedUptimeMs` 分别是系统事件和接收时间，墙钟由采集起点换算。`CrownCapturePlan` 按事件时间划分 `[3000,4000)`、`[7000,10000)`、`[13000,18000)` 毫秒，轮次 0 表示准备期或轮外。三轮最多留存 8192 份指针快照，汇总另列截断数。
+- 自由模式下 `CrownScrollObserver` 在页面和 `TerminalDialog` 追加监听：列表只用非零 `onScrolled`，普通容器按窗口通知对比偏移，同帧可能合并。`sample` 和 `scroll` 不强制一一对应。`CrownScrollStream` 用有界队列交给文件线程，按 UTF-8 完整行（含换行、汇总）限制 100,000,000 字节，末行记录停止原因和队列丢弃数。
+- `CrownCaptureStore` 只写公共 Download 下的 JSONL。Android 10 起走 MediaStore 的待发布文件，旧系统先检查存储权限、原子占用新文件名。引导写入失败可在进程内重试，自由模式失败需重新采集。
+
 ### 3.3 导航坑（两条均已在 26.09.08 修复）
 
 - **MENU 键双重触发**：`InstanceActivity.onKeyDown` 打开 MenuActivity 后原本继续走 `super`，被 `BaseActivity.onKeyDown` 又 `finish()` 当前页。现在前者消费按键并 `return true`。

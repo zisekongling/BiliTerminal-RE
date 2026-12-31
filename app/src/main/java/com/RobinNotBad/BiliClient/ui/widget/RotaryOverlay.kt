@@ -10,6 +10,8 @@ import com.RobinNotBad.BiliClient.R
 /** 传统 View 不经过 Wear Compose 的输入插桩。只在窗口入口转换，不参与像素换算。 */
 internal object RotaryOverlay {
     fun dispatch(root: View, event: MotionEvent, send: (MotionEvent) -> Boolean): Boolean {
+        // 只看系统交来的原件，不能把下方的兼容副本或回退重试再算一次。
+        if (CrownCapture.AVAILABLE && CrownCapture.onMotion(root, event)) return true
         if (event.actionMasked != MotionEvent.ACTION_SCROLL) return send(event)
         cancel(root)
         if (!runCatching { CnWearOverlay.isActive() }.getOrDefault(false)) return send(event)

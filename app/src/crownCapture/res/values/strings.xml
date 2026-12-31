@@ -1,0 +1,35 @@
+<resources>
+    <string name="reorganize_groups_watch_input_desc">表冠操作与采集助手</string>
+    <string name="crown_capture_title">表冠采集助手</string>
+    <string name="crown_capture_desc">显示应用内浮钮。点按测三圈，长按自由采集。再次长按或退到后台保存至本机 Download。关闭后重启仍生效。</string>
+    <string name="crown_capture_open">表冠采集</string>
+    <string name="crown_capture_short_hint">长按自由录</string>
+    <string name="crown_capture_cancel">取消采集</string>
+    <string name="crown_capture_stopped">三轮采集已取消，未写入日志。</string>
+    <string name="crown_capture_hint">点按三轮，长按自由采集，拖动可移位</string>
+    <string name="crown_capture_close">关闭表冠采集助手</string>
+    <string name="crown_capture_progress">第 %1$d / 3 轮 · %2$d 秒一圈</string>
+    <string name="crown_capture_ready">准备 · %1$d</string>
+    <string name="crown_capture_turn">现在匀速转一圈</string>
+    <string name="crown_capture_count">已采 %1$d 个样本</string>
+    <string name="crown_capture_free">采集中 · 长按停</string>
+    <string name="crown_capture_free_hint">可切换页面滚动，长按浮钮或退到后台保存。上限 100 MB。</string>
+    <string name="crown_capture_saving">保存中…</string>
+    <string name="crown_capture_permission">保存到 Download 需要存储权限，授权后再试。</string>
+    <string name="crown_capture_saved">已保存至 Download/%1$s</string>
+    <string name="crown_capture_result">三轮样本：%1$d / %2$d / %3$d</string>
+    <string name="crown_capture_limit">已达 100 MB 上限</string>
+    <string name="crown_capture_dropped">写入繁忙，部分样本未记录</string>
+    <string name="crown_capture_retry">重试保存</string>
+    <string name="crown_capture_failed">保存失败，请检查空间和权限后重试。</string>
+    <string name="crown_capture_interrupted">采集已中断，请检查剩余空间后重新采集。</string>
+    <string name="crown_capture_dismiss">×</string>
+
+    <!-- 本次版本更新日志（展示在关于页，与历史日志区分） -->
+    <string-array name="update_log_current">
+        <item>【26.12.30 本次更新】</item>
+        <item>1、增加表冠采集助手，按提示分别用 1 秒、3 秒、5 秒转动表冠各一圈。助手记录机型、毫秒时间戳和系统上报的原始输入向量，完成后自动保存到本机 Download 文件夹，不上传。</item>
+        <item>2、长按浮钮可自由采集滚动日志，再次长按停止并另存，单份日志达到 100 MB 自动保存。</item>
+        <item>3、仅点按或长按才开始记录。点 × 可关闭浮钮，也可在「设置 → 手表操作 → 表冠与输入」里随时开关。</item>
+    </string-array>
+</resources>

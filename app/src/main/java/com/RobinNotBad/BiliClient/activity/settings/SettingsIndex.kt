@@ -10,6 +10,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
+import com.RobinNotBad.BiliClient.ui.widget.CrownCapture
 import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
 import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
@@ -246,11 +247,15 @@ object SettingsIndex {
             for ((id, title) in NonPlayerSettings.groups) {
                 when {
                     id == "watch" -> continue
-                    id == "watch_input" && labels.isEmpty() -> continue
+                    id == "watch_input" && labels.isEmpty() && !CrownCapture.AVAILABLE -> continue
                     id.startsWith("watch_") -> group(id, title, parent = "watch")
                     id == "updates" -> group(id, title, parent = "about")
                     else -> group(id, title, parent = "content")
                 }
+            }
+            if (CrownCapture.AVAILABLE) {
+                item("watch_input", "crown_capture", CrownCapture.title, CrownCapture.description,
+                    SettingsKeys.CROWN_CAPTURE_ENABLED)
             }
             for (label in labels) {
                 entries += Entry(label, targetId = "optional.input.$label",

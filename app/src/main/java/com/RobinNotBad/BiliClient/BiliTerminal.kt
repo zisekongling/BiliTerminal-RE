@@ -40,6 +40,7 @@ import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.PublicLogRecorder
 import com.RobinNotBad.BiliClient.util.SafeToast
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
+import com.RobinNotBad.BiliClient.ui.widget.CrownCapture
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -601,9 +602,11 @@ class BiliTerminal : Application() {
                     // 26.11.16：静默下载完成的提示同样要等前台页就绪——启动页期间弹出来会被首屏盖掉。
                     tryPromptSilentInstall()
                     OptionalFeatures.onAppOptionalActivityResumed(activity)
+                    if (CrownCapture.AVAILABLE) CrownCapture.resume(activity)
                 }
 
                 override fun onActivityPaused(activity: Activity) {
+                    if (CrownCapture.AVAILABLE) CrownCapture.pause(activity)
                     LiquidGlassRecovery.leave(activity)
                     resumedActivity.onPaused(activity)
                     OptionalFeatures.onAppOptionalActivityPaused(activity)
@@ -612,6 +615,7 @@ class BiliTerminal : Application() {
                     LiquidGlassRecovery.leave(activity)
                     if (--startedActivities <= 0) {
                         startedActivities = 0
+                        if (CrownCapture.AVAILABLE && !activity.isChangingConfigurations) CrownCapture.background()
                         com.RobinNotBad.BiliClient.service.download.SmartCache.foreground(false)
                     }
                 }

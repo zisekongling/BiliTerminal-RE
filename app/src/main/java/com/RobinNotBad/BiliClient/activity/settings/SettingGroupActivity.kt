@@ -64,6 +64,7 @@ import com.RobinNotBad.BiliClient.util.FontDownloader
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.ui.widget.CrownCapture
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.PerformanceManager
@@ -337,7 +338,13 @@ class SettingGroupActivity : RefreshListActivity() {
             "browse_follow",
             "browse_images",
             "updates" -> buildNonPlayerGroup(groupType)
-            "watch_input" -> sections.addAll(OptionalFeatures.inputSettingsSections(this))
+            "watch_input" -> {
+                sections.addAll(OptionalFeatures.inputSettingsSections(this))
+                if (CrownCapture.AVAILABLE) {
+                    switch(getString(CrownCapture.title), getString(CrownCapture.description),
+                        SettingsKeys.CROWN_CAPTURE_ENABLED, true) { CrownCapture.applySetting(this, it) }
+                }
+            }
             "download" -> buildDownloadGroup()
             "lab" -> buildLabGroup()
             "about" -> buildAboutGroup()
@@ -347,6 +354,12 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun refresh() {
         adapter?.notifyDataSetChanged()
+    }
+
+    /** 在本页点浮钮的关闭键时，同步已经显示的开关。 */
+    internal fun refreshSwitch(key: String) {
+        val position = sections.indexOfFirst { it.id == key }
+        if (position >= 0) adapter?.notifyItemChanged(position)
     }
 
     /** 清空并重建当前分组（用于开关联动显示/隐藏其它设置项）。 */
@@ -1423,7 +1436,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         subGroup("watch_long", R.drawable.icon_setting_sliders)
         subGroup("watch_perf", R.drawable.icon_setting_lab)
-        if (OptionalFeatures.inputSettingsSections(this).isNotEmpty()) {
+        if (CrownCapture.AVAILABLE || OptionalFeatures.inputSettingsSections(this).isNotEmpty()) {
             subGroup("watch_input", R.drawable.icon_setting_sliders)
         }
     }

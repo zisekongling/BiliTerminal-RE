@@ -53,6 +53,11 @@ def appVersionCode = appVersionDate.replaceAll('\\.', '').toInteger() * 100 + ap
 // 效果：BuildConfig.DIAG_FULL_LOG=true，versionName 追加 -DIAG；仅 debug 分支会置 true，
 //       release 分支恒为 false，正式包完全不受影响（见 buildTypes.debug）。
 def diagFullLog = (project.findProperty('diagLog') ?: 'false').toString().trim().equalsIgnoreCase('true')
+// 表冠采集仅由实验包显式选入，普通构建（包括 Debug）不编译采集、存储及其测试。
+def withCrownCapture = (project.findProperty('crownCapture') ?: 'false').toString().trim().equalsIgnoreCase('true')
+if (withCrownCapture && appChannel != 'exp') {
+    throw new GradleException("表冠采集助手仅用于实验包，请搭配 -Pchannel=exp")
+}
 def appVersionName = appVersionDate + (appChannel == 'stable'
         ? (appSeq > 0 ? ".${appSeq}" : "")
         : "-${appChannel}.${appSeq}")
@@ -76,6 +81,7 @@ android {
     sourceSets {
         main{
             jniLibs.srcDirs = ['libs']
+            java.srcDir(withCrownCapture ? 'src/crownCapture/java' : 'src/noCrownCapture/java')
             if (hasPrivateFeature) {
                 java.srcDirs += new File(privateFeatureRoot, 'src/main/java')
                 res.srcDirs += new File(privateFeatureRoot, 'res')
@@ -84,9 +90,15 @@ android {
         // 私有功能的纯 JVM 单测跟私有源码一起注入；没有 private/ 时这个目录不存在，
         // 源集为空，公开构建不受影响（对应私有仓库的 private/src/test/java）。
         test {
+            if (withCrownCapture) java.srcDir 'src/crownCapture/test'
             if (hasPrivateFeature) {
                 java.srcDirs += new File(privateFeatureRoot, 'src/test/java')
             }
+        }
+        // 仅启用时覆盖对应构建类型的当次更新说明，默认包也不带助手文案。
+        if (withCrownCapture) {
+            debug.res.srcDir 'src/crownCapture/res'
+            release.res.srcDir 'src/crownCapture/res'
         }
     }
 

@@ -37,6 +37,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.MonetColorEditor
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
+import com.RobinNotBad.BiliClient.ui.widget.CrownCapture
 import com.RobinNotBad.BiliClient.ui.widget.RotaryOverlay
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -846,6 +847,16 @@ object TerminalDialog {
     private class SafeAlertDialog(context: Context) : AlertDialog(context, 0) {
 
         private val hostContext = context
+
+        override fun onStart() {
+            super.onStart()
+            if (CrownCapture.AVAILABLE) window?.decorView?.let(CrownCapture::dialogStarted)
+        }
+
+        override fun onStop() {
+            if (CrownCapture.AVAILABLE) window?.decorView?.let(CrownCapture::dialogStopped)
+            super.onStop()
+        }
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) window?.decorView?.let(RotaryOverlay::cancel)
