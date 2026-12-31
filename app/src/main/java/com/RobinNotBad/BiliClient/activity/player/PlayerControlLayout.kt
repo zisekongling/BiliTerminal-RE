@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.player
 
 import android.app.Activity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ancestors
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -647,8 +648,12 @@ internal fun PlayerActivity.refreshStrictControlsForScreen() {
 
 /** 左右两侧「更多」展开条单侧限宽至屏宽 70%（双侧同开退回中线，各自按本侧实测列宽计算，超出部分横向滑动）。 */
 internal fun PlayerActivity.updateSideGroupStripMaxWidths() {
+    if (destroyed || isFinishing || newPlayerUi != null) return
     val root = findViewById<ViewGroup>(R.id.root_layout) ?: return
     if (root.width <= 0) return
+    // 旋转后排队的回调可能晚于整列移除。槽位仍有直接父节点，须确认两列都还在当前根布局内。
+    if (left_column_slots.ancestors.none { it === root } ||
+        right_column_slots.ancestors.none { it === root }) return
     // 两列的父布局不同。把布局后的边界换到同一个坐标系，圆屏留白和文字实宽都已包含在内。
     val bounds = Rect()
     left_column_slots.getDrawingRect(bounds)
