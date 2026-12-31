@@ -1,6 +1,6 @@
-"""Optionally improve DEFLATE for auxiliary libraries *before signing* a trusted build.
+"""Optionally improve DEFLATE for native libraries *before signing* a trusted build.
 
-Requires Info-ZIP zip and Android SDK zipalign. Never changes native code.
+Requires Info-ZIP zip and Android SDK zipalign/aapt2. Never changes native code.
 Only for APKs which already compress all their native libraries. Produces a
 new, unsigned, 4-byte-aligned APK; the normal release workflow is unchanged.
 """
@@ -17,7 +17,7 @@ import tempfile
 import zipfile
 
 
-TARGET = re.compile(r"lib/(?:armeabi-v7a|arm64-v8a|x86)/lib(?:brotli|ndkbitmap)\.so\Z")
+TARGET = re.compile(r"lib/(?:armeabi-v7a|arm64-v8a|x86)/lib[A-Za-z0-9_+.-]+\.so\Z")
 SIGNATURE = re.compile(r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC)|SIG-[^/]+)\Z", re.I)
 
 
@@ -38,7 +38,7 @@ def validate_input(z):
         raise ValueError("refusing APK with stored or non-DEFLATE native libraries")
     targets = [n for n in names if TARGET.fullmatch(n)]
     if not targets:
-        raise ValueError("no supported compressed auxiliary libraries")
+        raise ValueError("no supported compressed native libraries")
     return targets
 
 
@@ -66,14 +66,37 @@ def contents(z, item, compressed=False):
     return digest(z.fp, item.compress_size)
 
 
+def check_manifest(source, zipalign):
+    # aapt2 与 zipalign 来自同一版 Android Build Tools；不自行猜测二进制 XML。
+    executable = shutil.which(str(zipalign))
+    if not executable:
+        raise FileNotFoundError("cannot locate SDK zipalign")
+    aapt2 = Path(executable).with_name("aapt2" + Path(executable).suffix)
+    tree = subprocess.check_output([str(aapt2), "dump", "xmltree", "--file",
+                                    "AndroidManifest.xml", str(source)], text=True)
+    check_extraction_policy(tree)
+
+
+def check_extraction_policy(tree):
+    if not re.search(r"^\s*E: application(?:\s|$)", tree, re.M):
+        raise ValueError("invalid or unsupported application manifest")
+    for line in tree.splitlines():
+        if "(0x010104ea)" not in line:  # android.R.attr.extractNativeLibs
+            continue
+        if line.rsplit("=", 1)[-1].strip() not in ("true", "(type 0x12)0xffffffff"):
+            raise ValueError("refusing extractNativeLibs=false or indirect value")
+
+
 def repack(source, output, zipalign="zipalign"):
     source, output = Path(source).resolve(), Path(output).absolute()
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
-    env = {**os.environ, "TZ": "UTC"}
+    env = {k: v for k, v in os.environ.items() if k not in ("ZIPOPT", "ZIP")}
+    env["TZ"] = "UTC"
     # No wildcard extraction or re-signing. No release keys are needed.
     with zipfile.ZipFile(source) as src, tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         targets = validate_input(src)
+        check_manifest(source, zipalign)
         work = Path(tmp)
         archive, aligned = work / "work.apk", work / "aligned.apk"
         shutil.copyfile(source, archive)
@@ -85,10 +108,18 @@ def repack(source, output, zipalign="zipalign"):
             # Fixed time/mode: output does not depend on invocation time or umask.
             path.chmod(0o644)
             os.utime(path, (946684800, 946684800))
-        # Delete and re-add only the allowlisted entries; update modes can skip
-        # older/equal timestamps. Leave every other entry's deflate stream alone.
-        subprocess.run(["zip", "-qd", str(archive), *targets], cwd=work, env=env, check=True)
-        subprocess.run(["zip", "-qX9", str(archive), *targets], cwd=work, env=env, check=True)
+        # 单独试压：只有仍为 DEFLATE 且严格变小的条目才替换。
+        # 小文件可能被 zip 转成 STORE；已是最佳的条目保留原压缩流。
+        probe = work / "probe.zip"
+        subprocess.run(["zip", "-qX9", str(probe), *targets], cwd=work, env=env, check=True)
+        with zipfile.ZipFile(probe) as trial:
+            changed = [n for n in targets if trial.getinfo(n).compress_type == zipfile.ZIP_DEFLATED
+                       and trial.getinfo(n).compress_size < src.getinfo(n).compress_size]
+        if not changed:
+            raise ValueError("no native entry shrank")
+        improved = set(changed)
+        subprocess.run(["zip", "-qd", str(archive), *changed], cwd=work, env=env, check=True)
+        subprocess.run(["zip", "-qX9", str(archive), *changed], cwd=work, env=env, check=True)
         subprocess.run([str(zipalign), "4", str(archive), str(aligned)], check=True)
         subprocess.run([str(zipalign), "-c", "4", str(aligned)], check=True)
         with zipfile.ZipFile(aligned) as new:
@@ -100,14 +131,16 @@ def repack(source, output, zipalign="zipalign"):
                         (after.compress_type, after.file_size, after.CRC)
                         or contents(src, before) != contents(new, after)):
                     raise ValueError("changed payload or method: " + before.filename)
-                if before.filename not in targets and contents(src, before, True) != contents(new, after, True):
+                if before.filename in improved and after.compress_size >= before.compress_size:
+                    raise ValueError("selected library did not shrink: " + before.filename)
+                if before.filename not in improved and contents(src, before, True) != contents(new, after, True):
                     raise ValueError("non-target compressed bytes changed: " + before.filename)
         # Do not ship a larger "optimization", overwrite the input or race to
         # replace an existing output. Both files are on the destination FS.
         if aligned.stat().st_size >= source.stat().st_size:
             raise ValueError("no net APK size reduction")
         os.link(aligned, output)
-    return len(targets), source.stat().st_size - output.stat().st_size
+    return len(changed), source.stat().st_size - output.stat().st_size
 
 
 if __name__ == "__main__":
@@ -117,4 +150,4 @@ if __name__ == "__main__":
     parser.add_argument("--zipalign", default="zipalign", help="SDK zipalign executable (path or PATH name)")
     args = parser.parse_args()
     count, saved = repack(args.unsigned_apk, args.output_apk, args.zipalign)
-    print(f"{count} auxiliary entries; saved {saved:,} bytes. Output is unsigned; sign separately.")
+    print(f"{count} native entries improved; saved {saved:,} bytes. Output is unsigned; sign separately.")
