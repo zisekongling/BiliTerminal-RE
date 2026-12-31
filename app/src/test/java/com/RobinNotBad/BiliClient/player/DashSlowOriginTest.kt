@@ -66,10 +66,15 @@ class DashSlowOriginTest {
                         .toByteArray(Charsets.US_ASCII))
                 }
                 // 首包竞速一定由主线胜出；备线只可在后续非零偏移接手。
-                if (mode !in setOf("slow", "cut", "stall", "plain", "hole", "closedPeer", "drip", "silentIndex", "fullValidation", "wrongTotalValidation", "silentValidation") && (lo <= 1 || mode == "refuse")) {
+                if (mode !in setOf("forty", "slow", "cut", "stall", "plain", "hole", "closedPeer", "drip", "silentIndex", "fullValidation", "wrongTotalValidation", "silentValidation") && (lo <= 1 || mode == "refuse")) {
                     headers("503 Unavailable", "Content-Length: 0\r\n")
                     return
                 }
+                if (mode == "recover" && ranges.count { it.first > 0 } == 1) {
+                    headers("503 Unavailable", "Content-Length: 0\r\n")
+                    return
+                }
+                if (mode == "delayedFast") Thread.sleep(520)
                 if ((mode == "closedPeer" && lo >= 1024) || (mode == "silentProbe" && lo > 0)) {
                     secondRequest.countDown()
                     allowSecondResponse.await(5, TimeUnit.SECONDS)
@@ -100,6 +105,8 @@ class DashSlowOriginTest {
                     out.write(data, pos, n)
                     out.flush()
                     pos += n
+                    if (pos <= stop && mode == "forty") Thread.sleep(50)
+                    if (pos <= stop && mode == "delayedFast") TimeUnit.MICROSECONDS.sleep(7813)
                     if (pos <= stop && (mode == "slow" || (mode == "probeFastThenSlow" && pos - lo >= 8192))) {
                         Thread.sleep(85)
                     }
@@ -189,6 +196,41 @@ class DashSlowOriginTest {
             assertTrue(b.ranges.any { it.first > 0 && it.last == o.data.lastIndex })
             assertTrue(DashPlaybackProxy.isBlacklisted(o.name))
         } }
+    }
+
+    @Test fun fortyKiBStreamCanSwitchToDelayed256KiBMirror() {
+        Origin("forty.invalid", "forty", 128 * 1024).use { p ->
+            Origin("delayed.invalid", "delayedFast", p.data.size).use { b ->
+                assertArrayEquals(p.data, readThrough(p, b.url))
+                assertEquals(1, b.ranges.count { it.first > 0 })
+                assertTrue(DashPlaybackProxy.isBlacklisted(p.name))
+            }
+        }
+    }
+
+    @Test fun failedProbeCanRecoverWithoutReopeningPrimary() {
+        Origin("retry-main.invalid", "forty", 192 * 1024).use { p ->
+            Origin("recover.invalid", "recover", p.data.size).use { b ->
+                assertArrayEquals(p.data, readThrough(p, b.url))
+                val offsets = b.ranges.filter { it.first > 0 }.map { it.first }
+                assertEquals(2, offsets.size)
+                assertTrue(offsets.last() - offsets.first() >= 64 * 1024)
+                assertFalse(p.ranges.any { it.first > 0 })
+                assertTrue(DashPlaybackProxy.isBlacklisted(p.name))
+            }
+        }
+    }
+
+    @Test fun longStreamRechecksAfterSwitchCooldown() {
+        Origin("cool-main.invalid", "forty", 192 * 1024).use { p ->
+            Origin("cool-mid.invalid", "probeFastThenSlow", p.data.size).use { mid ->
+                Origin("cool-last.invalid", "fast", p.data.size).use { b ->
+                    assertArrayEquals(p.data, readThrough(p, mid.url, b.url))
+                    assertTrue(DashPlaybackProxy.isBlacklisted(mid.name))
+                    assertEquals(1, b.ranges.count { it.first > 0 })
+                }
+            }
+        }
     }
 
     @Test fun cooldownSkipsBackupProbing() {
