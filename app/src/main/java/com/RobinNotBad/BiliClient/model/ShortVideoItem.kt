@@ -17,7 +17,8 @@ data class ShortVideoItem(
     val danmakuCount: String = "",
     val likeCount: Long = 0,
     val desc: String = "",
-    var videoUrl: String = "",
+    // 后台预取最后发布主地址，读取到它时同批的档位和候选已可见。
+    @Volatile var videoUrl: String = "",
     var danmakuUrl: String = "",
     var qnStrList: Array<String>? = null,
     var qnValueList: IntArray? = null,

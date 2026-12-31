@@ -1424,7 +1424,7 @@ class ShortVideoPagerAdapter(
         }
 
         /** All writes to the active holder are main-thread-owned and generation checked. */
-        private fun resolvePlaybackSource(item: ShortVideoItem, fresh: Boolean) {
+        private fun resolvePlaybackSource(item: ShortVideoItem, fresh: Boolean, initialQn: Int? = null) {
             if (sourceLoading) return
             sourceLoading = true
             sourceRefreshPending = fresh
@@ -1434,7 +1434,7 @@ class ShortVideoPagerAdapter(
             playIcon.visibility = View.GONE
             val generation = feedRelay.generation
             val rawRequestedQn = item.currentQuality.takeIf { it > 0 } ?: -1
-            val requestedQn = if (rawRequestedQn > 0) {
+            val requestedQn = initialQn ?: if (rawRequestedQn > 0) {
                 WeakNetworkPolicy.capShortVideoQuality(
                     qn = rawRequestedQn,
                     quality = WeakNetworkMonitor.currentQuality(),
@@ -1639,9 +1639,12 @@ class ShortVideoPagerAdapter(
         fun setupPlayer() {
             val item = currentItem ?: return
             if (sourceLoading || playerReady || startFailed) return
-            val urls = startupRecovery.remaining(candidates(item))
-            if (urls.isNotEmpty()) initPlayer(item, urls)
-            else resolvePlaybackSource(item, fresh = false)
+            val start = WeakNetworkPolicy.shortVideoStart(
+                startupRecovery.remaining(candidates(item)), item.currentQuality,
+                WeakNetworkMonitor.currentQuality(), WeakNetworkMonitor.recentMediaKbps()
+            )
+            if (start.urls.isNotEmpty()) initPlayer(item, start.urls)
+            else resolvePlaybackSource(item, fresh = false, initialQn = start.qn)
         }
 
         /** 当前播放进度（毫秒）；「只看 TA」续播保存位置用。播放器没起来时返回 0。 */

@@ -177,7 +177,9 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
         if (preloadCount <= 0) return
         val quality = WeakNetworkMonitor.currentQuality()
         val isCellular = WeakNetworkMonitor.isCellular()
-        val allowedCount = resolveShortVideoPreloadCount(preloadCount, quality, isCellular)
+        val allowedCount = WeakNetworkPolicy.shortVideoPreloadCount(
+            preloadCount, quality, isCellular, WeakNetworkMonitor.recentMediaKbps()
+        )
         if (allowedCount <= 0) {
             Logu.d(
                 "PreloadManager",

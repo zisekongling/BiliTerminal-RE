@@ -12,6 +12,35 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLHandshakeException
 
 class WeakNetworkPolicyTest {
+    @Test
+    fun cachedQualityRecheckedAtFortyKilobytesPerSecond() {
+        val cached = listOf("primary-80", "backup-80")
+        val lower = WeakNetworkPolicy.shortVideoStart(cached, 80, NetworkQuality.SLOW, 40L)
+        assertTrue(lower.urls.isEmpty())
+        assertEquals(16, lower.qn)
+        val lowUrls = listOf("primary-16", "backup-16")
+        assertEquals(lowUrls, WeakNetworkPolicy.shortVideoStart(lowUrls, lower.qn, NetworkQuality.GOOD, 500L).urls)
+        assertEquals(cached, WeakNetworkPolicy.shortVideoStart(cached, 80, NetworkQuality.GOOD, 500L).urls)
+        for (quality in listOf(NetworkQuality.GOOD, NetworkQuality.SLOW)) {
+            assertFalse(WeakNetworkPolicy.canReuseShortVideoQuality(80, quality, 40L))
+            assertFalse(WeakNetworkPolicy.canReuseShortVideoQuality(32, quality, 40L))
+            assertFalse(WeakNetworkPolicy.canReuseShortVideoQuality(0, quality, 40L))
+            assertTrue(WeakNetworkPolicy.canReuseShortVideoQuality(16, quality, 40L))
+            assertEquals(16, WeakNetworkPolicy.capShortVideoQuality(80, quality, 40L))
+        }
+        assertTrue(WeakNetworkPolicy.canReuseShortVideoQuality(80, NetworkQuality.GOOD, 500L))
+    }
+
+    @Test
+    fun shortVideoPreloadWaitsForSufficientMediaThroughput() {
+        for (speed in listOf(-1L, 0L, 40L, 119L)) {
+            assertEquals(0, WeakNetworkPolicy.shortVideoPreloadCount(3, NetworkQuality.GOOD, false, speed))
+        }
+        assertEquals(3, WeakNetworkPolicy.shortVideoPreloadCount(3, NetworkQuality.GOOD, false, 120L))
+        assertEquals(1, WeakNetworkPolicy.shortVideoPreloadCount(3, NetworkQuality.GOOD, true, 500L))
+        assertEquals(0, WeakNetworkPolicy.shortVideoPreloadCount(3, NetworkQuality.SLOW, false, 500L))
+    }
+
 
     @Test
     fun classifyQuality_offlineWins() {

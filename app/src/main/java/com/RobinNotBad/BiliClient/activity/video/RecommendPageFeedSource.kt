@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.RecommendPagePolicy
 import com.RobinNotBad.BiliClient.util.VideoPreloadManager
 import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
+import com.RobinNotBad.BiliClient.util.WeakNetworkPolicy
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendDedupStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
@@ -320,15 +321,16 @@ class RecommendPageFeedSource(
     }
 
     private fun preloadNext() {
-        val allowed = VideoPreloadManager.resolveShortVideoPreloadCount(
-            preloadCount, WeakNetworkMonitor.currentQuality(), WeakNetworkMonitor.isCellular()
+        val allowed = WeakNetworkPolicy.shortVideoPreloadCount(
+            preloadCount, WeakNetworkMonitor.currentQuality(), WeakNetworkMonitor.isCellular(),
+            WeakNetworkMonitor.recentMediaKbps()
         )
         for (i in 1..allowed) preloadVideoUrl(currentIndex + i)
     }
 
     override fun resolvePlayable(item: ShortVideoItem, qn: Int): ShortVideoItem? {
         if (released) return null
-        if (item.videoUrl.isNotEmpty()) return item
+        if (ShortVideoFeedApi.canReuseVideoUrl(item)) return item
         var playable = item
         if (playable.cid <= 0) {
             val cid = resolveCid(item.aid) ?: return null
@@ -339,11 +341,12 @@ class RecommendPageFeedSource(
         if (!ok || playable.videoUrl.isEmpty()) return null
         if (playable !== item) {
             // 可变字段写回原实例：列表里其他引用（预加载、瘦身）看到的也是已取流状态
-            item.videoUrl = playable.videoUrl
+            item.videoUrlCandidates = playable.videoUrlCandidates
             item.danmakuUrl = playable.danmakuUrl
             item.qnStrList = playable.qnStrList
             item.qnValueList = playable.qnValueList
             item.currentQuality = playable.currentQuality
+            item.videoUrl = playable.videoUrl
             // 列表槽位换成带 cid 的副本，后续 bind / 弹幕 / 换清晰度都拿到完整条目
             mainHandler.post { replaceSlot(item.aid, playable) }
         }
