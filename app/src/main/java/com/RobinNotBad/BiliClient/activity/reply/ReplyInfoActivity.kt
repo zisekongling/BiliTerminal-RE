@@ -144,6 +144,7 @@ class ReplyInfoActivity : BaseActivity() {
         }
 
         setPageName(UiText.of("评论详情"))
+        ReplyReturnTopAction.bindDetail(this, recyclerView)
 
         LandscapeContent.applyTo(recyclerView)
 

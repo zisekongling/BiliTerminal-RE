@@ -136,7 +136,7 @@ object SettingsKeys {
     const val SHOW_VIDEO_DURATION_DEFAULT = true
 
     // ---- 缓存页字段排序（26.12.03，反馈 #385）-------------------------
-    /** 缓存页按什么排：manual / name / time / size / duration，见 `util/CacheSortOrder.Field`。 */
+    /** 缓存页按什么排：manual / name / time / size / duration / collection，见 `util/CacheSortOrder.Field`。 */
     const val CACHE_SORT_FIELD = "cache_sort_field"
     /** 上面那一档的方向：true = 升序（名字 A→Z、时间旧→新），false = 降序（新→旧、大→小）。 */
     const val CACHE_SORT_ASCENDING = "cache_sort_ascending"
@@ -401,6 +401,8 @@ object SettingsKeys {
      * 纯逻辑见 `util/BangumiUpdateChecker.findUpdated`，项目不做后台定时检查。
      */
     const val BANGUMI_UPDATE_NOTIFY_ENABLE = "bangumi_update_notify_enable"
+    /** 实际播放画质低于请求档位时的应用内提示，默认开；关闭仅隐藏提示，不影响取流。 */
+    const val PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE = "player_actual_quality_notify_enable"
     /**
      * 低电量提醒开关（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：**默认开**——
      * 手表掉电快，提醒一次比省一条通知更有用。监听只注册 ACTION_BATTERY_CHANGED 粘性广播，
@@ -449,6 +451,7 @@ object SettingsKeys {
     const val SMART_LATER = "smart_later"
     const val SMART_UP = "smart_up"
     const val SMART_LIMIT = "smart_limit"
+    const val SMART_COUNT = "smart_count"
     const val SMART_AUDIO = "smart_audio"
     const val SMART_UNPLUGGED = "smart_unplugged"
     const val SMART_MOBILE = "smart_mobile"

@@ -1,11 +1,15 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.player.DashDemandHandoff
+import com.RobinNotBad.BiliClient.player.DashDemandRecovery
 import com.RobinNotBad.BiliClient.player.DashAudioFollower
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
 import com.RobinNotBad.BiliClient.player.DashPreload
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.DashTracks
 import com.RobinNotBad.BiliClient.player.VodRequest
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
 
 /** 用户请求的档位与合流实际提供的档位独立保存，回退时再切换显示值。 */
@@ -19,7 +23,9 @@ internal class DashRoute(
     val tracks: DashTracks,
     val compat: Boolean = DashPlaybackProxy.needsCompat(),
     var preload: DashPreload? = null
-)
+) {
+    val demandRecovery = DashDemandRecovery()
+}
 
 /** 每个播放器独立持有一路点播。只在主线程更改，异步回调必须校验发起时的代次。 */
 internal class VodRoutingState {
@@ -36,11 +42,17 @@ internal class VodRoutingState {
             QualityFallback(aid, cid, quality.requested, actual) else null
         val changed = lastFallback != next
         lastFallback = next
-        return changed && next != null
+        // 即使关闭提示也记录当前档位；重连仍走原有去重，开关不改变实际播放状态。
+        return changed && next != null &&
+            SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE, true)
     }
 
     private data class QualityFallback(val aid: Long, val cid: Long, val requested: Int, val actual: Int)
     var bypassRelayFor: String? = null
+    var heldDemandEof = false
+    // 直到当前替换实例准备完成。期间的暂停与最新用户定位不可被恢复开始时的旧快照覆盖。
+    var demandHandoff: DashDemandHandoff? = null
+    val demandHandoffPending get() = demandHandoff != null
     var pauseOnPrepared = false
     var resolvedUrl: String? = null
     var fetchingUrl: String? = null
@@ -53,6 +65,7 @@ internal class VodRoutingState {
     @Volatile var navigationToken = 0
 
     fun detach() {
+        heldDemandEof = false
         owner = null
         audioFollower = null
         proxy?.close()
@@ -60,6 +73,7 @@ internal class VodRoutingState {
     }
 
     fun invalidate() {
+        demandHandoff = null
         prepareToken++
         switchToken++
         recoveryToken++

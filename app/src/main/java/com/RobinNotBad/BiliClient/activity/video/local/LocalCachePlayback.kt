@@ -21,6 +21,7 @@ internal class LocalCachePlayback(
     private val activity: LocalListActivity,
     private val videoList: List<LocalVideo>,
     private val currentFolder: () -> String,
+    private val folderIndices: (String) -> List<Int>,
     private val playSingleFallback: (Int) -> Boolean,
 ) {
     /**
@@ -48,8 +49,9 @@ internal class LocalCachePlayback(
 
         // 一次遍历同时决定"合集有哪些条"与"按钮下标换算表"：
         // 没有文件的条目整条不进合集，否则下标会指到别的视频上（反馈 #104）。
-        for ((i, v) in videoList.withIndex()) {
-            if (v.folderName != folderName) continue
+        for (i in folderIndices(folderName)) {
+            val v = videoList.getOrNull(i) ?: continue
+            if (v.folderName.orEmpty() != folderName) continue
             // 互动视频的 cid_* 是剧情分镜，不是普通多 P；整夹连播时跳过，单点仍由缓存适配器交给离线互动播放器。
             if (OptionalFeatures.isOfflineInteractionCache(activity, v.title, v.externalRoot)) continue
             folderCount++
@@ -125,8 +127,9 @@ internal class LocalCachePlayback(
     /** 文件夹整夹/纯音频进入独立手表听歌模式（离线零流量 + 按文件夹独立断点 + 两层多 P 树）。 */
     fun listenFolderInAudioPlayer(folderName: String, audioOnlyFilter: Boolean, shuffle: Boolean) {
         val tracks = ArrayList<AudioTrack>()
-        for (v in videoList) {
-            if (v.folderName != folderName) continue
+        for (i in folderIndices(folderName)) {
+            val v = videoList.getOrNull(i) ?: continue
+            if (v.folderName.orEmpty() != folderName) continue
             if (OptionalFeatures.isOfflineInteractionCache(activity, v.title, v.externalRoot)) continue
             if (audioOnlyFilter && !LocalAudioOnlyPolicy.isAudioOnly(v)) continue
             val entry = LocalPlaylistEntry.build(
@@ -187,8 +190,9 @@ internal class LocalCachePlayback(
      */
     fun playAudioOnlyCollection(folderName: String, shuffle: Boolean) {
         val picked = ArrayList<LocalPlaylistEntry>()
-        for (v in videoList) {
-            if (v.folderName != folderName) continue
+        for (i in folderIndices(folderName)) {
+            val v = videoList.getOrNull(i) ?: continue
+            if (v.folderName.orEmpty() != folderName) continue
             if (OptionalFeatures.isOfflineInteractionCache(activity, v.title, v.externalRoot)) continue
             if (!LocalAudioOnlyPolicy.isAudioOnly(v)) continue
             val entry = LocalPlaylistEntry.build(

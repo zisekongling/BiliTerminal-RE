@@ -20,6 +20,8 @@ import com.RobinNotBad.BiliClient.service.download.DownloadRepository
 import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CacheCollectionOrder
+import com.RobinNotBad.BiliClient.util.CacheCollectionOrderStore
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.TerminalContext
@@ -28,6 +30,7 @@ import com.RobinNotBad.BiliClient.util.TerminalContext
 class CollectionCacheActivity : BaseActivity() {
     private lateinit var adapter: MultiPageCacheAdapter
     private var entries: List<Target> = emptyList()
+    private var sourceOrder: CacheCollectionOrder.Group? = null
     private var qn = 0
     private var qualityLabel = ""
     private var audioOnly = false
@@ -75,6 +78,7 @@ class CollectionCacheActivity : BaseActivity() {
         val saved = savedInstanceState?.getStringArrayList("selection")?.toHashSet()
         TerminalContext.getInstance().getVideoInfoByAidOrBvId(from, null).observe(this) { result ->
             result.onFailure { MsgUtil.err(it); finish() }.onSuccess { info ->
+                val originalOrder = CacheCollectionOrderStore.fromCollection(info.collection)
                 val rows = info.collection?.sections.orEmpty().flatMap { section ->
                     section.episodes.orEmpty().map { ep ->
                         Target(ep.aid, ep.cid, ep.title.orEmpty().ifBlank {
@@ -101,6 +105,7 @@ class CollectionCacheActivity : BaseActivity() {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         entries = rows
+                        sourceOrder = originalOrder
                         adapter.setPages(rows.map { it.title }, labels) { i ->
                             saved == null || key(rows[i]) in saved
                         }
@@ -156,7 +161,7 @@ class CollectionCacheActivity : BaseActivity() {
         }
         confirming = true
         CacheSizePreview.confirm(this, qualityLabel, estimates, onClosed = { confirming = false }) {
-            CollectionCacheDownload.start(picked, quality, onlyAudio)
+            CollectionCacheDownload.start(picked, quality, onlyAudio, sourceOrder)
             finish()
         }
     }

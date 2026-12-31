@@ -375,10 +375,14 @@ internal fun PlayerActivity.headersFor(url: String): HashMap<String, String> {
 
 private fun PlayerActivity.setDashSource(mp: IjkMediaPlayer, route: DashRoute) {
     val pair = route.tracks
+    val windowTarget = if (route.compat && !isAudioOnlyMode) initialPositionMs() else null
+    vodRouting.demandHandoff?.openedWindowAt(windowTarget)
+    val resume = if (windowTarget != null && vodRouting.demandHandoffPending && pair.durationMs > 0)
+        windowTarget.coerceIn(0L, pair.durationMs - 1L) else windowTarget ?: 0L
     val proxy = DashPlaybackProxy(
         pair.videos, pair.audios, pair.durationMs,
         SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), route.preload,
-        resumeMs = if (route.compat && !isAudioOnlyMode) initialPositionMs() else 0L, cacheDir = cacheDir
+        resumeMs = resume, cacheDir = cacheDir
     )
     vodRouting.proxy = proxy
     vodRouting.owner = mp
@@ -516,6 +520,9 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
             finishPausedSurfaceRepaint(pausedSurfaceRepaintGeneration, pausePlayer = true)
             return@setOnCompletionListener
         }
+        // 真实字节缺口在末尾不足一秒、未知时长时同样不是自然完播。拖动中让用户落点先决定。
+        if (handleDashDemandGap(play = !isSeeking && if (isPrepared) isPlaying else !vodRouting.pauseOnPrepared))
+            return@setOnCompletionListener
         // 旧内核在兼容清单刚打开或定位后会提前报完播。只按播放器自己的位置判断：
         // 待落地 seek 目标会被正常进度采样清掉，不能拿来当完播回退的前提。
         if (completedPlayer === vodRouting.owner && vodRouting.route != null && !isFinishing) {
@@ -626,6 +633,8 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
 
     ijkPlayer!!.setOnErrorListener { failedPlayer, what, extra ->
         if (destroyed || failedPlayer !== ijkPlayer) return@setOnErrorListener true
+        if (handleDashDemandGap(play = !isSeeking && if (isPrepared) isPlaying else !vodRouting.pauseOnPrepared))
+            return@setOnErrorListener true
         OptionalFeatures.interactionMediaEvent(this, failedPlayer, 2)
         // 返回 false 会被 IjkMediaPlayer 改判成 onCompletion（IjkMediaPlayer.java:1013-1017），
         // 用户看到的是"这集看完了"并自动跳下一 P，而实际是解码/加载失败。
@@ -790,6 +799,7 @@ internal fun PlayerActivity.controlVideoImpl() {
     if (playerError) {
         // 用户主动点的重试：预算是新的，否则点一下播放键就立刻又弹引导
         autoRetryUsed = 0
+        autoQualityFallbackUsed = 0
         retryGuideShown = false
         retryAfterPlayerError()
         autohideReset()
@@ -930,6 +940,7 @@ internal fun PlayerActivity.playerPause(abandonFocus: Boolean = true, byBackgrou
     cancelPausedSurfaceRepaint(restoreVolume = true)
     // 已经暂停，回前台续播的出帧看门狗没有意义（重挂 Surface 时会另走暂停态重绘）
     cancelVodResumeWatchdog()
+    if (vodRouting.demandHandoffPending) vodRouting.pauseOnPrepared = true
     if (!byBackgroundPolicy) autoResumeVetoed = true
     if (isBuffering) hideBufferingOverlay(resumeDanmaku = false)
     isPlaying = false
@@ -966,6 +977,11 @@ internal fun PlayerActivity.playerResume(fromUser: Boolean = false) {
         return
     }
     cancelPausedSurfaceRepaint(restoreVolume = true)
+    if (handleDashDemandGap(play = true)) return
+    if (vodRouting.demandHandoffPending) {
+        vodRouting.pauseOnPrepared = false
+        return
+    }
     if (fromUser && isPrepared && PlayerSurfaceRebindPolicy.shouldReplayFromStartOnResume(
             isLiveMode, video_now, video_all, finishWatching
         )) {
@@ -1226,13 +1242,22 @@ internal fun PlayerActivity.showQualitySelectorCard() {
     }
 }
 
-private fun PlayerActivity.switchQuality(requestedQuality: Int) {
-    if (!isOnlineVideo) return
+internal fun PlayerActivity.switchQuality(requestedQuality: Int, onUnavailable: (() -> Unit)? = null) {
+    if (!isOnlineVideo) {
+        onUnavailable?.invoke()
+        return
+    }
     val newQuality = resolveSupportedQuality(requestedQuality)
     val token = ++vodRouting.switchToken
     vodRouting.fetchingTracks = false
-    if (newQuality == currentQuality) return
-    val before = ijkPlayer ?: return
+    if (newQuality == currentQuality) {
+        onUnavailable?.invoke()
+        return
+    }
+    val before = ijkPlayer ?: run {
+        onUnavailable?.invoke()
+        return
+    }
     val request = DashRequest.current(vodRequest(newQuality))
     val playerData = request.source.playerData()
     val wantsDash = nativeVod() && request.eligible
@@ -1256,6 +1281,7 @@ private fun PlayerActivity.switchQuality(requestedQuality: Int) {
                 if (!valid()) return@runOnUiThread
                 MsgUtil.err(e)
                 MsgUtil.showMsg(UiText.of("清晰度切换失败"))
+                onUnavailable?.invoke()
             }
         }
     }
@@ -1273,6 +1299,17 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     }
     // 丢弃旧实例的迟到回调，不能让它重建外部音轨或启动新的当前播放器。
     if (destroyed || mediaPlayer !== ijkPlayer) return
+    vodRouting.demandHandoff?.let { handoff ->
+        vodRouting.demandHandoff = null
+        val route = vodRouting.route
+        val target = handoff.changedWindowTarget()
+        // MPD 就绪后直接定位即可；旧 HLS 窗口已用旧目标打开时，只有新的手势才再串行定位。
+        if (target != null && route != null && usesDashWindow) {
+            playUrlOnUi(route.original, null, "DASH 用户定位", route, resume = target,
+                pause = vodRouting.pauseOnPrepared, awaitOldRelease = true)
+            return
+        }
+    }
 
     cancelLivePrepareWatchdog()
     // 反馈 #511：这一轮准备有结果了，准备超时看门狗撤掉

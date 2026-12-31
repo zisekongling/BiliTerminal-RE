@@ -13,6 +13,7 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.message.ChooseFriendActivity
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicInfoActivity
 import com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
+import com.RobinNotBad.BiliClient.activity.reply.ReplyReturnTopAction
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
 import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.api.OpusApi
@@ -124,6 +125,7 @@ class OpusInfoActivity : BaseActivity() {
 
                     val vpfAdapter = ViewPagerFragmentAdapter(supportFragmentManager, fragmentList)
                     viewPager.adapter = vpfAdapter
+                    ReplyReturnTopAction.bindPager(this, viewPager)
                     if (seek_reply != -1L) viewPager.currentItem = 1
 
                     AnimationUtils.crossFade(loadingView, oiFragment.view)

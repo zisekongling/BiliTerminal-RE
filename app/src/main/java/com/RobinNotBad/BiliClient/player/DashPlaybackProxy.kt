@@ -100,6 +100,12 @@ class DashPlaybackProxy(
     private val audio = Track("audio", audio, preload?.audioTotal ?: -1L, preload?.audioPrefix)
     private val readAhead = cacheDir?.takeUnless { liveFlv }?.let { DashReadAheadCache(it) }
 
+    private val demand = DashDemandGaps()
+    internal fun demandInFlight(): Boolean = demand.inFlight()
+    internal fun demandInterrupted(): Boolean = demand.interrupted()
+
+    internal fun discardDemandBeforeSeek() = demand.invalidate()
+
     /** 只交接已完整读入的首片，连接、播放器和后台预读仍归旧代理。 */
     internal fun snapshot() = DashPreload(video.snapshot(), audio.snapshot())
 
@@ -165,7 +171,9 @@ class DashPlaybackProxy(
                     runCatching { socket.close() }
                     break
                 }
-                workers.execute { serve(socket) }
+                // 工作池排队也可能跨一次用户 seek，不能等读到请求头才取代次。
+                val epoch = demand.epoch
+                workers.execute { serve(socket, epoch) }
             }
         } catch (_: Exception) {
             // Closing the listener wakes accept(); unexpected socket/dispatch failures also tear down.
@@ -175,7 +183,7 @@ class DashPlaybackProxy(
         }
     }
 
-    private fun serve(socket: Socket) {
+    private fun serve(socket: Socket, epoch: Long) {
         try {
             socket.soTimeout = 12_000
             BufferedInputStream(socket.getInputStream()).use { input ->
@@ -195,9 +203,9 @@ class DashPlaybackProxy(
                 }
                 when {
                     liveFlv -> if (resource == "video.flv") forwardLiveFlv(range, out)
-                    resource == "video.mp4" -> forward(video, range, out)
+                    resource == "video.mp4" -> forward(video, range, out, socket, input, epoch)
                     muxed -> return
-                    resource == "audio.m4a" -> forward(audio, range, out)
+                    resource == "audio.m4a" -> forward(audio, range, out, socket, input, epoch)
                     resource == "manifest.mpd" -> sendManifest(out, manifest(base, durationMs), "application/dash+xml")
                     resource == "index.m3u8" -> sendManifest(out, DashHlsPlaylist.MASTER)
                     resource == "video.m3u8" -> sendManifest(out, videoWindow?.text)
@@ -487,7 +495,7 @@ class DashPlaybackProxy(
         }
     }
 
-    private fun forward(track: Track, range: String?, out: OutputStream) {
+    private fun forward(track: Track, range: String?, out: OutputStream, peer: Socket, input: InputStream, generation: Long) {
         val started = System.nanoTime()
         val requested = MediaRange.parse(range)
         if (requested == null) {
@@ -555,6 +563,7 @@ class DashPlaybackProxy(
                     return
                 }
             }
+            var ticket: DashDemandGaps.Request? = null
             try {
                 if (first != null && first.total > 0 && first.total != total) {
                     write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
@@ -565,18 +574,26 @@ class DashPlaybackProxy(
                 write(out, "HTTP/1.1 $status\r\nConnection: close\r\nContent-Type: $ct\r\nAccept-Ranges: bytes\r\n")
                 if (range != null) write(out, "Content-Range: bytes $start-$end/$total\r\n")
                 write(out, "Content-Length: ${end - start + 1}\r\n\r\n")
+                if (!muxed) ticket = demand.begin(generation,
+                    if (track === video) DashDemandGaps.Track.VIDEO else DashDemandGaps.Track.AUDIO, start..end)
                 if (prefix != null && start < prefixEnd) out.write(prefix, start.toInt(), (prefixEnd - start).toInt())
+                var next = upstreamStart
                 if (cache != null) {
-                    val next = cache.transfer(upstreamStart, end, total, out) { from, to, sink ->
+                    next = cache.transfer(upstreamStart, end, total, out) { from, to, sink ->
+                        // 这里的 sink 是磁盘生产者。取消/写盘失败不属于解码器的缺口。
                         streamRange(sink, track, from, to, total)
                     }
-                    if (!server.isClosed && next <= end) streamRange(out, track, next, end, total)
                 } else if (first != null) {
-                    val pos = pumpWithBackup(out, track, upstreamStart, end, total, first)
-                    if (pos <= end) streamRange(out, track, pos, end, total)
+                    next = pumpWithBackup(out, track, upstreamStart, end, total, first)
                 }
+                if (!server.isClosed && next <= end) next = streamRange(out, track, next, end, total)
                 out.flush()
+                // 完整的 Range 才能补账；断流只在消费者还等着响应时生效。
+                if (!server.isClosed && (next > end || ticket != null && waitingForBody(peer, input))) {
+                    demand.finish(ticket, next)
+                }
             } finally {
+                demand.cancel(ticket)
                 if (first !== reused) first?.close()
             }
         } finally {
@@ -584,12 +601,20 @@ class DashPlaybackProxy(
         }
     }
 
+    // 请求是一次性 GET（已声明 Connection: close），读侧暂无后续数据才仍视作活跃消费者。
+    // 只在真正的上游截断后探测一次；对已送完的响应与正常流量无额外等待。
+    private fun waitingForBody(peer: Socket, input: InputStream): Boolean = try {
+        peer.soTimeout = 2
+        input.read()
+        false
+    } catch (_: java.net.SocketTimeoutException) { true } catch (_: IOException) { false }
+
     /**
      * 从 [startPos] 开始把剩下的字节（到 [endInc]）发给播放器，中途可换 CDN 续传。
      *
      * [pumpWithBackup] 管理同一条连续响应内的慢速交接；提前 EOF 或读失败才需要重新打开 Range。
      */
-    private fun streamRange(out: OutputStream, track: Track, startPos: Long, endInc: Long, total: Long) {
+    private fun streamRange(out: OutputStream, track: Track, startPos: Long, endInc: Long, total: Long): Long {
         var pos = startPos
         var attempts = 0
         while (pos <= endInc && attempts < 8 && !server.isClosed) {
@@ -613,6 +638,7 @@ class DashPlaybackProxy(
             }
             if (pos > endInc) break
         }
+        return pos
     }
 
     /** 备线实测吞吐探针：已读字节在交接时直接写给播放器，不交接就随连接一起丢弃。 */
@@ -637,7 +663,7 @@ class DashPlaybackProxy(
                     url.host() !in tried && !isBlacklisted(url.host())
                 }
                 val body = current.response.body()?.byteStream() ?: return pos
-                skipFully(body, pos - current.bodyStart)
+                try { skipFully(body, pos - current.bodyStart) } catch (_: IOException) { return pos }
                 val result = pump(out, track, body, pos, end, current.url, alternatives.isNotEmpty())
                 pos = result.first
                 if (!result.second || server.isClosed) return pos
@@ -791,6 +817,7 @@ class DashPlaybackProxy(
     override fun close() {
         // Synchronously stop accepting consumers, but don't do upstream socket/disk I/O on the caller.
         runCatching { server.close() }
+        demand.invalidate()
     }
 
     /** Runs exactly once, on the listener thread. Never cancel other sessions sharing an injected client. */

@@ -27,6 +27,7 @@ import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoFolder
 import com.RobinNotBad.BiliClient.util.CacheSortOrder
+import com.RobinNotBad.BiliClient.util.CacheCollectionOrder
 import com.RobinNotBad.BiliClient.util.view.SelectionStyle
 import com.RobinNotBad.BiliClient.util.CacheSubtitle
 import com.RobinNotBad.BiliClient.util.DurationText
@@ -121,6 +122,36 @@ class CacheListAdapter(
      * 切回手动档时还是原来那套顺序（拖动接管那条路在 Activity 侧，见 LocalListActivity.enterSortMode）。
      */
     var sortSpec: CacheSortOrder.Spec = CacheSortOrder.Spec.MANUAL
+    var collectionRanks: Map<Long, CacheCollectionOrder.Rank> = emptyMap()
+
+    /** 同步范围取当前夹的完整数据快照，不受搜索过滤影响；后台不读正在变化的扫描列表。 */
+    fun scopeVideoAids(): List<Long> = videoList.filter {
+        it.folderName.orEmpty() == currentFolderName
+    }.map { it.aid }
+
+    /** 只在实际改变列表时通知；保留同一张缓存卡片的可见锚点供 Activity 恢复位置。 */
+    fun videoTitleAtPosition(position: Int): String? =
+        flatItems.getOrNull(position)?.takeIf { it.type == TYPE_VIDEO_ITEM }
+            ?.let { videoList.getOrNull(it.videoIndex)?.title }
+
+    fun positionOfVideoTitle(title: String): Int = flatItems.indexOfFirst {
+        it.type == TYPE_VIDEO_ITEM && videoList.getOrNull(it.videoIndex)?.title == title
+    }
+
+    fun updateCollectionRanks(ranks: Map<Long, CacheCollectionOrder.Rank>) {
+        val before = displayedVideoTitles
+        collectionRanks = ranks
+        rebuildFlatList()
+        if (before != displayedVideoTitles) notifyDataSetChanged()
+    }
+
+    /** 使用已经展示的同代快照，后台重扫期间也不接触 Activity 正在改动的列表。 */
+    fun updateSortSpec(spec: CacheSortOrder.Spec, ranks: Map<Long, CacheCollectionOrder.Rank>) {
+        sortSpec = spec
+        collectionRanks = ranks
+        rebuildFlatList()
+        notifyDataSetChanged()
+    }
 
     /**
      * 当前 scope 下视频的实际显示顺序（标题）。
@@ -359,7 +390,8 @@ class CacheListAdapter(
                 titleAt = { videoList[it].title },
                 timeAt = { videoList[it].lastModified },
                 sizeAt = { videoList[it].size },
-                durationAt = { videoList[it].totalDurationSeconds() }
+                durationAt = { videoList[it].totalDurationSeconds() },
+                collectionRankAt = { collectionRanks[videoList[it].aid] }
             )
         }
 

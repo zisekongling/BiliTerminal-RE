@@ -41,6 +41,7 @@
     <string name="player_port_err_msg_source">分配到的线路没给数据，换条线路通常就能放</string>
     <string name="player_port_err_msg_network">没能读到播放数据，请检查连接后重试</string>
     <string name="player_port_err_msg_decode">这段视频解不开，编码格式可能不被支持</string>
+    <string name="player_port_err_msg_quality">当前清晰度放不了这段视频，换一档清晰度通常就能放</string>
     <string name="player_port_err_msg_unknown">播放器遇到了错误</string>
     <string name="player_port_err_code">错误码 %1$d</string>
     <string name="player_port_err_retried">已自动重试 %1$d 次仍失败</string>

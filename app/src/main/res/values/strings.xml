@@ -126,15 +126,15 @@
 <string name="msg_storage_path_not_absolute">路径要以 / 开头，比如 /storage/emulated/0/Movies</string>
 <string name="msg_reply_no_child">这条评论还没有回复</string>
     <string name="setting_btn_storage_permission">授予「所有文件访问」权限</string>
-    <string name="setting_desc_storage_permission">仅 Android 11 及以上需要。授予后可扫描 SD 卡等完整目录，支持系统设置、Shizuku 一键授权或复制 ADB 命令。</string>
-    <string name="all_files_banner_text">未授予「所有文件访问」权限，SD 卡扫描等完整功能受限。点击授权，长按关闭</string>
+    <string name="setting_desc_storage_permission">普通缓存无需此权限。Android 11 及以上可选授权，用于扫描 SD 卡等完整目录。支持系统设置、Shizuku 一键授权或复制 ADB 命令。</string>
+    <string name="all_files_banner_text">默认缓存免授权，SD 卡扫描受限。长按关闭</string>
     <string name="all_files_banner_action">授权</string>
     <string name="all_files_dialog_title">授予所有文件访问权限</string>
-    <string name="all_files_dialog_message">授予后可完整使用 SD 卡扫描、读取其他分支缓存目录、自由选择公共存储路径等功能。手表若无系统设置入口，可使用 Shizuku 或复制 ADB 命令授权。</string>
+    <string name="all_files_dialog_message">普通缓存无需此权限。默认目录不可写时会尝试改存到应用专属目录。仅在需要扫描 SD 卡、读取其他分支缓存目录或自由选择公共存储路径等功能时才需授权。手表若无系统设置入口，可使用 Shizuku 或复制 ADB 命令授权。</string>
     <string name="all_files_action_settings">去系统设置授权</string>
     <string name="all_files_action_shizuku">使用 Shizuku 授权</string>
     <string name="all_files_action_copy_adb">复制 ADB 命令</string>
-    <string name="msg_all_files_banner_dismissed">已关闭提示，可随时在「设置 → 缓存与下载」中授权</string>
+    <string name="msg_all_files_banner_dismissed">已关闭提示，普通缓存无需授权。可随时在「设置 → 缓存与下载」中授权</string>
     <string name="msg_all_files_adb_copied">已复制 ADB 命令：%1$s</string>
     <string name="msg_all_files_granted">已获得所有文件访问权限</string>
     <string name="msg_all_files_shizuku_not_installed">未检测到 Shizuku，请先安装并启动 Shizuku，或复制 ADB 命令授权</string>
@@ -2985,6 +2985,7 @@
     <string name="text_cache_sort_size_asc">大小 小→大</string>
     <string name="text_cache_sort_duration_desc">时长 长→短</string>
     <string name="text_cache_sort_duration_asc">时长 短→长</string>
+    <string name="text_cache_sort_collection">原合集顺序（自动）</string>
     <string name="msg_cache_sort_show_all">已显示全部缓存</string>
     <string name="btn_cache_search">搜索</string>
     <string name="btn_cache_search_clear">清除</string>
@@ -5087,6 +5088,8 @@
     <string name="player_progress_saved">%1$s / %2$s (%3$s)</string>
     <string name="player_prepare_wait">视频仍在加载中</string>
     <string name="msg_player_actual_quality">请求 %1$s，实际播放 %2$s</string>
+    <string name="setting_player_actual_quality_notify">实际播放画质提示</string>
+    <string name="desc_player_actual_quality_notify">实际画质低于请求档位时显示提示；关闭仅隐藏此提示，不影响播放、画质选择或错误提示</string>
     <string name="player_prepare_retry">加载时间较长，可以继续等待或重试</string>
     <string name="short_video_play_landscape">横屏播放</string>
     <string name="short_video_play_portrait">竖屏播放</string>
@@ -5171,9 +5174,11 @@
     <string name="smart_pick_title">已选 %1$d 位</string>
     <string name="smart_pick_uid">UID %1$d</string>
     <string name="smart_up">自动缓存的 UP 主 UID</string>
-    <string name="smart_up_desc">输入 UID，用逗号分隔。检查最新一页中近 7 天的投稿，留空关闭此来源。</string>
+    <string name="smart_up_desc">输入 UID，用逗号分隔。检查最新一页的投稿，留空关闭此来源。</string>
     <string name="smart_limit">缓存上限（MB）</string>
     <string name="smart_limit_desc">按整个视频缓存目录计算。空间不足且无法清理，或大小未知时暂停。默认 512 MB。</string>
+    <string name="smart_count">缓存数量上限（条）</string>
+    <string name="smart_count_desc">按本账号自动缓存成功的视频计数，达到上限后不再新增；开启「超限时自动删除旧缓存」时先删最早的自动缓存腾位。0 表示不限，手动缓存不计入。</string>
     <string name="smart_audio">自动缓存仅下载音频</string>
     <string name="smart_audio_desc">仅对新加入的自动任务生效</string>
     <string name="text_reply_mode_curated">已开启评论精选，新评论经 UP 主选中后公开</string>
@@ -5243,4 +5248,7 @@
     <string name="fav_sort_chip_fmt">%1$s ▾</string>
     <string name="fav_search_short">搜索</string>
     <string name="fav_default_badge">默认</string>
+    <!-- 评论分页顶栏操作 -->
+    <string name="reply_return_top">回顶</string>
+    <string name="reply_return_top_description">回到顶部</string>
 </resources>

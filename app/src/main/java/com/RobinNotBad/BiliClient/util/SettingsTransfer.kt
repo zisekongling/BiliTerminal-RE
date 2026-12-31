@@ -179,7 +179,7 @@ object SettingsTransfer {
         bool(d, SettingsKeys.DOWNLOAD_AUTO_RECONNECT, SettingsKeys.CACHE_QUICK_MODE,
             SettingsKeys.FORCE_HIGH_QUALITY, SettingsKeys.CACHE_SORT_ASCENDING,
             FolderPagePrefs.ENABLE, FolderPagePrefs.AUTO_REFRESH)
-        enum(d, SettingsKeys.CACHE_SORT_FIELD, "manual", "name", "time", "size", "duration")
+        enum(d, SettingsKeys.CACHE_SORT_FIELD, "manual", "name", "time", "size", "duration", "collection")
         enum(d, SettingsKeys.CACHE_DEFAULT_QUALITY, "highest", "64", "16", "audio_only", "dialog")
         int(d, SettingsKeys.DOWNLOAD_CONNECTIONS) { it >= 0 }
         int(d, SettingsKeys.DOWNLOAD_MAX_RECONNECTS) {
@@ -190,6 +190,7 @@ object SettingsTransfer {
 
         bool(n, SettingsKeys.PRIVATE_MSG_INTERCEPT_TIP_ENABLE,
             SettingsKeys.DOWNLOAD_PROGRESS_NOTIFY_ENABLE, SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE,
+            SettingsKeys.PLAYER_ACTUAL_QUALITY_NOTIFY_ENABLE,
             SettingsKeys.BATTERY_LOW_ALERT_ENABLE, SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE,
             SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE, SharedPreferencesUtil.NIGHT_REMINDER_ENABLE)
         enum(n, SettingsKeys.BATTERY_LOW_THRESHOLD, "5", "10", "15", "20", "30")

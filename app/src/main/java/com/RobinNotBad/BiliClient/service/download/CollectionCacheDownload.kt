@@ -10,16 +10,20 @@ import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
+import com.RobinNotBad.BiliClient.util.CacheCollectionOrder
+import com.RobinNotBad.BiliClient.util.CacheCollectionOrderStore
 
 internal object CollectionCacheDownload {
     /** 仅在用户确认后串行解析所选投稿，不预取整个合集的稿件详情或下载地址。 */
-    fun start(targets: List<CollectionCachePolicy.Target>, qn: Int, audioOnly: Boolean) {
+    fun start(targets: List<CollectionCachePolicy.Target>, qn: Int, audioOnly: Boolean,
+              sourceOrder: CacheCollectionOrder.Group? = null) {
         val context = BiliTerminal.context ?: return
         CenterThreadPool.run {
             if (FileUtil.resolveVideoDownloadDir(context) == null) {
                 MsgUtil.showMsg(context.getString(R.string.collection_download_all_audio_no_dir))
                 return@run
             }
+            CacheCollectionOrderStore.remember(sourceOrder)
             val fallback = context.getString(R.string.uitext_multipagecache_006)
             val result = CollectionCachePolicy.submit(targets, { target ->
                 val info = VideoInfoApi.getVideoInfo(target.aid)

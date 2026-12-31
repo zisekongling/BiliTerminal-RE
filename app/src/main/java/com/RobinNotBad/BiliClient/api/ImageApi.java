@@ -2,7 +2,11 @@ package com.RobinNotBad.BiliClient.api;
 
 import android.content.ContentResolver;
 import android.content.Context;
-import android.content.res.AssetFileDescriptor;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
+import android.os.Process;
+import android.provider.MediaStore;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -12,7 +16,7 @@ import com.RobinNotBad.BiliClient.util.Result;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -34,12 +38,10 @@ public class ImageApi {
     /** 私信图片的业务标识（IM 图床，`/bfs/im/`）。 */
     public static final String BIZ_MESSAGE = ReplyApi.BIZ_MESSAGE;
 
-    /** 单张图硬上限。 */
-    private static final long MAX_IMAGE_SIZE = 25L * 1024 * 1024;
     /** GIF 原样透传的上限。 */
-    private static final long GIF_MAX_SIZE = 20L * 1024 * 1024;
+    private static final int GIF_MAX_SIZE = 20 * 1024 * 1024;
     /** PNG 原样透传（保住透明通道）的上限。 */
-    private static final long PNG_MAX_SIZE = 8L * 1024 * 1024;
+    private static final int PNG_MAX_SIZE = 8 * 1024 * 1024;
     /** 重新编码时的最长边上限。 */
     private static final int MAX_COMPRESS_EDGE = 2048;
     /** 一条动态最多几张图（B 站限制）。 */
@@ -113,35 +115,76 @@ public class ImageApi {
      * @throws IOException 图片过大 / 读不出 / 解码失败
      */
     public static PreparedImage prepareImage(Context context, Uri uri) throws IOException {
-        if (context == null || uri == null) throw new IOException("图片地址无效");
-        ContentResolver resolver = context.getContentResolver();
-        String mimeType = resolveImageType(resolver, uri);
-        long now = System.currentTimeMillis();
+        return preparePickedImage(context, uri, false);
+    }
 
-        // 先按文件描述符探一下体积，超大图直接拒绝，避免在手表上把整张图读进内存就 OOM
-        long declaredSize = getDeclaredSize(resolver, uri);
-        if (declaredSize > MAX_IMAGE_SIZE) throw new IOException("图片过大（超过25MB）");
+    /** 头像接口只收 JPEG；共享同一份字节上限、受权来源和采样逻辑。 */
+    public static PreparedImage prepareAvatar(Context context, Uri uri) throws IOException {
+        return preparePickedImage(context, uri, true);
+    }
 
-        byte[] raw = readAllBytes(resolver, uri);
-        if (raw.length > MAX_IMAGE_SIZE) throw new IOException("图片过大（超过25MB）");
+    private static PreparedImage preparePickedImage(Context context, Uri uri, boolean avatar) throws IOException {
+        ImageSnapshot.checkInterrupted();
+        checkReadableSelection(context, uri);
+        String name = (avatar ? "avatar_" : "img_") + System.currentTimeMillis();
+        try (ImageSnapshot image = new ImageSnapshot(context.getCacheDir())) {
+            // Open the selected URI ONCE. The header, bounds, pixels and uploaded bytes all come
+            // from that same immutable snapshot, not a provider which may change between opens.
+            try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+                image.copy(input, ImageSnapshot.MAX_BYTES);
+            } catch (SecurityException | java.io.FileNotFoundException denied) {
+                throw new IOException("图片读取权限已失效，请重新选择");
+            }
+            ImageSnapshot.checkInterrupted();
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(image.file.getPath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IOException("无法解码图片");
+            String type = bounds.outMimeType; // decoder signature, not untrusted provider metadata
+            if (!avatar && "image/gif".equals(type)) {
+                if (image.file.length() > GIF_MAX_SIZE) throw new IOException("GIF过大（超过20MB），请换一张");
+                return new PreparedImage(image.bytes(GIF_MAX_SIZE), name + ".gif", "image/gif");
+            }
+            if (!avatar && "image/png".equals(type) && image.file.length() <= PNG_MAX_SIZE) {
+                return new PreparedImage(image.bytes(PNG_MAX_SIZE), name + ".png", "image/png");
+            }
 
-        if ("image/gif".equals(mimeType)) {
-            if (raw.length > GIF_MAX_SIZE) throw new IOException("GIF过大（超过20MB），请换一张");
-            return new PreparedImage(raw, "img_" + now + ".gif", "image/gif");
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inScaled = false;
+            options.inSampleSize = ImageSnapshot.sampleSize(bounds.outWidth, bounds.outHeight,
+                    avatar ? 1024 : MAX_COMPRESS_EDGE);
+            try (ImageSnapshot jpeg = new ImageSnapshot(context.getCacheDir())) {
+                ImageSnapshot.checkInterrupted();
+                Bitmap bitmap = BitmapFactory.decodeFile(image.file.getPath(), options);
+                if (bitmap == null) throw new IOException("解码图片失败");
+                try (FileOutputStream out = new FileOutputStream(jpeg.file)) {
+                    ImageSnapshot.checkInterrupted();
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) throw new IOException("图片编码失败");
+                } finally {
+                    bitmap.recycle();
+                }
+                return new PreparedImage(jpeg.bytes(ImageSnapshot.MAX_BYTES), name + ".jpg", "image/jpeg");
+            }
         }
-        if ("image/png".equals(mimeType) && raw.length <= PNG_MAX_SIZE) {
-            return new PreparedImage(raw, "img_" + now + ".png", "image/png");
-        }
+    }
 
-        Bitmap bitmap = decodeScaled(raw);
-        if (bitmap == null) throw new IOException("解码图片失败");
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        try {
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, outputStream);
-        } finally {
-            bitmap.recycle();
-        }
-        return new PreparedImage(outputStream.toByteArray(), "img_" + now + ".jpg", "image/jpeg");
+    private static void checkReadableSelection(Context context, Uri uri) throws IOException {
+        if (context == null || uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
+                || uri.getAuthority() == null || uri.getAuthority().isEmpty()) throw new IOException("图片地址无效");
+        String authority = uri.getAuthority();
+        if (authority.contains("@")) throw new IOException("不支持跨用户图片地址");
+        ProviderInfo info = context.getPackageManager().resolveContentProvider(authority, 0);
+        if (info != null && info.applicationInfo != null && info.applicationInfo.uid == Process.myUid())
+            throw new IOException("不能从应用内部提供程序读取选图");
+        if (context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED) return;
+        // Built-in gallery returns a MediaStore image row, not a picker grant. Let MediaProvider
+        // enforce the actual read (old READ_EXTERNAL_STORAGE, scoped/selected access or ownership).
+        java.util.List<String> path = uri.getPathSegments();
+        if (MediaStore.AUTHORITY.equals(authority) && path.size() == 4 && !path.get(0).isEmpty()
+                && "images".equals(path.get(1)) && "media".equals(path.get(2))
+                && path.get(3).matches("[0-9]+")) return;
+        throw new IOException("没有图片读取权限，请重新选择");
     }
 
     /**
@@ -163,105 +206,5 @@ public class ImageApi {
         } catch (Exception e) {
             return Result.failure(e);
         }
-    }
-
-    /**
-     * 判断图片真实类型。优先用 content provider 声明的类型；
-     * 有些 provider 不返回类型，这时按文件头魔数嗅探兜底。
-     */
-    private static String resolveImageType(ContentResolver resolver, Uri uri) {
-        try {
-            String declared = resolver.getType(uri);
-            if (declared != null) {
-                declared = declared.toLowerCase(java.util.Locale.ROOT);
-                if (declared.startsWith("image/") && !"image/*".equals(declared)) return declared;
-            }
-        } catch (Exception ignored) {
-        }
-        InputStream input = null;
-        try {
-            input = resolver.openInputStream(uri);
-            if (input == null) return "image/jpeg";
-            byte[] head = new byte[12];
-            int len = input.read(head);
-            return sniffImageType(head, len);
-        } catch (Exception e) {
-            return "image/jpeg";
-        } finally {
-            if (input != null) {
-                try {
-                    input.close();
-                } catch (IOException ignored) {
-                }
-            }
-        }
-    }
-
-    /**
-     * 按文件头魔数判断类型。
-     *
-     * <p>必须 {@code & 0xFF}：Java 的 byte 有符号，0x89 直接比较会变成负数。
-     */
-    private static String sniffImageType(byte[] head, int len) {
-        if (len >= 6 && (head[0] & 0xFF) == 0x47 && (head[1] & 0xFF) == 0x49 && (head[2] & 0xFF) == 0x46)
-            return "image/gif";                                  // "GIF"
-        if (len >= 8 && (head[0] & 0xFF) == 0x89 && (head[1] & 0xFF) == 0x50 && (head[2] & 0xFF) == 0x4E && (head[3] & 0xFF) == 0x47)
-            return "image/png";                                  // ‰PNG
-        if (len >= 3 && (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8 && (head[2] & 0xFF) == 0xFF)
-            return "image/jpeg";                                 // JPEG SOI
-        if (len >= 12 && (head[8] & 0xFF) == 0x57 && (head[9] & 0xFF) == 0x45 && (head[10] & 0xFF) == 0x42 && (head[11] & 0xFF) == 0x50)
-            return "image/webp";                                 // RIFF....WEBP
-        return "image/jpeg";
-    }
-
-    /** 手动累积字节：Android 上 InputStream 没有 readAllBytes（那是 Java 9+ 的 API）。 */
-    private static byte[] readAllBytes(ContentResolver resolver, Uri uri) throws IOException {
-        InputStream input = resolver.openInputStream(uri);
-        if (input == null) throw new IOException("无法读取图片");
-        try {
-            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                outputStream.write(buffer, 0, read);
-            }
-            return outputStream.toByteArray();
-        } finally {
-            try {
-                input.close();
-            } catch (IOException ignored) {
-            }
-        }
-    }
-
-    /** 探测文件声明长度，拿不到就返回 -1（表示未知，不做预判）。 */
-    private static long getDeclaredSize(ContentResolver resolver, Uri uri) {
-        AssetFileDescriptor fd = null;
-        try {
-            fd = resolver.openAssetFileDescriptor(uri, "r");
-            return fd == null ? -1L : fd.getLength();
-        } catch (Exception e) {
-            return -1L;
-        } finally {
-            if (fd != null) {
-                try {
-                    fd.close();
-                } catch (IOException ignored) {
-                }
-            }
-        }
-    }
-
-    /** 先按最长边 2048 采样再解码，避免手表直接解码超大原图时 OOM。 */
-    private static Bitmap decodeScaled(byte[] raw) {
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
-        int sampleSize = 1;
-        int longest = Math.max(bounds.outWidth, bounds.outHeight);
-        while (sampleSize > 0 && longest / sampleSize > MAX_COMPRESS_EDGE) sampleSize *= 2;
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = sampleSize;
-        return BitmapFactory.decodeByteArray(raw, 0, raw.length, options);
     }
 }

@@ -8,7 +8,7 @@ import java.util.Locale
  *
  * 与 [LocalListSort] 分工：
  * - [LocalListSort] 管**手动顺序**：用户长按拖出来的次序，靠持久化的标题序还原；
- * - 本对象管**字段排序**：名字 / 下载时间 / 大小 / 时长，信息全在条目自己身上，不需要记顺序。
+ * - 本对象管**字段排序**：名字 / 下载时间 / 大小 / 时长；原合集顺序另用已知 rank，不改手动顺序。
  *
  * 与那份一样是纯函数、只碰下标与数值，能在没有 Robolectric 的 JVM 单测里跑；
  * 偏好存取在 [CacheSortStore]，弹窗与按钮在 LocalListActivity。
@@ -27,7 +27,8 @@ object CacheSortOrder {
         NAME,
         TIME,
         SIZE,
-        DURATION;
+        DURATION,
+        COLLECTION;
 
         /**
          * 默认方向：名字从 A 到 Z，其余「新的 / 大的 / 长的」在前。
@@ -36,7 +37,7 @@ object CacheSortOrder {
          * 而用户第一次点进来最想看到的通常是最近下的、最大的那几条。
          */
         val defaultAscending: Boolean
-            get() = this == NAME
+            get() = this == NAME || this == COLLECTION
 
         /** 持久化用的短名。不直接用 enum name：偏好是长期存档，改名会静默失效。 */
         val key: String
@@ -46,6 +47,7 @@ object CacheSortOrder {
                 TIME -> "time"
                 SIZE -> "size"
                 DURATION -> "duration"
+                COLLECTION -> "collection"
             }
 
         companion object {
@@ -55,6 +57,7 @@ object CacheSortOrder {
                 "time" -> TIME
                 "size" -> SIZE
                 "duration" -> DURATION
+                "collection" -> COLLECTION
                 else -> MANUAL
             }
         }
@@ -71,6 +74,10 @@ object CacheSortOrder {
         }
     }
 
+    /** 没有选择过排序时：分类夹默认原合集，根页保持原来的手动顺序；已选择的档位不覆盖。 */
+    fun fieldForScope(savedKey: String?, classifiedFolder: Boolean): Field =
+        if (savedKey == null && classifiedFolder) Field.COLLECTION else Field.fromKey(savedKey)
+
     /**
      * 菜单里点了一项之后的新口径。
      *
@@ -79,6 +86,7 @@ object CacheSortOrder {
      */
     fun pick(current: Spec, field: Field): Spec {
         if (field == Field.MANUAL) return Spec.MANUAL
+        if (field == Field.COLLECTION) return Spec.of(field) // 原合集只有自然顺序。
         return if (current.field == field) Spec(field, !current.ascending) else Spec.of(field)
     }
 
@@ -95,9 +103,11 @@ object CacheSortOrder {
         titleAt: (Int) -> String,
         timeAt: (Int) -> Long,
         sizeAt: (Int) -> Long,
-        durationAt: (Int) -> Long
+        durationAt: (Int) -> Long,
+        collectionRankAt: (Int) -> CacheCollectionOrder.Rank? = { null }
     ): List<Int> {
         if (spec.field == Field.MANUAL || scanIndices.size <= 1) return ArrayList(scanIndices)
+        if (spec.field == Field.COLLECTION) return CacheCollectionOrder.order(scanIndices, collectionRankAt)
 
         // 中文标题按拼音排：Collator(Locale.CHINA) 认拼音次序；直接 compareTo 是按 UTF-16 码位排，
         // 用户看到的就是「按字的 Unicode 编号」那种乱序。Collator 不是线程安全的，这里每次现建一个。
@@ -107,7 +117,7 @@ object CacheSortOrder {
             Field.TIME -> Comparator { a, b -> timeAt(a).compareTo(timeAt(b)) }
             Field.SIZE -> Comparator { a, b -> sizeAt(a).compareTo(sizeAt(b)) }
             Field.DURATION -> Comparator { a, b -> durationAt(a).compareTo(durationAt(b)) }
-            Field.MANUAL -> Comparator { _, _ -> 0 }
+            Field.MANUAL, Field.COLLECTION -> Comparator { _, _ -> 0 }
         }
 
         val isKnown: (Int) -> Boolean = when (spec.field) {
@@ -115,7 +125,7 @@ object CacheSortOrder {
             Field.TIME -> { index -> timeAt(index) > 0L }
             Field.SIZE -> { index -> sizeAt(index) > 0L }
             Field.DURATION -> { index -> durationAt(index) > 0L }
-            Field.MANUAL -> { _ -> true }
+            Field.MANUAL, Field.COLLECTION -> { _ -> true }
         }
 
         val known = ArrayList<Int>(scanIndices.size)

@@ -12,6 +12,7 @@ import androidx.viewpager.widget.ViewPager
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
+import com.RobinNotBad.BiliClient.activity.reply.ReplyReturnTopAction
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
 import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.api.ReplyApi
@@ -61,6 +62,7 @@ class DynamicInfoActivity : BaseActivity() {
                     val vpfAdapter = ViewPagerFragmentAdapter(supportFragmentManager, fragmentList)
                     val viewPager = findViewById<ViewPager>(R.id.viewPager)
                     viewPager.adapter = vpfAdapter
+                    ReplyReturnTopAction.bindPager(this, viewPager)
                     pager = viewPager
                     val view = diFragment.view
                     if (view != null) view.visibility = View.GONE

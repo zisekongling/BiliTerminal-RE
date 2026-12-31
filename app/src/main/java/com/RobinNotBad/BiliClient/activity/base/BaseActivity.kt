@@ -779,6 +779,9 @@ open class BaseActivity : AppCompatActivity() {
         if (topBar !is ViewGroup) return
         for (i in 0 until topBar.childCount) {
             val child = topBar.getChildAt(i)
+            // 动作位由 TopbarActions 自行决定：方屏和时钟同行，圆屏另起一行。
+            // 默认顶栏最小高度不应摘掉该独立的 CENTER_VERTICAL 规则。
+            if (child.id == R.id.topbarAction) continue
             // 只处理能加 RelativeLayout 规则的容器；其余父容器（理论上已不存在）原样不动
             val params = child.layoutParams as? RelativeLayout.LayoutParams ?: continue
             // getRules() 返回的是 IntArray，取出来是原始 int，与 null 比较恒为 true：
@@ -806,7 +809,7 @@ open class BaseActivity : AppCompatActivity() {
         val bar = findViewById<ViewGroup>(R.id.top) ?: return false
         for (i in 0 until bar.childCount) {
             val child = bar.getChildAt(i)
-            if (child === title || child === clock) continue
+            if (child === title || child === clock || child.id == R.id.topbarAction) continue
             if (child.visibility == View.VISIBLE) return true
         }
         return false
