@@ -265,4 +265,39 @@ class CrownMotionTest {
         assertEquals(1, steps.take(1f, 1f, mouseStyle = false, eventTimeMs = 0))
         assertEquals(1, steps.take(1f, 1f, mouseStyle = false, eventTimeMs = 0))
     }
+
+    // ---------- CrownSmoother.matches ----------
+
+    @Test
+    fun smoother匹配判定覆盖四元组上下文() {
+        val smoother = CrownSmoother()
+        val scopeA = Any()
+        val scopeB = Any()
+        val targetA = Any()
+        val targetB = Any()
+        smoother.add(scopeA, targetA, 100, 20)
+        assertTrue(smoother.matches(scopeA, targetA, 100, 10))
+        assertFalse(smoother.matches(scopeB, targetA, 100, 10))
+        assertFalse(smoother.matches(scopeA, targetB, 100, 10))
+        assertFalse(smoother.matches(scopeA, targetA, 150, 10))
+        assertFalse(smoother.matches(scopeA, targetA, 100, -10))
+        assertFalse(smoother.matches(scopeA, targetA, 100, 0))
+    }
+
+    // ---------- findCurrentPagerChildIndex ----------
+
+    @Test
+    fun viewPager当前页按水平中心线匹配而非child下标() {
+        // 模拟子视图添加顺序与逻辑页号不一致（例如从第 2 页进入，先挂第 2 页在 child 0）
+        val lefts = intArrayOf(600, 300, 0)
+        val rights = intArrayOf(900, 600, 300)
+        val visible = booleanArrayOf(true, true, true)
+        assertEquals(0, findCurrentPagerChildIndex(scrollX = 600, width = 300, lefts, rights, visible))
+        assertEquals(1, findCurrentPagerChildIndex(scrollX = 300, width = 300, lefts, rights, visible))
+        assertEquals(2, findCurrentPagerChildIndex(scrollX = 0, width = 300, lefts, rights, visible))
+        // 不可见页不命中；视口无有效页或未布局返回 -1
+        assertEquals(-1, findCurrentPagerChildIndex(600, 300, lefts, rights, booleanArrayOf(false, true, true)))
+        assertEquals(-1, findCurrentPagerChildIndex(1200, 300, lefts, rights, visible))
+        assertEquals(-1, findCurrentPagerChildIndex(0, 0, lefts, rights, visible))
+    }
 }

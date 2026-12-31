@@ -27,7 +27,6 @@ import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.google.android.material.button.MaterialButton
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -232,6 +231,7 @@ class TutorialPagerActivity : BaseActivity() {
         // 表盘标题本来就窄，加了会把标题挤断，用户要的是内容不是提示语。
         titleView.text = target.title
         elapsedSeconds = 0
+        rotarySteps.reset()
         handler.removeCallbacks(ticker)
 
         pageAdapter.notifyDataSetChanged()
@@ -359,12 +359,17 @@ class TutorialPagerActivity : BaseActivity() {
         val steps = rotarySteps.take(-event.getAxisValue(MotionEvent.AXIS_SCROLL), multiple, false, event.eventTime)
         if (steps != 0) {
             val target = tutorial
-            val next = pager.currentItem + (if (steps > 0) 1 else -1) * abs(steps)
+            val next = pager.currentItem + steps
             if (target != null && next in 0 until target.pageCount) {
                 pager.setCurrentItem(next, true)
             }
         }
         return true
+    }
+
+    override fun onPause() {
+        rotarySteps.reset()
+        super.onPause()
     }
 
     override fun onBackPressed() {

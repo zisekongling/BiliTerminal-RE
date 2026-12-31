@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
 import android.view.View
+import java.lang.ref.WeakReference
 
 /**
  * 表冠滚动的**执行层**：把归一化后的像素量交给 [CrownAccumulator] / [CrownSmoother]，
@@ -19,16 +20,16 @@ internal object CrownScrollEngine {
     private val accumulator = CrownAccumulator()
     private val smoother = CrownSmoother()
     private var posted = false
-    private var postView: View? = null
+    private var postView: WeakReference<View>? = null
 
     private val frame = Runnable {
         posted = false
         val target = smoother.target() as? View
         if (target == null || !target.isAttachedToWindow) {
-            smoother.reset()
+            stopSmoothing()
         } else {
             stepSmooth(target)
-            if (smoother.hasPending()) scheduleFrame() else smoother.reset()
+            if (smoother.hasPending()) scheduleFrame() else stopSmoothing()
         }
     }
 
@@ -62,21 +63,27 @@ internal object CrownScrollEngine {
     }
 
     private fun startSmooth(scope: Any?, target: View, percent: Int, dy: Int) {
+        if ((smoother.hasPending() && !smoother.matches(scope, target, percent, dy)) ||
+            (posted && postView?.get() !== target)
+        ) {
+            // 切换目标/作用域/方向/灵敏度时先移除旧视图上排队的动画帧，防止提前推进一帧或残留引用
+            stopSmoothing()
+        }
         smoother.add(scope, target, percent, dy)
         // 事件当帧立即走一步（零延迟跟手），不要等到下一帧才开始
         stepSmooth(target)
-        if (smoother.hasPending()) scheduleFrame() else smoother.reset()
+        if (smoother.hasPending()) scheduleFrame() else stopSmoothing()
     }
 
     private fun stepSmooth(target: View) {
         val direction = smoother.direction()
         if (direction == 0 || !RotaryEncoderSupport.canScrollDirection(target, direction)) {
-            smoother.reset()
+            stopSmoothing()
             return
         }
         val step = smoother.nextStep()
         if (step == 0) {
-            smoother.reset()
+            stopSmoothing()
             return
         }
         RotaryEncoderSupport.scrollImmediately(target, step)
@@ -88,7 +95,7 @@ internal object CrownScrollEngine {
         val target = smoother.target() as? View ?: return
         if (!target.isAttachedToWindow) return
         posted = true
-        postView = target
+        postView = WeakReference(target)
         target.postOnAnimation(frame)
     }
 
@@ -96,7 +103,7 @@ internal object CrownScrollEngine {
     fun stopSmoothing() {
         smoother.reset()
         posted = false
-        postView?.removeCallbacks(frame)
+        postView?.get()?.removeCallbacks(frame)
         postView = null
     }
 

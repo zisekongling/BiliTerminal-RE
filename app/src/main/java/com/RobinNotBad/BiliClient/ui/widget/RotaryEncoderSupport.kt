@@ -1124,8 +1124,18 @@ internal object RotaryEncoderSupport {
             is RecyclerView, is ScrollView, is android.widget.AbsListView,
             is android.webkit.WebView -> view.canScrollVertically(direction)
             is NestedScrollView -> canScrollNestedVertically(view, direction)
+            is android.widget.EditText -> canScrollEditorVertically(view, direction)
             else -> false
         }
+    }
+
+    /** 多行输入框按当前内容高度与可视高度判断是否还能沿 [direction] 滚动。 */
+    internal fun canScrollEditorVertically(editor: android.widget.EditText, direction: Int): Boolean {
+        val layout = editor.layout ?: return false
+        val viewport = editor.height - editor.compoundPaddingTop - editor.compoundPaddingBottom
+        if (viewport <= 0) return false
+        val max = Math.max(0, layout.height - viewport)
+        return if (direction < 0) editor.scrollY > 0 else editor.scrollY < max
     }
 
     /**
@@ -1147,6 +1157,7 @@ internal object RotaryEncoderSupport {
     private fun scrollEditorImmediately(editor: android.widget.EditText, dy: Int): Boolean {
         val layout = editor.layout ?: return false
         val viewport = editor.height - editor.compoundPaddingTop - editor.compoundPaddingBottom
+        if (viewport <= 0) return false
         val max = Math.max(0, layout.height - viewport)
         val next = (editor.scrollY + dy).coerceIn(0, max)
         if (next == editor.scrollY) return false

@@ -4,7 +4,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager.widget.ViewPager
+import androidx.viewpager2.widget.ViewPager2
+import java.lang.ref.WeakReference
 
 /**
  * 表冠的**Activity 顶层分发控制器**（路由层）。
@@ -19,14 +22,15 @@ import androidx.viewpager.widget.ViewPager
  * 2. 单行输入框持焦 → 不抢输入法焦点，交还 `super`（设置页数值输入框自己挂的监听器仍能收到）；
  * 3. 多行输入框持焦 → 只滚输入框自身或祖先链上的滚动容器，不滚无关列表；
  * 4. 普通页面 → 焦点所在祖先链优先找可滚容器，找不到再在作用域内深度优先找；
- * 5. 没目标 → 调边界钩子（翻页/加载更多），事件仍吞掉避免系统二次滚动。
+ * 5. 没目标 → 若页面内存在反方向可滚容器说明已到边界（调边界钩子并吞掉，避免旧兜底无效滚动）；
+ *    若整页根本没有可滚容器或为无效事件/禁用倍率，则交回 `super` / 页面自带监听。
  *
  * 只接管标准编码器来源（`SOURCE_ROTARY_ENCODER`）的事件；ROM 报成鼠标滚轮的来源（OPPO 等）
  * 继续走 [RotaryEncoderSupport] 里为它们单独调教过的兼容/补位路径，避免推翻真机结论。
  */
 internal class CrownScrollController {
 
-    private var activeScope: View? = null
+    private var activeScope: WeakReference<View>? = null
     private var engaged = false
 
     /**
@@ -52,11 +56,12 @@ internal class CrownScrollController {
         }
 
         val scope = scopeRoot ?: root
-        if (activeScope !== null && activeScope !== scope) {
+        val prevScope = activeScope?.get()
+        if (prevScope !== null && prevScope !== scope) {
             // 作用域变化（详情页切 tab 等）：立刻丢弃上一页的平滑余量
             CrownScrollEngine.stopSmoothing()
         }
-        activeScope = scope
+        activeScope = WeakReference(scope)
 
         val focused = root.findFocus()
         // 单行输入框：不抢焦点，交给系统/输入框自己处理
@@ -73,7 +78,7 @@ internal class CrownScrollController {
         )
         if (axis == 0f) {
             reset()
-            return true
+            return false
         }
         // axis > 0 回看前面（dy < 0），axis < 0 看后续内容（dy > 0），与 Android 原生滚轮一致
         val direction = if (axis > 0f) -1 else 1
@@ -84,18 +89,26 @@ internal class CrownScrollController {
             findScrollTarget(scope, focused, direction)
         }
         if (target == null) {
-            // 到边界：触发页面翻页/加载钩子；不走平滑，不延迟一帧
-            if (focused !is EditText) onBoundary?.invoke(scope, direction)
+            if (focused is EditText) {
+                reset()
+                return false
+            }
+            val atBoundary = findScrollTarget(scope, focused, -direction) != null
+            onBoundary?.invoke(scope, direction)
             reset()
-            return true
+            // 确实到达列表边界时吞掉事件，避免再落到旧兜底重复扫描；整页无竖直可滚容器时放行给页面/系统
+            return atBoundary
         }
-        RotaryOverlay.observe(target)
 
         val multiple = RotaryEncoderSupport.targetSensitivity(target)
         if (multiple <= 0f) {
             reset()
-            return true
+            return false
         }
+        RotaryOverlay.observe(target)
+        // 顶层拦截不会进入 RotaryNestedScrollView.dispatchGenericMotionEvent，这里补回用户滚动交互通知
+        (target as? RotaryNestedScrollView)?.onUserScrollInteraction?.invoke()
+
         val percent = RotaryEncoderSupport.crownPercentFor(target)
         val factor = RotaryEncoderSupport.verticalScrollFactorOf(target)
         val viewport = target.height - target.paddingTop - target.paddingBottom
@@ -147,7 +160,9 @@ internal class CrownScrollController {
      * 多行输入框：优先滚输入框自身，其次沿祖先链找滚动容器；不滚无关列表、不触发翻页。
      */
     private fun findEditorScrollTarget(scope: View, editor: EditText, direction: Int): View? {
-        if (editor.width > 0 && editor.height > 0 && canEditorScroll(editor, direction)) {
+        if (editor.isShown && editor.width > 0 && editor.height > 0 &&
+            RotaryEncoderSupport.canScrollEditorVertically(editor, direction)
+        ) {
             return editor
         }
         var v: View = editor
@@ -158,24 +173,32 @@ internal class CrownScrollController {
         return null
     }
 
-    private fun canEditorScroll(editor: EditText, direction: Int): Boolean {
-        val layout = editor.layout ?: return false
-        val viewport = editor.height - editor.compoundPaddingTop - editor.compoundPaddingBottom
-        val max = Math.max(0, layout.height - viewport)
-        return if (direction < 0) editor.scrollY > 0 else editor.scrollY < max
-    }
-
     /**
-     * 深度优先找第一个可见且沿 [direction] 可滚的容器；ViewPager 只进当前页，
+     * 深度优先找第一个可见且沿 [direction] 可滚的容器；ViewPager / 横向 ViewPager2 只进当前页，
      * 离屏页始终 attached + VISIBLE，不能把事件交给用户看不见的那一页（反馈 #228）。
      */
     private fun findFirstScrollable(view: View, direction: Int): View? {
         if (view.visibility != View.VISIBLE || !view.isShown) return null
         if (view is ViewPager) {
-            val currentItem = view.currentItem
-            if (currentItem < 0 || currentItem >= view.childCount) return null
-            val current = view.getChildAt(currentItem)
+            val count = view.childCount
+            if (count == 0 || view.width <= 0) return null
+            val lefts = IntArray(count)
+            val rights = IntArray(count)
+            val visible = BooleanArray(count)
+            for (i in 0 until count) {
+                val child = view.getChildAt(i) ?: continue
+                visible[i] = child.visibility == View.VISIBLE
+                lefts[i] = child.left
+                rights[i] = child.right
+            }
+            val currentIdx = findCurrentPagerChildIndex(view.scrollX, view.width, lefts, rights, visible)
+            val current = if (currentIdx >= 0) view.getChildAt(currentIdx) else null
             return if (current != null) findFirstScrollable(current, direction) else null
+        }
+        if (view is ViewPager2 && view.orientation == ViewPager2.ORIENTATION_HORIZONTAL) {
+            val innerRv = view.getChildAt(0) as? RecyclerView ?: return null
+            val current = innerRv.layoutManager?.findViewByPosition(view.currentItem) ?: return null
+            return findFirstScrollable(current, direction)
         }
         if (view is EditText) return null
         if (RotaryEncoderSupport.canScrollDirection(view, direction)) return view
@@ -187,4 +210,31 @@ internal class CrownScrollController {
         }
         return null
     }
+}
+
+/**
+ * 在 [ViewPager] 的直接子视图中找出当前位于视口水平中心的那一页下标。
+ *
+ * `ViewPager.currentItem` 是适配器逻辑位置，与 `getChildAt(index)` 并不保证相等
+ * （受 `offscreenPageLimit`、初始非 0 页或动态增删页影响），因此按水平中心线匹配更可靠。
+ * 找不到可见覆盖中心线的子视图时返回 -1。
+ */
+internal fun findCurrentPagerChildIndex(
+    scrollX: Int,
+    width: Int,
+    childLefts: IntArray,
+    childRights: IntArray,
+    childVisible: BooleanArray
+): Int {
+    if (width <= 0) return -1
+    val centerX = scrollX + width / 2
+    val n = minOf(childLefts.size, childRights.size, childVisible.size)
+    for (i in 0 until n) {
+        if (!childVisible[i]) continue
+        val left = childLefts[i]
+        val right = childRights[i]
+        if (right <= left) continue
+        if (centerX in left..right) return i
+    }
+    return -1
 }

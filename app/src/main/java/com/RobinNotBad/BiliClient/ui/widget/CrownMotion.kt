@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -144,8 +145,8 @@ object CrownInputPolicy {
  * 防止上一页/上一个目标/反向旋转留下的零点几像素「补」到下一次滚动里。
  */
 class CrownAccumulator {
-    private var scope: Any? = null
-    private var target: Any? = null
+    private var scope: WeakReference<Any>? = null
+    private var target: WeakReference<Any>? = null
     private var direction = 0
     private var percent = 0
     private var remainder = 0f
@@ -171,12 +172,12 @@ class CrownAccumulator {
             return 0
         }
         val dir = if (deltaPx > 0f) 1 else -1
-        if (this.scope !== scope || this.target !== target ||
+        if (this.scope?.get() !== scope || this.target?.get() !== target ||
             this.direction != dir || this.percent != percent
         ) {
             remainder = 0f
-            this.scope = scope
-            this.target = target
+            this.scope = WeakReference(scope)
+            this.target = WeakReference(target)
             this.direction = dir
             this.percent = percent
         }
@@ -205,8 +206,8 @@ class CrownSmoother(
     private val follow: Float = FOLLOW,
     private val maxPendingPx: Float = MAX_PENDING_PX
 ) {
-    private var scope: Any? = null
-    private var target: Any? = null
+    private var scope: WeakReference<Any>? = null
+    private var target: WeakReference<Any>? = null
     private var percent = 0
     private var direction = 0
     private var pending = 0f
@@ -219,11 +220,21 @@ class CrownSmoother(
         pending = 0f
     }
 
-    fun scope(): Any? = scope
-    fun target(): Any? = target
+    fun scope(): Any? = scope?.get()
+    fun target(): Any? = target?.get()
     fun direction(): Int = direction
     fun pending(): Float = pending
     fun hasPending(): Boolean = abs(pending) >= 1f
+
+    /** 新事件是否归属同一平滑上下文（同作用域、同目标、同灵敏度档位、同方向）。 */
+    fun matches(scope: Any?, target: Any?, percent: Int, deltaPx: Int): Boolean {
+        if (scope == null || target == null || deltaPx == 0) return false
+        val dir = if (deltaPx > 0) 1 else -1
+        return this.scope?.get() === scope &&
+            this.target?.get() === target &&
+            this.percent == percent &&
+            direction == dir
+    }
 
     /** 累加本次事件的整数像素量；返回是否仍有待滚量。 */
     fun add(scope: Any?, target: Any?, percent: Int, deltaPx: Int): Boolean {
@@ -232,12 +243,12 @@ class CrownSmoother(
             return false
         }
         val dir = if (deltaPx > 0) 1 else -1
-        if (this.scope !== scope || this.target !== target ||
+        if (this.scope?.get() !== scope || this.target?.get() !== target ||
             this.percent != percent || direction != dir
         ) {
             pending = 0f
-            this.scope = scope
-            this.target = target
+            this.scope = WeakReference(scope)
+            this.target = WeakReference(target)
             this.percent = percent
             direction = dir
         }

@@ -348,7 +348,7 @@ class SettingGroupActivity : RefreshListActivity() {
                         getString(R.string.setting_crown_speed_desc),
                         SettingsKeys.CROWN_SCROLL_SCALE,
                         CrownSpeedPrefs.DEFAULT_VALUE,
-                        CrownSpeedPrefs.LABELS,
+                        CrownSpeedPrefs.labels(this),
                         CrownSpeedPrefs.VALUES
                     )
                 }
