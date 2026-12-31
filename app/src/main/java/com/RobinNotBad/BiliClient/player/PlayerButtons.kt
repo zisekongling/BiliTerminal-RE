@@ -130,7 +130,7 @@ object PlayerButtons {
         Button(SPEED, R.string.setting_player_btn_speed, R.drawable.ic_player_speed, PlayerSettingsGroups.DEFAULTS, textOnly = true, mayHide = true),
         Button(DANMAKU, R.string.setting_player_btn_danmaku, R.drawable.icon_player_danmaku_off, PlayerSettingsGroups.DANMAKU),
         Button(ROTATE, R.string.setting_player_btn_rotate, R.drawable.icon_player_rotate, PlayerSettingsGroups.DEFAULTS),
-        Button(DANMAKU_SEND, R.string.setting_player_btn_danmaku_send, R.drawable.send, PlayerSettingsGroups.DANMAKU, mayHide = true),
+        Button(DANMAKU_SEND, R.string.setting_player_btn_danmaku_send, R.drawable.ic_player_more_send, PlayerSettingsGroups.DANMAKU, mayHide = true),
         Button(SUBTITLE, R.string.setting_player_btn_subtitle, R.mipmap.subtitle_off, PlayerSettingsGroups.SUBTITLE),
         Button(LOOP, R.string.setting_player_btn_loop, R.mipmap.loopoff, PlayerSettingsGroups.DEFAULTS, mayHide = true),
         Button(AUDIO_ONLY, R.string.setting_player_btn_audio_only, R.drawable.icon_audio_only_off, PlayerSettingsGroups.DEFAULTS, mayHide = true),
@@ -143,11 +143,11 @@ object PlayerButtons {
         // ±N 秒：文字按钮，步长在「手势与滑动」里调；图标只是设置页的示意
         Button(SEEK_BACK, R.string.setting_player_btn_seek_back, R.drawable.icon_player_seek_back, PlayerSettingsGroups.GESTURE, textOnly = true),
         Button(SEEK_FORWARD, R.string.setting_player_btn_seek_forward, R.drawable.icon_player_seek_forward, PlayerSettingsGroups.GESTURE, textOnly = true),
-        Button(SOUND_CUT, R.string.setting_player_btn_sound_cut, R.mipmap.soundcut, PlayerSettingsGroups.SILENT),
-        Button(SOUND_ADD, R.string.setting_player_btn_sound_add, R.mipmap.soundadd, PlayerSettingsGroups.SILENT),
+        Button(SOUND_CUT, R.string.setting_player_btn_sound_cut, R.drawable.ic_player_v2_voldown, PlayerSettingsGroups.SILENT),
+        Button(SOUND_ADD, R.string.setting_player_btn_sound_add, R.drawable.ic_player_v2_volup, PlayerSettingsGroups.SILENT),
         Button(PAGE_SELECTOR, R.string.setting_player_btn_page_selector, R.drawable.icon_folder, mayHide = true),
         // 动作类按钮（26.11.15）：点一下就有动作，没有可调设置，默认收在「更多」里
-        Button(SLEEP_TIMER, R.string.setting_player_btn_sleep_timer, R.drawable.icon_time),
+        Button(SLEEP_TIMER, R.string.setting_player_btn_sleep_timer, R.drawable.ic_player_more_moon),
         // 点赞状态会变（已赞/未赞），真身图标由 PlayerActivity 按 relation 接口动态换；这里登记未赞态。
         Button(LIKE, R.string.setting_player_btn_like, R.drawable.icon_like_0, mayHide = true),
         Button(COIN, R.string.setting_player_btn_coin, R.drawable.icon_coin_0, mayHide = true),

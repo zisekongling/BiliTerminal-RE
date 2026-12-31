@@ -163,7 +163,7 @@
                     android:visibility="gone"
         android:contentDescription="@string/setting_player_btn_quality" />
 
-                <ImageButton
+                <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
                     android:id="@+id/button_sound_cut"
                     android:layout_width="0dp"
                     android:layout_weight="1"
@@ -172,7 +172,8 @@
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
                     android:scaleType="fitCenter"
-                    android:src="@mipmap/soundcut"
+                    android:tint="@color/player_icon_on_scrim"
+                    app:srcCompat="@drawable/ic_player_v2_voldown"
         android:contentDescription="@string/setting_player_btn_sound_cut" />
 
                 <com.RobinNotBad.BiliClient.player.PlayerPlayButton
@@ -188,7 +189,7 @@
                     app:srcCompat="@drawable/btn_player_pause"
         android:contentDescription="@string/setting_player_ui_label_play" />
 
-                <ImageButton
+                <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
                     android:id="@+id/button_sound_add"
                     android:layout_width="0dp"
                     android:layout_weight="1"
@@ -198,7 +199,8 @@
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
                     android:scaleType="fitCenter"
-                    android:src="@mipmap/soundadd"
+                    android:tint="@color/player_icon_on_scrim"
+                    app:srcCompat="@drawable/ic_player_v2_volup"
         android:contentDescription="@string/setting_player_btn_sound_add" />
 
                 <TextView
