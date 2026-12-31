@@ -144,6 +144,8 @@
 
 - **26.12.25 自动发现外置 SD 卡缓存，并移除播放器主线程扫盘（L0 已验，L2 待真机人工）**：① `util/ExternalCacheRoots.kt` 改为遍历所有挂载存储卷（主卷 + 通过 `getExternalFilesDirs(null)` 与 API 21+ `externalMediaDirs` 经 `SharedFilePolicy.volumeRoots()` 反推出的外置卷根，按 `canonicalPath` 去重），各卷仅扫 `Android/media/<包名形态>` 与有权限时的 `Android/data/<pkg>/files...`；抽出纯文件系统方法 `candidateRootsIn()` 便于 JVM 单测，新增 `ExternalCacheRootsVolumesTest`（4 例，覆盖多卷枚举、exclude 只排本机根、重复卷去重、无/有全盘权限与非法目录）。② `activity/player/PlayerActivity.kt` 为 `externalCacheRootPaths` 加 `@Volatile` 并新增 `@Volatile externalCacheRootsLoading`（总行数 1,995，仍在 2,000 行上限内）；`activity/player/PlayerWatchHistory.kt` 新增后台 `prefetchExternalCacheRoots()`，`isUnderExternalCacheRoot()` 在缓存未就绪时不再于主线程扫盘，改为触发预热并保守跳过本次写盘；`activity/player/PlayerStartup.kt` 在本地视频起播且非本机下载根时提前预热。**L0**：`:app:assembleDebug`（`standard` / `coexist` 双 flavor）通过，`ExternalCacheRootsPackageNameTest`（8 例）与 `ExternalCacheRootsVolumesTest`（4 例）在双 flavor 各 12/12 通过。**未验证（L2，交人工）**：插着外置 SD 卡且主下载路径仍在内部存储时，进缓存页能否自动列出 SD 卡 `Android/media/<包名>` 里的只读缓存条目、首次扫描与滑动是否流畅不卡主线程、从混合合集播放 SD 卡分 P 退出时不会误写对方目录。
 
+- **26.12.31 评论回顶与表冠回退兼容（反馈 #957）**。合并后评论回顶仍调用已移除的 `requestPageReadingFocus`，导致公开构建编译失败。`ReplyReturnTopAction` 现在只在回顶后且列表没有焦点时临时让列表容器优先请求焦点，并在 `finally` 中恢复原设置。未验证：手表上回顶后能否直接转动表冠继续阅读，是否出现意外跳行（无在线手表，交真机复测）。
+
 - **26.12.30 表冠采集助手**。默认构建不带助手，exp.3 显式启用。浮钮可在设置中持久开关，点 × 也会记住关闭状态。点按引导 1、3、5 秒各转一圈，长按则跨页记录原始输入与控件位移，分别保存到本机 Download。未验证：圆屏浮钮拖动、关闭和重启后的显示、三轮节奏和实际轴值、正常滚动与触感、自由模式换页和退后台停存，以及新旧系统公共下载目录的权限和文件可见性（无在线手表，交真机复测）。
 
 - **26.12.30 表冠回退实验（反馈 #874/#887、#938、#943）**。回到 12.14 控件分发和页面兜底，再接入 CN Wear Overlay 1.3.1 的输入和滚动触感，不恢复试滚校准与表冠分页补发。未验证：OPPO 表冠转换、方向与灵敏度、评论阅读位置、边界停振、弹窗和媒体操作（无在线手表，需真机复测；旧实验的设备数据不适用）。

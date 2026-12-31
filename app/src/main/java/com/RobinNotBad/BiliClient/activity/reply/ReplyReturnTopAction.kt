@@ -106,6 +106,13 @@ internal object ReplyReturnTopAction {
         if (!list.canScrollVertically(-1)) return
         manager.scrollToPositionWithOffset(0, 0)
         // 仅恢复列表容器的阅读焦点，不把焦点推到某条评论的子控件。
-        (list as? RotaryRecyclerView)?.requestPageReadingFocus()
+        if (list !is RotaryRecyclerView || list.hasFocus()) return
+        val previous = list.descendantFocusability
+        try {
+            list.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            list.requestFocus()
+        } finally {
+            list.descendantFocusability = previous
+        }
     }
 }
