@@ -1595,7 +1595,7 @@ class ShortVideoNewUi(
         // 兼容模式 = 整体回退最后一个正式版的口径，不在这条新路上接管。
         if (RotaryEncoderSupport.isCompatMode()) return false
         // 总开关关闭或灵敏度填 0 时 multipleOf 返回 0：尊重用户关闭，交回原链路。
-        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
+        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.CrownTuning.KIND_SCROLL)
         if (multiple <= 0f) return false
         // 「更多」是一页放完的整屏弹层，没有可滚内容：吞掉，免得背后的信息流被滚走。
         if (moreLayer.visibility == View.VISIBLE) return true

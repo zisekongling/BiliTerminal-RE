@@ -326,7 +326,7 @@ class TutorialPagerActivity : BaseActivity() {
     }
 
     /**
-     * 表冠翻页：与 `RotaryScrollView` 同源，是否接管由 `OptionalFeatures.inputEnabled()` 决定。
+     * 表冠翻页：与 `RotaryScrollView` 同源，是否接管由 `CrownTuning.enabled()` 决定。
      *
      * 注意：ViewPager2 内部是 RecyclerView，会自行消费部分滚动事件，
      * 因此这里直接挂在 pager 上；但 pager 没焦点时事件根本到不了它（旋转编码器只沿焦点路径
@@ -348,7 +348,7 @@ class TutorialPagerActivity : BaseActivity() {
      * 用户在别的页面改完设置回到这里不会重新挂，等于改了不生效。
      */
     private fun handleRotaryPaging(event: MotionEvent): Boolean {
-        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
+        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.CrownTuning.KIND_SCROLL)
         if (multiple <= 0f ||
             event.action != MotionEvent.ACTION_SCROLL ||
             event.source != InputDevice.SOURCE_ROTARY_ENCODER

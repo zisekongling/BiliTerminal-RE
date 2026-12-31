@@ -109,8 +109,7 @@ open class BaseActivity : AppCompatActivity() {
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
         RotaryOverlay.dispatch(window.decorView, event) { input ->
-            com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, input, this) ||
-                onBeforeViewMotion(input) ||
+            onBeforeViewMotion(input) ||
                 dispatchCrownAtActivity(input) ||
                 super.dispatchGenericMotionEvent(input)
         }

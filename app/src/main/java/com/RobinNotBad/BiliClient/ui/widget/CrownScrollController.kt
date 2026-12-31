@@ -105,23 +105,31 @@ internal class CrownScrollController {
             reset()
             return false
         }
-        RotaryOverlay.observe(target)
-        // 顶层拦截不会进入 RotaryNestedScrollView.dispatchGenericMotionEvent，这里补回用户滚动交互通知
-        (target as? RotaryNestedScrollView)?.onUserScrollInteraction?.invoke()
 
         val percent = RotaryEncoderSupport.crownPercentFor(target)
+        val rawFactor = RotaryEncoderSupport.rawVerticalScrollFactorOf(target)
         val factor = RotaryEncoderSupport.verticalScrollFactorOf(target)
+        val effectiveAxis = com.RobinNotBad.BiliClient.util.CrownTuning.capAxisForAbnormalFactor(
+            axis, rawFactor, target is androidx.core.widget.NestedScrollView
+        )
         val viewport = target.height - target.paddingTop - target.paddingBottom
         var delta = CrownInputPolicy.deltaPx(
-            axis, factor, RotaryEncoderSupport.inputScrollScaleValue(), multiple
+            effectiveAxis, factor, RotaryEncoderSupport.inputScrollScaleValue(), multiple
         )
         if (delta != 0f && viewport > 0) {
             delta = delta.coerceIn(-viewport.toFloat(), viewport.toFloat())
         }
+        if (!delta.isFinite() || delta == 0f) {
+            reset()
+            return false
+        }
+        RotaryOverlay.observe(target)
+        // 顶层拦截不会进入 RotaryNestedScrollView.dispatchGenericMotionEvent，这里补回用户滚动交互通知
+        (target as? RotaryNestedScrollView)?.onUserScrollInteraction?.invoke()
         val discrete = CrownInputPolicy.shouldFrameSmooth(
             event.device != null,
             event.isFromSource(CrownInputPolicy.SOURCE_ROTARY_ENCODER),
-            axis
+            effectiveAxis
         )
         // 返回值 0 表示仍在亚像素累积：不滚动，但事件照样吞掉，别让同一格落到别的消费者
         engaged = true

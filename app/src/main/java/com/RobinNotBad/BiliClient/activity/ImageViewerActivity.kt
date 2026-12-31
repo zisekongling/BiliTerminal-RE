@@ -810,7 +810,7 @@ class ImageViewerActivity : BaseActivity() {
      */
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         // 先看开关：关着就完全不改变现状（连读其它配置都省了）
-        if (!OptionalFeatures.inputZoomEnabled(OptionalFeatures.INPUT_KIND_IMAGE)) {
+        if (!com.RobinNotBad.BiliClient.util.CrownTuning.zoomEnabled(com.RobinNotBad.BiliClient.util.CrownTuning.KIND_IMAGE)) {
             return super.onGenericMotionEvent(event)
         }
         if (!RotaryEventPolicy.isRotaryEvent(event.actionMasked, event.source)) {
@@ -822,8 +822,8 @@ class ImageViewerActivity : BaseActivity() {
         )
         // 这一格没有滚动量（某些表冠在边界上会报 0）：不消费，交给父类
         if (rawAxis == 0f) return super.onGenericMotionEvent(event)
-        val axis = OptionalFeatures.inputZoomAxis(rawAxis)
-        val step = OptionalFeatures.inputZoomStep(OptionalFeatures.INPUT_KIND_IMAGE)
+        val axis = com.RobinNotBad.BiliClient.util.CrownTuning.zoomAxis(rawAxis)
+        val step = com.RobinNotBad.BiliClient.util.CrownTuning.zoomStep(com.RobinNotBad.BiliClient.util.CrownTuning.KIND_IMAGE)
         val page = pages.getOrNull(viewPager.currentItem)
             ?: return super.onGenericMotionEvent(event)
         val big = page.bigView
