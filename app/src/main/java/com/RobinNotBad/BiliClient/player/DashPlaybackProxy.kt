@@ -8,7 +8,9 @@ import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import okio.AsyncTimeout
 import okio.ByteString
+import java.io.ByteArrayOutputStream
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.File
@@ -72,23 +74,56 @@ class DashPlaybackProxy(
     private inner class Track(
         val type: String,
         urls: List<String>,
-        initialLength: Long,
-        initialPrefix: ByteArray?
+        val initial: TrackPrefix?
     ) {
         val sources = candidates(urls)
         val connected = AtomicBoolean()
         val raced = AtomicBoolean()
         @Volatile var preferred = -1
-        @Volatile var length = initialLength
-        @Volatile var prefix = initialPrefix
+        // 缓存了跨窗口索引时，不能先把旧前缀/长度交出去：先核对其表示身份。
+        val inheritedIndex = initial?.hls?.takeIf {
+            !muxed && !liveFlv && it.usable(sources, initial.total, durationMs, type == "audio", System.nanoTime())
+        }
+        @Volatile var length = if (initial?.hls != null) -1L else initial?.total ?: -1L
+        @Volatile var prefix = if (initial?.hls != null) null else initial?.bytes
+        @Volatile var indexSnapshot: HlsIndexSnapshot? = null
+        // 只允许初次完整而且每次都用同一确切 URL + 明确强 ETag 的索引数据形成计划。
+        private var indexProvenance = sources.size == 1 && (initial == null || initial.hls != null) && !muxed && !liveFlv
         val racers = Executors.newFixedThreadPool(3) { task ->
             Thread(task, "ijk-race-$type").apply { isDaemon = true }
+        }
+
+        private val strongTags = HashMap<HttpUrl, String>()
+        private val mismatchedSources = HashSet<HttpUrl>()
+        @Synchronized fun inconsistent(candidate: HttpUrl): Boolean = candidate in mismatchedSources
+        @Synchronized fun rejectRepresentation(candidate: HttpUrl) { mismatchedSources.add(candidate) }
+        @Synchronized fun tagFor(url: HttpUrl): String? = strongTags[url]
+        @Synchronized fun acceptsTag(url: HttpUrl, tag: String?, raw: String?, sent: String?, code: Int): Boolean {
+            val expected = strongTags[url]
+            if (expected != null && (if (raw != null) tag != expected else code != 206 || sent != expected)) {
+                return false
+            }
+            if (tag != null && expected == null && strongTags.size < 32) strongTags[url] = tag
+            return true
+        }
+
+        @Synchronized fun recordIndexProvenance(url: HttpUrl, rawTag: String?) {
+            if (indexProvenance && (sources.singleOrNull() != url || strongETag(rawTag) == null)) indexProvenance = false
+        }
+        @Synchronized fun seedIndexTag(saved: HlsIndexSnapshot) {
+            strongTags[saved.source] = saved.tag
+        }
+        @Synchronized fun rememberIndex(plan: DashHlsPlaylist.Plan) {
+            if (!indexProvenance || !plan.reusable(durationMs)) return
+            val source = sources.singleOrNull() ?: return
+            val tag = strongTags[source] ?: return
+            indexSnapshot = HlsIndexSnapshot(source, tag, length, durationMs, type == "audio", System.nanoTime(), plan)
         }
 
         fun snapshot(): TrackPrefix? {
             val bytes = prefix ?: return null
             val total = length
-            return if (total >= bytes.size && bytes.isNotEmpty()) TrackPrefix(bytes, total) else null
+            return if (total >= bytes.size && bytes.isNotEmpty()) TrackPrefix(bytes, total, indexSnapshot) else null
         }
 
         fun ordered(): List<Pair<Int, HttpUrl>> = orderCandidates(sources, preferred)
@@ -96,8 +131,8 @@ class DashPlaybackProxy(
         override fun toString() = type
     }
 
-    private val video = Track(if (liveFlv) "live-flv" else "video", video, preload?.videoTotal ?: -1L, preload?.videoPrefix)
-    private val audio = Track("audio", audio, preload?.audioTotal ?: -1L, preload?.audioPrefix)
+    private val video = Track(if (liveFlv) "live-flv" else "video", video, preload?.video)
+    private val audio = Track("audio", audio, preload?.audio)
     private val readAhead = cacheDir?.takeUnless { liveFlv }?.let { DashReadAheadCache(it) }
 
     private val demand = DashDemandGaps()
@@ -123,7 +158,7 @@ class DashPlaybackProxy(
     }
     private val sockets: MutableSet<Socket> = Collections.newSetFromMap(ConcurrentHashMap())
     /** 音视频轨共享换线冷却，避免弱网下两路轮番重连。 */
-    @Volatile private var lastCdnSwitchMs = 0L
+    @Volatile private var lastCdnSwitchNs: Long? = null
 
 
     init {
@@ -237,18 +272,64 @@ class DashPlaybackProxy(
     /** 在代理线程取索引，先复用预热首片。未知长度时先探一字节，避免短音轨范围越界。 */
     private fun trackPlaylist(track: Track, file: String, start: Long): DashHlsPlaylist.Window? {
         val started = System.nanoTime()
-        fun parse(bytes: ByteArray) = DashHlsPlaylist.window(
-            bytes, track.length, file, start, alignAudio = track === audio
-        )
+        // 强标签的同 URI 一字节条件请求确认旧索引仍属于当前表示。
+        // 失败不滥用旧偏移量，不额外延长既有2.5秒预算；交回现有兼容降级。
+        track.inheritedIndex?.takeIf {
+            it.usable(track.sources, track.initial?.total ?: -1L, durationMs,
+                track === audio, System.nanoTime())
+        }?.let { saved ->
+            track.seedIndexTag(saved)
+            val deadline = ProbeDeadline().apply { timeout(2500, TimeUnit.MILLISECONDS); enter() }
+            try {
+                val response = openOne(saved.source, "bytes=0-0", track, deadline::attach) ?: return null
+                response.use {
+                    if (deadline.expired || it.url != saved.source || it.response.code() != 206 ||
+                        it.bodyStart != 0L || it.bodyLast != 0L || it.total != saved.total ||
+                        strongETag(it.response.header("ETag")) != saved.tag) return null
+                    val prefix = track.initial?.bytes ?: return null
+                    val first = try { it.response.body()?.byteStream()?.read() } catch (_: IOException) { null }
+                    if (deadline.expired || prefix.isEmpty() || first != (prefix[0].toInt() and 0xff)) return null
+                    track.length = saved.total
+                    track.prefix = prefix
+                    // TTL 固定：重复寻位不会不断延长旧元数据寿命。
+                    track.indexSnapshot = saved
+                    return saved.plan.window(file, start, track === audio)
+                }
+            } finally { deadline.exit() }
+        }
+        var foundIndex = false
+        fun parse(bytes: ByteArray): DashHlsPlaylist.Window? {
+            val index = DashHlsPlaylist.firstIndex(bytes, track.length) ?: return null
+            foundIndex = true
+            var deadline: ProbeDeadline? = null
+            try {
+                val plan = DashHlsPlaylist.completePlan(index, bytes, track.length, durationMs,
+                    alignAudio = track === audio) { offset ->
+                    // 只沿真实索引给出的相邻偏移读取；全部后续索引共用小预算。
+                    val limit = deadline ?: ProbeDeadline().also {
+                        it.timeout(2500, TimeUnit.MILLISECONDS)
+                        it.enter()
+                        deadline = it
+                    }
+                    nextIndexBytes(track, offset, limit)
+                } ?: return null
+                track.rememberIndex(plan)
+                return plan.window(file, start, track === audio)
+            } finally { deadline?.exit() }
+        }
         var header = track.prefix ?: ByteArray(0)
-        if (track.length > 0 && header.isNotEmpty()) parse(header)?.let { return it }
+        val seam = StreamSeam()
+        if (header.isNotEmpty()) seam.record(0, header, 0, header.size)
+        if (track.length > 0 && header.isNotEmpty()) {
+            val result = parse(header)
+            if (foundIndex) return result
+        }
         // 首个有界请求同时取得总长和索引。对拒绝超出文件长度的短片补一次单字节探测。
         val limit = DashHlsPlaylist.MAX_HEADER
         while (header.size < limit && (track.length <= 0 || header.size < track.length)) {
             val target = if (header.size < 16 * 1024) 16 * 1024 else limit
             val end = if (track.length > 0) minOf(track.length, target.toLong()) else target.toLong()
-            val range = "bytes=${header.size}-${end - 1}"
-            val opened = openWithRace(range, track, started)
+            val opened = openInitial(header.size.toLong(), end - 1, track, seam, started)
             if (opened == null) {
                 if (track.length > 0 || header.isNotEmpty()) return null
                 val length = openSequential("bytes=0-0", track, started)?.use { it.total } ?: return null
@@ -258,17 +339,46 @@ class DashPlaybackProxy(
             }
             opened.use {
                 if (it.total <= 0 || (track.length > 0 && it.total != track.length)) return null
-                val input = it.response.body()?.byteStream() ?: return null
                 val size = minOf(it.total, end).toInt()
                 if (size <= header.size) return null
-                skipFully(input, header.size - it.bodyStart)
-                val next = header.copyOf(size)
-                java.io.DataInputStream(input).readFully(next, header.size, size - header.size)
+                val buffer = ByteArrayOutputStream(size)
+                buffer.write(header)
+                val retry = RetryOrder()
+                val last = size - 1L
+                var pos = pumpWithBackup(buffer, track, header.size.toLong(), last, it.total, it, retry, seam)
+                if (pos <= last && !server.isClosed) {
+                    // 旧解码器先读 HLS 索引；其 206 也可能短读。只补索引的缺口，不记作播放需求。
+                    pos = streamRange(buffer, track, pos, last, it.total, retry, seam)
+                }
+                if (pos <= last) return null
+                header = buffer.toByteArray()
                 track.length = it.total
-                track.prefix = next
-                header = next
+                track.prefix = header
             }
-            parse(header)?.let { return it }
+            val result = parse(header)
+            if (foundIndex) return result
+        }
+        return null
+    }
+
+    private fun nextIndexBytes(track: Track, offset: Long, deadline: ProbeDeadline): ByteArray? {
+        if (offset < 0L || offset >= track.length) return null
+        val end = offset + minOf(DashHlsPlaylist.NEXT_HEADER.toLong(), track.length - offset) - 1L
+        for ((_, candidate) in track.ordered()) {
+            if (server.isClosed || deadline.expired) return null
+            val opened = openOne(candidate, "bytes=$offset-$end", track, deadline::attach) ?: continue
+            opened.use {
+                if (it.response.code() != 206 || it.bodyStart != offset || it.total != track.length) return@use
+                val input = it.response.body()?.byteStream() ?: return@use
+                val data = ByteArray((minOf(it.bodyLast, end) - offset + 1).toInt())
+                var count = 0
+                while (count < data.size && !server.isClosed && !deadline.expired) {
+                    val n = try { input.read(data, count, data.size - count) } catch (_: IOException) { -1 }
+                    if (n <= 0) break
+                    count += n
+                }
+                if (count >= 8 && !deadline.expired) return if (count == data.size) data else data.copyOf(count)
+            }
         }
         return null
     }
@@ -285,9 +395,10 @@ class DashPlaybackProxy(
     }
 
     /** 一次成功打开的上游响应：响应体从 [bodyStart] 这个绝对偏移开始（服务端可能忽略 Range 返回 200）。 */
-    private inner class OpenResult(val response: Response, private val call: Call, val url: HttpUrl, val candidateHost: String,
-                                   var bodyStart: Long, val total: Long) : Closeable {
+    private inner class OpenResult(val response: Response, private val call: Call, val url: HttpUrl, val candidate: HttpUrl,
+                                   var bodyStart: Long, val bodyLast: Long, val total: Long, val strongTag: String?) : Closeable {
         private val closed = AtomicBoolean()
+        val seamToken = Any()
         override fun close() {
             if (closed.compareAndSet(false, true)) {
                 try { response.close() } finally { forget(call) }
@@ -319,8 +430,11 @@ class DashPlaybackProxy(
         var u = url
         var hop = 0
         while (hop <= 3) {
-            if (server.isClosed || (liveFlv && !liveFlvHopAllowed(u))) return null
-            val call = http.newCall(mediaRequest(u, range, cookies))
+            if (server.isClosed || track.inconsistent(url) || (liveFlv && !liveFlvHopAllowed(u))) return null
+            val expectedTag = if (liveFlv || range == null) null else track.tagFor(u)
+            val request = mediaRequest(u, range, cookies)
+            val call = http.newCall(if (expectedTag == null) request else
+                request.newBuilder().header("If-Range", expectedTag).build())
             synchronized(activeCalls) {
                 if (server.isClosed) return null
                 activeCalls.add(call)
@@ -331,16 +445,22 @@ class DashPlaybackProxy(
                 onCall?.invoke(call)
                 response = call.execute()
                 if ((response.code() == 200 || (!liveFlv && response.code() == 206)) && hasMediaBytes(response)) {
+                    val rawTag = response.header("ETag")
+                    val tag = strongETag(rawTag) ?: expectedTag?.takeIf { rawTag == null && response.code() == 206 }
                     val opened = if (response.code() == 200) {
-                        OpenResult(response, call, u, url.host(), 0L, response.body()?.contentLength() ?: -1L)
+                        val total = response.body()?.contentLength() ?: -1L
+                        OpenResult(response, call, u, url, 0L, if (total > 0) total - 1 else -1, total, tag)
                     } else {
-                        val start = MediaRange.parse(range)?.start ?: return null
-                        val total = MediaRange.responseTotal(
-                            response.header("Content-Range"), start, response.body()?.contentLength() ?: -1L
+                        val request = MediaRange.parse(range) ?: return null
+                        val bounds = MediaRange.responseBounds(
+                            response.header("Content-Range"), request.start, response.body()?.contentLength() ?: -1L
                         )
-                        if (total != null) OpenResult(response, call, u, url.host(), start, total) else null
+                        if (bounds != null && (request.end == null || bounds.last <= request.end))
+                            OpenResult(response, call, u, url, request.start, bounds.last, bounds.total, tag) else null
                     }
-                    if (opened != null) {
+                    if (opened != null && (track.length <= 0 || opened.total == track.length) &&
+                        (liveFlv || track.acceptsTag(u, tag, rawTag, expectedTag, response.code()))) {
+                        track.recordIndexProvenance(u, rawTag)
                         transferred = true // 由使用响应体的调用方负责关闭。
                         return opened
                     }
@@ -553,12 +673,16 @@ class DashPlaybackProxy(
             val prefix = track.prefix
             val prefixEnd = minOf(end + 1, prefix?.size?.toLong() ?: 0)
             val upstreamStart = maxOf(start, prefixEnd)
+            val seam = StreamSeam()
+            if (prefix != null && prefixEnd > 0 && upstreamStart == prefixEnd) {
+                seam.record(0, prefix, 0, prefixEnd.toInt())
+            }
             // 首字节探测也可能来自 IJK，等它真正开始读媒体再启动后台预读。
             val cache = readAhead?.takeIf { track === video && reused == null && upstreamStart < end }
             val first = when {
                 reused != null -> reused
                 upstreamStart > end || cache != null -> null
-                else -> openWithRace("bytes=$upstreamStart-$end", track, started) ?: run {
+                else -> openInitial(upstreamStart, end, track, seam, started) ?: run {
                     write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
                     return
                 }
@@ -577,16 +701,27 @@ class DashPlaybackProxy(
                 if (!muxed) ticket = demand.begin(generation,
                     if (track === video) DashDemandGaps.Track.VIDEO else DashDemandGaps.Track.AUDIO, start..end)
                 if (prefix != null && start < prefixEnd) out.write(prefix, start.toInt(), (prefixEnd - start).toInt())
+                val retry = RetryOrder()
                 var next = upstreamStart
                 if (cache != null) {
-                    next = cache.transfer(upstreamStart, end, total, out) { from, to, sink ->
-                        // 这里的 sink 是磁盘生产者。取消/写盘失败不属于解码器的缺口。
-                        streamRange(sink, track, from, to, total)
+                    val producerSeam = seam.fork()
+                    var consumerPos = upstreamStart
+                    val consumer = object : OutputStream() {
+                        override fun write(value: Int) = write(byteArrayOf(value.toByte()))
+                        override fun write(bytes: ByteArray, off: Int, len: Int) {
+                            out.write(bytes, off, len)
+                            seam.recordFrom(null, consumerPos, bytes, off, len)
+                            consumerPos += len
+                        }
+                    }
+                    next = cache.transfer(upstreamStart, end, total, consumer) { from, to, sink ->
+                        // 磁盘生产者跨批次相邻时同样检查边界；不把预读失败当解码器缺口。
+                        streamRange(sink, track, from, to, total, seam = producerSeam)
                     }
                 } else if (first != null) {
-                    next = pumpWithBackup(out, track, upstreamStart, end, total, first)
+                    next = pumpWithBackup(out, track, upstreamStart, end, total, first, retry, seam)
                 }
-                if (!server.isClosed && next <= end) next = streamRange(out, track, next, end, total)
+                if (!server.isClosed && next <= end) next = streamRange(out, track, next, end, total, retry, seam)
                 out.flush()
                 // 完整的 Range 才能补账；断流只在消费者还等着响应时生效。
                 if (!server.isClosed && (next > end || ticket != null && waitingForBody(peer, input))) {
@@ -609,22 +744,147 @@ class DashPlaybackProxy(
         false
     } catch (_: java.net.SocketTimeoutException) { true } catch (_: IOException) { false }
 
+    private fun strongETag(value: String?): String? = value?.takeIf {
+        it.length in 2..256 && it.first() == '"' && it.last() == '"' &&
+            it.substring(1, it.length - 1).all { c -> c == '!' || c in '#'..'~' || c in '\u0080'..'\u00ff' }
+    }
+
+    /** 拼接边界的有限校验窗口；不是整轨哈希，也不把不同 URI 的 ETag 当同一对象证明。 */
+    private class StreamSeam {
+        private val tail = ByteArray(1024)
+        private var count = 0
+        private var next = -1L
+        private var sinceOpened = 0L
+        private var lastUrl: HttpUrl? = null
+        private var lastTag: String? = null
+        private var lastToken: Any? = null
+
+        fun hasBytesAt(pos: Long) = count > 0 && next == pos
+        fun canUseExact(candidate: HttpUrl, pos: Long): Boolean =
+            hasBytesAt(pos) && lastUrl == candidate && lastTag != null
+
+        fun verifiesExact(result: OpenResult, pos: Long): Boolean =
+            canUseExact(result.url, pos) && result.strongTag == lastTag
+
+        fun overlap(pos: Long): Int = if (!hasBytesAt(pos)) 0 else
+            minOf(count.toLong(), maxOf(1L, sinceOpened / 2)).toInt()
+
+        /** 只采用真正写出的字节所属响应；没有新字节的失败不能偷换证明来源。 */
+        fun recordFrom(result: OpenResult?, pos: Long, bytes: ByteArray, off: Int, length: Int) {
+            if (lastToken !== result?.seamToken) {
+                sinceOpened = 0
+                lastUrl = result?.url
+                lastTag = result?.strongTag
+                lastToken = result?.seamToken
+            }
+            record(pos, bytes, off, length)
+        }
+
+        fun record(pos: Long, bytes: ByteArray, off: Int, length: Int) {
+            if (pos != next) { count = 0; sinceOpened = 0 }
+            if (length >= tail.size) {
+                System.arraycopy(bytes, off + length - tail.size, tail, 0, tail.size)
+                count = tail.size
+            } else {
+                val retain = minOf(count, tail.size - length)
+                System.arraycopy(tail, count - retain, tail, 0, retain)
+                System.arraycopy(bytes, off, tail, retain, length)
+                count = retain + length
+            }
+            next = pos + length
+            sinceOpened += length
+        }
+
+        fun matches(bytes: ByteArray, length: Int): Boolean =
+            (0 until length).all { bytes[it] == tail[count - length + it] }
+
+        fun fork(): StreamSeam = StreamSeam().also { copy ->
+            copy.count = count
+            copy.next = next
+            copy.sinceOpened = sinceOpened
+            copy.lastUrl = lastUrl
+            copy.lastTag = lastTag
+            copy.lastToken = lastToken
+            System.arraycopy(tail, 0, copy.tail, 0, count)
+        }
+    }
+
+    /** 只在实际接续时把请求起点往前挪至已知边界；不新增一个独立探测请求。 */
+    private fun openContinuous(candidate: HttpUrl, start: Long, end: Long, track: Track, seam: StreamSeam,
+                               onCall: ((Call) -> Unit)? = null, probe: Boolean = false): OpenResult? {
+        if (track.inconsistent(candidate)) return null
+        val overlap = seam.overlap(start)
+        var exact = overlap == 0 || seam.canUseExact(candidate, start)
+        repeat(2) {
+            val requestStart = if (exact) start else start - overlap
+            val opened = openOne(candidate, "bytes=$requestStart-$end", track, onCall) ?: return null
+            var accepted = false
+            try {
+                if (opened.bodyLast < start) return null
+                if (probe && opened.response.code() != 206) return null
+                // 转向新 URI 时旧强标签失效；仅这类定位变化才可能补发一次带重叠的请求。
+                if (exact && overlap > 0 && !seam.verifiesExact(opened, start)) {
+                    exact = false
+                    return@repeat
+                }
+                if (!exact) {
+                    val input = opened.response.body()?.byteStream() ?: return null
+                    // 忽略 Range 的 200 只能有限跳过，避免为检查边界从开头盲读整个视频。
+                    if (requestStart - opened.bodyStart > 64 * 1024) return null
+                    skipFully(input, requestStart - opened.bodyStart)
+                    val check = ByteArray(overlap)
+                    java.io.DataInputStream(input).readFully(check)
+                    if (!seam.matches(check, overlap)) {
+                        track.rejectRepresentation(candidate)
+                        if (!server.isClosed) Logu.w("ijk-proxy", "$track 续传边界不一致，拒绝拼接")
+                        return null
+                    }
+                    // 只有重叠、没有一个新字节的响应不能消耗八次恢复预算。
+                    if (!hasMediaBytes(opened.response)) return null
+                    opened.bodyStart = start
+                }
+                accepted = true
+                return opened
+            } catch (_: IOException) {
+                return null
+            } finally { if (!accepted) opened.close() }
+        }
+        return null
+    }
+
+    private fun openInitial(start: Long, end: Long, track: Track, seam: StreamSeam, started: Long): OpenResult? {
+        if (!seam.hasBytesAt(start)) return openWithRace("bytes=$start-$end", track, started)
+        for ((index, candidate) in track.ordered()) {
+            val opened = openContinuous(candidate, start, end, track, seam) ?: continue
+            return select(track, index, opened, started)
+        }
+        return null
+    }
+
+    /** 一次需求内部的断流记账：只降权真正少交了约定字节的 URL，不改全局黑名单。 */
+    private class RetryOrder {
+        private val cuts = HashMap<HttpUrl, Int>()
+        fun cut(url: HttpUrl) { cuts[url] = (cuts[url] ?: 0) + 1 }
+        fun order(pool: List<Pair<Int, HttpUrl>>) = if (cuts.isEmpty()) pool
+            else pool.sortedBy { cuts[it.second] ?: 0 }
+    }
+
     /**
      * 从 [startPos] 开始把剩下的字节（到 [endInc]）发给播放器，中途可换 CDN 续传。
      *
      * [pumpWithBackup] 管理同一条连续响应内的慢速交接；提前 EOF 或读失败才需要重新打开 Range。
      */
-    private fun streamRange(out: OutputStream, track: Track, startPos: Long, endInc: Long, total: Long): Long {
+    private fun streamRange(out: OutputStream, track: Track, startPos: Long, endInc: Long,
+                            total: Long, retry: RetryOrder = RetryOrder(), seam: StreamSeam = StreamSeam()): Long {
         var pos = startPos
         var attempts = 0
         while (pos <= endInc && attempts < 8 && !server.isClosed) {
             attempts++
-            val pool = track.ordered()
+            val pool = retry.order(track.ordered())
             var r: OpenResult? = null
             var idx = -1
             for ((i, u) in pool) {
-                val range = "bytes=$pos-$endInc"
-                r = openOne(u, range, track)
+                r = openContinuous(u, pos, endInc, track, seam)
                 if (r != null && r.total == total) { idx = i; break }
                 r?.close()
                 r = null
@@ -632,7 +892,7 @@ class DashPlaybackProxy(
             if (r == null) break
             track.preferred = idx
             try {
-                pos = pumpWithBackup(out, track, pos, endInc, total, r)
+                pos = pumpWithBackup(out, track, pos, endInc, total, r, retry, seam)
             } finally {
                 runCatching { r.close() }
             }
@@ -651,27 +911,33 @@ class DashPlaybackProxy(
      * 真正提前 EOF 仍走外层有界重试。
      */
     private fun pumpWithBackup(out: OutputStream, track: Track, start: Long,
-                               end: Long, total: Long, first: OpenResult): Long {
+                               end: Long, total: Long, first: OpenResult, retry: RetryOrder, seam: StreamSeam): Long {
         var current = first
         var pos = start
         val tried = mutableSetOf<String>()
         try {
             while (!server.isClosed) {
-                tried.add(current.candidateHost)
+                tried.add(current.candidate.host())
                 tried.add(current.url.host())
                 val alternatives = track.ordered().filter { (_, url) ->
                     url.host() !in tried && !isBlacklisted(url.host())
                 }
-                val body = current.response.body()?.byteStream() ?: return pos
-                try { skipFully(body, pos - current.bodyStart) } catch (_: IOException) { return pos }
-                val result = pump(out, track, body, pos, end, current.url, alternatives.isNotEmpty())
+                val last = minOf(end, current.bodyLast)
+                // 206 可能合法地只覆盖首段；也不能把 chunked 响应中超出所声明区间的字节交给播放器。
+                fun finished(next: Long): Long {
+                    if (!server.isClosed && next <= last) retry.cut(current.candidate)
+                    return next
+                }
+                val body = current.response.body()?.byteStream() ?: return finished(pos)
+                try { skipFully(body, pos - current.bodyStart) } catch (_: IOException) { return finished(pos) }
+                val result = pump(out, track, body, pos, last, current.url, alternatives.isNotEmpty(), seam, current)
                 pos = result.first
-                if (!result.second || server.isClosed) return pos
+                if (!result.second || server.isClosed) return finished(pos)
 
                 val currentKbps = result.third
-                if (System.currentTimeMillis() - lastCdnSwitchMs < 3000L) {
+                if (lastCdnSwitchNs?.let { System.nanoTime() - it < TimeUnit.SECONDS.toNanos(3) } == true) {
                     Logu.w("ijk-proxy", "$track 换线冷却中，保留当前连接继续出数据")
-                    return pump(out, track, body, pos, end, current.url, false).first
+                    return finished(pump(out, track, body, pos, last, current.url, false, seam, current).first)
                 }
                 val thresholdKbps = DashSettings.switchKbps().toLong()
                 // 几十 KB/s 下不要求绝对达到 200KB/s，否则永远换不到更快的备线；
@@ -680,43 +946,22 @@ class DashPlaybackProxy(
                     thresholdKbps,
                     maxOf(WeakNetworkPolicy.CRITICAL_MEDIA_KBPS, currentKbps * 2)
                 )
-                var next: SpeedProbe? = null
-                for ((index, candidate) in alternatives) {
-                    if (server.isClosed) return pos
-                    if (!tried.add(candidate.host())) continue
-                    val opened = openOne(candidate, "bytes=$pos-$end", track) ?: continue
-                    val actualHost = opened.url.host()
-                    if (!((actualHost == candidate.host() || actualHost !in tried) && opened.total == total &&
-                            opened.bodyStart == pos && opened.response.code() == 206 &&
-                            MediaRange.covers(opened.response.header("Content-Range"), pos, end, total) &&
-                            !isBlacklisted(actualHost))) {
-                        opened.close()
-                        continue
-                    }
-                    val probe = probeSpeed(opened, pos, end, index)
-                    // 备线须读到足够样本、满足绝对吞吐下限且比当前快至少 50%，才值得付断连重连代价。
-                    if (probe != null && probe.count >= 2048 &&
-                        probe.kbps >= minAcceptableKbps &&
-                        probe.kbps >= currentKbps * 3 / 2) {
-                        next = probe
-                        break
-                    }
-                    opened.close()
-                }
+                val next = boundedProbe(track, alternatives, tried, pos, end, total, minAcceptableKbps, currentKbps, seam)
                 if (next == null) {
                     Logu.w("ijk-proxy", "$track 备线均不更快，保留当前连接继续出数据")
-                    return pump(out, track, body, pos, end, current.url, false).first
+                    return finished(pump(out, track, body, pos, last, current.url, false, seam, current).first)
                 }
-                out.write(next.bytes, 0, next.count)
-                pos += next.count
-                lastCdnSwitchMs = System.currentTimeMillis()
-                Logu.w("ijk-proxy", "$track 备线 ${next.kbps}KB/s 胜出（当前 ${currentKbps}KB/s），交接并拉黑 ${current.url.host()}")
                 val old = current
                 current = next.result
+                // 先接管新响应的关闭责任，消费者恰好退出也不能泄漏已打开的备线。
+                try { out.write(next.bytes, 0, next.count) } finally { old.close() }
+                seam.recordFrom(current, pos, next.bytes, 0, next.count)
+                pos += next.count
+                lastCdnSwitchNs = System.nanoTime()
+                Logu.w("ijk-proxy", "$track 备线 ${next.kbps}KB/s 胜出（当前 ${currentKbps}KB/s），交接并拉黑 ${old.url.host()}")
                 // 测速已消费 probe.count 字节，响应体起点随之推进，避免下轮重复 skip 丢数据。
                 current.bodyStart = pos
                 track.preferred = next.index
-                old.close()
                 blacklist(old.url)
                 if (pos > end) return pos
             }
@@ -724,6 +969,60 @@ class DashPlaybackProxy(
         } finally {
             if (current !== first) current.close()
         }
+    }
+
+    /**
+     * 主线仍在出数时，所有备线的建连、重定向、等首字节和采样共享一个小预算。
+     * 只取消当前的试探 Call；成功交接后撤销试探期限，让长流继续使用正常的读超时。
+     * 借用 Okio 共用计时器，不在手表上另起池/定时线程。
+     */
+    private class ProbeDeadline : AsyncTimeout() {
+        @Volatile var expired = false
+            private set
+        @Volatile private var pending: Call? = null
+        fun attach(call: Call) {
+            pending = call
+            if (expired) call.cancel()
+        }
+        override fun timedOut() {
+            expired = true
+            pending?.cancel()
+        }
+    }
+
+    private fun boundedProbe(track: Track, alternatives: List<Pair<Int, HttpUrl>>, tried: MutableSet<String>,
+                             pos: Long, end: Long, total: Long, floorKbps: Long, currentKbps: Long, seam: StreamSeam): SpeedProbe? {
+        val deadline = ProbeDeadline()
+        deadline.timeout(450, TimeUnit.MILLISECONDS)
+        deadline.enter()
+        var chosen: SpeedProbe? = null
+        try {
+            for ((index, candidate) in alternatives) {
+                if (server.isClosed || deadline.expired) break
+                if (!tried.add(candidate.host())) continue
+                val opened = openContinuous(candidate, pos, end, track, seam, deadline::attach, probe = true) ?: continue
+                try {
+                    val actualHost = opened.url.host()
+                    if (!((actualHost == candidate.host() || actualHost !in tried) && opened.total == total &&
+                            opened.bodyStart == pos && opened.response.code() == 206 &&
+                            opened.bodyLast == end &&
+                            !isBlacklisted(actualHost))) continue
+                    val probe = probeSpeed(opened, pos, end, index)
+                    if (probe != null && probe.count >= 2048 && probe.kbps >= floorKbps &&
+                        probe.kbps >= currentKbps * 3 / 2) {
+                        chosen = probe
+                        break
+                    }
+                } finally { if (chosen == null) opened.close() }
+            }
+        } finally {
+            if (deadline.exit()) {
+                // 即使测速线程才刚读够 8KiB，已经被超时回调领走的连接也不能移交。
+                chosen?.result?.close()
+                chosen = null
+            }
+        }
+        return chosen
     }
 
     /** 从备线同一偏移读一小段测速，最多 8 KiB；不写 out，由调用方决定是否交接。 */
@@ -750,7 +1049,7 @@ class DashPlaybackProxy(
      * 每 500ms 算一次吞吐；连续两个窗口低于阈值就返回 (pos, true, 最近窗口 kbps) 交给调用方评估换 CDN。
      */
     private fun pump(out: OutputStream, track: Track, body: InputStream,
-                     startPos: Long, endInc: Long, url: HttpUrl, checkSpeed: Boolean): Triple<Long, Boolean, Long> {
+                     startPos: Long, endInc: Long, url: HttpUrl, checkSpeed: Boolean, seam: StreamSeam, origin: OpenResult): Triple<Long, Boolean, Long> {
         var pos = startPos
         val buffer = ByteArray(32768)
         val thresholdKbps = if (checkSpeed) DashSettings.switchKbps().toLong() else 0L
@@ -770,6 +1069,7 @@ class DashPlaybackProxy(
             // 只计上游读取耗时，out.write 的回环阻塞与 CDN 速度无关。
             readTimeNs += System.nanoTime() - readStart
             out.write(buffer, 0, n)
+            seam.recordFrom(origin, pos, buffer, 0, n)
             pos += n
             windowBytes += n
             if (readTimeNs >= 500_000_000L) {

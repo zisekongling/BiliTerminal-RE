@@ -4,10 +4,19 @@ import android.os.SystemClock
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 
-internal class TrackPrefix(val bytes: ByteArray, val total: Long)
+/** 只存活于同一播放路由的内存快照；非持久缓存。强标签不能跨 URL 作为证明。 */
+internal class HlsIndexSnapshot(
+    val source: okhttp3.HttpUrl, val tag: String, val total: Long,
+    val durationMs: Long, val audio: Boolean, val createdNs: Long, val plan: DashHlsPlaylist.Plan
+) {
+    fun usable(sources: List<okhttp3.HttpUrl>, length: Long, duration: Long, isAudio: Boolean, nowNs: Long): Boolean =
+        sources.size == 1 && sources[0] == source && total == length && duration == durationMs &&
+            audio == isAudio && nowNs - createdNs in 0L..120_000_000_000L
+}
+internal class TrackPrefix(val bytes: ByteArray, val total: Long, val hls: HlsIndexSnapshot? = null)
 
 /** 两路的首片和长度必须来自同一对已选轨道。 */
-class DashPreload internal constructor(video: TrackPrefix?, audio: TrackPrefix?) {
+class DashPreload internal constructor(internal val video: TrackPrefix?, internal val audio: TrackPrefix?) {
     val videoPrefix = video?.bytes
     val videoTotal = video?.total ?: -1L
     val audioPrefix = audio?.bytes

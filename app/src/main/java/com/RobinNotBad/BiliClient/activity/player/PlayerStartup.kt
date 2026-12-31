@@ -361,7 +361,8 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
     // 必须走能兜住 Error 的路径——失败时提示用户并结束页面，绝不让 UnsatisfiedLinkError
     // 冒到主线程。往后的初始化（battery / 动画 / mainHandler / setDisplay 的定时任务）
     // 全都依赖 ijkPlayer 非空，所以这里直接 return，避免半初始化状态继续跑。
-    ijkPlayer = createIjkPlayerOrBail() ?: return
+    val startupOwner = createIjkPlayerOrBail() ?: return
+    ijkPlayer = startupOwner
 
     batteryUi.initManager()
     batteryUi.refreshDisplay()
@@ -456,8 +457,8 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
                     btn_page_selector.visibility = View.GONE
                     // 26.11.21（反馈 #262）：直播没有字幕轨，CC 按钮点了只会静默无反应，直接不给入口
                     refreshSubtitleButton()
+                    if (!destroyed && !isFinishing && ijkPlayer === startupOwner) setDisplay()
                 }
-                setDisplay()
                 return@run
             }
 
@@ -488,12 +489,14 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
 
             // 待解析的备用片源没有地址，先让私有侧去解析，解析好再 setDisplay；
             // 其余情况照旧直接进播放准备
-            if (!destroyed) {
-                // 解析链路要起 Activity、改加载文案，统一回主线程
-                if (waitingThirdPartySource) runOnUiThread { beginPendingThirdPartyResolve() }
-                else {
-                    setDisplay()
-                    if (thirdPartyDanmaku) runOnUiThread { attachThirdPartyDanmaku() }
+            runOnUiThread {
+                if (destroyed || isFinishing) return@runOnUiThread
+                // 首次装填期间可点「听视频」切源；旧任务不能再次准备已经接手播放的新实例。
+                if (waitingThirdPartySource) {
+                    if (ijkPlayer === startupOwner) beginPendingThirdPartyResolve()
+                } else {
+                    if (ijkPlayer === startupOwner) setDisplay()
+                    if (thirdPartyDanmaku) attachThirdPartyDanmaku()
                 }
             }
         }
