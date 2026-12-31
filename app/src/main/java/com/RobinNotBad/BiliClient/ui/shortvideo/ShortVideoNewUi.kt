@@ -1336,7 +1336,7 @@ class ShortVideoNewUi(
     )
 
     private fun moreEntries(): List<MoreEntry> = listOf(
-        MoreEntry(R.drawable.ic_sv_dm, null, UiText.of("弹幕"), activity.isDanmakuVisible) {
+        MoreEntry(R.drawable.ic_player_v2_danmaku, null, UiText.of("弹幕"), activity.isDanmakuVisible) {
             host.toggleDanmaku(); true
         },
         MoreEntry(0, fmtSpeed(host.currentSpeed()), UiText.of("倍速"), host.currentSpeed() != 1f) {
@@ -1345,16 +1345,16 @@ class ShortVideoNewUi(
         MoreEntry(0, currentQualityLabel(), UiText.of("清晰度"), false) {
             showQuality(); true
         },
-        MoreEntry(R.drawable.ic_sv_vm, null, UiText.of("音量 -"), false) {
+        MoreEntry(R.drawable.ic_player_v2_voldown, null, UiText.of("音量 -"), false) {
             host.changeVolume(false); false
         },
-        MoreEntry(R.drawable.ic_sv_vp, null, UiText.of("音量 +"), false) {
+        MoreEntry(R.drawable.ic_player_v2_volup, null, UiText.of("音量 +"), false) {
             host.changeVolume(true); false
         },
-        MoreEntry(R.drawable.ic_sv_later, null, UiText.of("稍后再看"), false) {
+        MoreEntry(R.drawable.ic_player_more_clock, null, UiText.of("稍后再看"), false) {
             addWatchLater(); false
         },
-        MoreEntry(R.drawable.ic_sv_dl, null, activity.getString(R.string.btn_download), false) {
+        MoreEntry(R.drawable.ic_player_more_download, null, activity.getString(R.string.btn_download), false) {
             download(); false
         },
         MoreEntry(R.drawable.ic_sv_ext, null, UiText.of("完整详情"), false) {

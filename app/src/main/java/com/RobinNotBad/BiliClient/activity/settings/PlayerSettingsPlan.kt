@@ -15,7 +15,7 @@ internal object PlayerSettingsPlan {
         SOUND("sound", R.string.reorganize_player_sound, R.string.reorganize_player_sound_desc, R.drawable.icon_setting_notify),
         DANMAKU("danmaku", R.string.setting_player_group_danmaku, R.string.reorganize_player_danmaku_desc, R.drawable.icon_setting_danmaku),
         SUBTITLE("subtitle", R.string.setting_player_group_subtitle, R.string.reorganize_player_subtitle_desc, R.drawable.icon_setting_font),
-        HABITS("habits", R.string.reorganize_player_habits, R.string.reorganize_player_habits_desc, R.drawable.icon_setting_history),
+        HABITS("habits", R.string.reorganize_player_habits, R.string.reorganize_player_habits_desc, R.drawable.icon_history),
         PICTURE("picture", R.string.reorganize_player_picture, R.string.reorganize_player_picture_desc, R.drawable.icon_setting_layout_fit),
         INTERFACE("interface", R.string.reorganize_player_interface, R.string.reorganize_player_interface_desc, R.drawable.icon_setting_ui),
         ENGINE("engine", R.string.reorganize_player_engine, R.string.reorganize_player_engine_desc, R.drawable.icon_setting_player)

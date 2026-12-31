@@ -585,7 +585,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         // 26.11.29（P3）：本地审计日志。只记「什么动作、哪个账号、什么时候」，不记任何凭据
         nav(
-            R.drawable.icon_setting_history,
+            R.drawable.icon_history,
             getString(R.string.settingtext_settinggroupactivity_095),
             getString(R.string.settingtext_settinggroupactivity_096)
         ) {
@@ -2085,7 +2085,7 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun buildAboutGroup() {
         nav(
-            R.drawable.icon_setting_about,
+            R.drawable.icon_info,
             "关于",
             "版本号、开发团队、联系方式、开源信息",
             onClick = { startActivity(Intent(this, AboutActivity::class.java)) },
