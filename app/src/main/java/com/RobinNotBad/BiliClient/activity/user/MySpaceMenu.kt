@@ -26,8 +26,8 @@ object MySpaceMenu {
      * 拼在后面，公开构建（没有可选功能）下 [itemsOf] 就是这份表。
      */
     val ITEMS: List<Item> = listOf(
-        Item("follow", R.drawable.icon_followings, UiText.of("关注")),
-        Item("watch_later", R.drawable.icon_play_12, UiText.of("稍后再看")),
+        Item("follow", R.drawable.icon_menu_follow, UiText.of("关注")),
+        Item("watch_later", R.drawable.icon_menu_bookmark, UiText.of("稍后再看")),
         Item("recent_likes", R.drawable.icon_like_0, UiText.of("最近点赞")),
         Item("recent_coins", R.drawable.icon_coin_0, UiText.of("最近投币")),
         Item("favorite", R.drawable.icon_star, UiText.of("收藏")),
@@ -40,7 +40,7 @@ object MySpaceMenu {
         Item("creative", R.drawable.icon_creative_center, UiText.of("创作中心")),
         Item("vip", R.drawable.icon_info, UiText.of("大会员")),
         Item("login_record", R.drawable.icon_time, UiText.of("登录记录")),
-        Item("coin_log", R.drawable.icon_info, UiText.of("硬币变化记录")),
+        Item("coin_log", R.drawable.icon_coin_0, UiText.of("硬币变化记录")),
         Item("exp_log", R.drawable.icon_info, UiText.of("经验变化记录")),
         Item("edit_profile", R.drawable.icon_info, UiText.of("编辑个人资料"))
     )
