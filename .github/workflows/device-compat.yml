@@ -122,7 +122,7 @@ jobs:
               python3 .github/scripts/device-tests.py \
                 --api "$MATRIX_API" --image "$MATRIX_IMAGE" --abi "$MATRIX_ABI" \
                 --apk dist/device/app.apk --test-apk dist/device/test.apk --out reports/device \
-                --classes "com.RobinNotBad.BiliClient.player.DashOwnedPoolCloseTest,com.RobinNotBad.BiliClient.player.VodLoopbackRangeTest,com.RobinNotBad.BiliClient.player.PlayerAudioGatewayCompatTest,com.RobinNotBad.BiliClient.player.DashFormatPlatformTest"
+                --classes "com.RobinNotBad.BiliClient.player.DashOwnedPoolCloseTest,com.RobinNotBad.BiliClient.player.VodLoopbackRangeTest,com.RobinNotBad.BiliClient.player.PlayerAudioGatewayCompatTest,com.RobinNotBad.BiliClient.player.DashFormatPlatformTest,com.RobinNotBad.BiliClient.player.DashRedirectContractTest"
               rc=$?
             else
               echo "::warning::runner 没有 /dev/kvm"
