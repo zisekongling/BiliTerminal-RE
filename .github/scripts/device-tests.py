@@ -105,10 +105,11 @@ def main():
         return 2
 
     create = subprocess.run([avdmanager, "create", "avd", "--name", avd, "--package", args.image,
-                             "--path", str(avd_home / f"{avd}.avd")], input="no\n",
+                             "--path", str(avd_home / f"{avd}.avd")], input="no\n", env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if create.returncode != 0:
         print(create.stdout, file=sys.stderr)
+        (args.out / f"avd-create.log").write_text(create.stdout, encoding="utf-8")
         return 2
 
     emulator = None
