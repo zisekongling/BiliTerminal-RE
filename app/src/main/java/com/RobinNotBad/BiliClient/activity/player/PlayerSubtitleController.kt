@@ -18,6 +18,8 @@ import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.model.SubtitleLink
 import java.io.File
 
+internal fun Array<SubtitleLink>.hasHumanSubtitle(): Boolean = any { it.id != -1L && !it.isAI }
+
 /** 普通播放器的字幕轨选择、加载和显示。视频切换和进度节拍仍由播放页掌管。 */
 internal class PlayerSubtitleController(
     private val activity: PlayerActivity,
@@ -50,6 +52,7 @@ internal class PlayerSubtitleController(
     private fun resetSource(interactionBranch: Boolean) {
         synchronized(sourceLock) {
             sourceGeneration++
+            aiOnlyHintShown = false
             timeline.resetForNewVideo()
             subtitleLinks = null
             selectedIndex = -1
@@ -79,10 +82,13 @@ internal class PlayerSubtitleController(
 
     /** 仅 AI 字幕被自动弹框开关跳过时提示一次，告诉用户还能点字幕按钮手动选。 */
     private fun notifyAiOnlySubtitleHint(generation: Int) {
-        if (aiOnlyHintShown) return
-        aiOnlyHintShown = true
         activity.runOnUiThread {
-            if (generation != sourceGeneration || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            synchronized(sourceLock) {
+                if (generation != sourceGeneration || aiOnlyHintShown || userOff ||
+                    !preference.mayPromptAutomatically) return@runOnUiThread
+                aiOnlyHintShown = true
+            }
             MsgUtil.showMsg(activity.getString(R.string.msg_subtitle_ai_only_hint))
         }
     }
@@ -95,8 +101,8 @@ internal class PlayerSubtitleController(
         CenterThreadPool.run {
             var lastError: Exception? = null
             // 字幕 JSON 是一次独立 HTTPS 请求，偶发失败很常见；重试一次再报错，避免偶发漏字幕。
-            for (attempt in 1..2) {
-                if (generation != sourceGeneration || userOff) return@run
+            repeat(if (online) 2 else 1) {
+                if (!timeline.isCurrentLoad(token)) return@run
                 try {
                     val loaded = if (online) PlayerApi.getSubtitle(url) else PlayerApi.getSubtitle(File(url))
                     if (timeline.finishLoad(token, loaded)) {
@@ -111,7 +117,7 @@ internal class PlayerSubtitleController(
                     lastError = e
                 }
             }
-            if (generation == sourceGeneration) lastError?.let { MsgUtil.err(it) }
+            if (timeline.isCurrentLoad(token)) lastError?.let { MsgUtil.err(it) }
         }
     }
 
@@ -242,9 +248,8 @@ internal class PlayerSubtitleController(
                 return
             }
 
-            val aiNotOnly = links.size > 2 || (links.size == 2 && !links[0].isAI)
             val aiAllowed = fromBtn || SharedPreferencesUtil.getBoolean("player_subtitle_ai_allowed", false)
-            if (!aiNotOnly && !aiAllowed) {
+            if (!aiAllowed && !links.hasHumanSubtitle()) {
                 // 反馈 #909：自动弹框被「仅AI字幕」抑制时不能静默什么都不做，
                 // 否则只有 AI 字幕的视频看起来就是「有时候不显示字幕」。
                 notifyAiOnlySubtitleHint(generation)

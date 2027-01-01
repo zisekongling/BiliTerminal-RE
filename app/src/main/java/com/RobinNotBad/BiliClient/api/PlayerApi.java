@@ -1463,9 +1463,12 @@ public class PlayerApi {
         url = ConfInfoApi.signWBI(url);
         JSONObject data = NetWorkUtil.getJson(url).getJSONObject("data");
         // 无字幕稿件可能不带 subtitle 字段或 subtitles 为 null：按「仅不显示字幕」返回，别抛异常打断播放流程。
+        return parseSubtitleLinks(data);
+    }
+
+    static SubtitleLink[] parseSubtitleLinks(JSONObject data) {
         JSONObject subtitleObject = data.optJSONObject("subtitle");
         JSONArray subtitles = subtitleObject == null ? null : subtitleObject.optJSONArray("subtitles");
-        Log.d("subtitle", subtitles == null ? "[]" : subtitles.toString());
 
         java.util.List<SubtitleLink> links = new java.util.ArrayList<>();
         if (subtitles != null) {
@@ -1473,15 +1476,20 @@ public class PlayerApi {
                 JSONObject subtitle = subtitles.optJSONObject(i);
                 if (subtitle == null) continue;
                 String rawUrl = subtitle.optString("subtitle_url", "");
-                if (rawUrl.isEmpty()) continue;
-                long id = subtitle.optLong("id", -1L);
+                if (subtitle.isNull("subtitle_url")) continue;
+                // -1 只用于末尾的关闭项，缺少编号时仍允许按地址加载。
+                long id = Math.max(0L, subtitle.optLong("id", 0L));
                 boolean isAI = subtitle.optInt("type", 0) == 1;
-                String lang = subtitle.optString("lan_doc", "");
+                String lang = subtitle.optString("lan_doc", "").trim();
+                if (lang.isEmpty()) lang = subtitle.optString("lan", "").trim();
+                if (lang.isEmpty() || lang.contains("/") || lang.contains("\\")) continue;
                 String subtitleUrl = rawUrl.startsWith("//") ? "https:" + rawUrl : rawUrl;
                 if (subtitleUrl.startsWith("http://")) {
                     subtitleUrl = "https://" + subtitleUrl.substring(7);
                 }
-                links.add(new SubtitleLink(id, lang, subtitleUrl, isAI));
+                okhttp3.HttpUrl parsed = okhttp3.HttpUrl.parse(subtitleUrl);
+                if (parsed == null || !parsed.isHttps()) continue;
+                links.add(new SubtitleLink(id, lang, parsed.toString(), isAI));
             }
         }
         links.add(new SubtitleLink(-1, "不显示字幕", "null", false));

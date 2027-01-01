@@ -22,6 +22,9 @@ internal class PlayerSubtitleTimeline {
     fun beginLoad(): Int = ++generation
 
     @Synchronized
+    fun isCurrentLoad(token: Int): Boolean = token == generation
+
+    @Synchronized
     fun finishLoad(token: Int, loaded: Array<Subtitle>?): Boolean {
         if (token != generation) return false
         track = loaded
