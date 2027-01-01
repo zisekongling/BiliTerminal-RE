@@ -4963,6 +4963,10 @@
     <string name="audio_queue_created_with_tracks">已新建「%1$s」并加入 %2$d 首</string>
     <string name="audio_queue_added_tracks">已加入 %1$d 首到「%2$s」</string>
     <string name="audio_queue_all_duplicate">所选曲目已在「%1$s」中</string>
+    <string name="audio_queue_limit_reached">最多可建 %1$d 个队列，请先删除一个</string>
+    <string name="audio_queue_missing">队列已不存在，请重新选择</string>
+    <string name="audio_queue_created_counts">已新建「%1$s」：加入 %2$d 首，重复 %3$d 首，超限 %4$d 首（上限 %5$d 首）</string>
+    <string name="audio_queue_added_counts">「%1$s」：加入 %2$d 首，重复 %3$d 首，超限 %4$d 首（上限 %5$d 首）</string>
     <string name="audio_entry_add_to_queue">加入听歌队列</string>
     <string name="audio_entry_add_queue_short">加队列</string>
     <string name="audio_entry_add_queue_short_count">加队列(%1$d)</string>

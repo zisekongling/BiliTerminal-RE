@@ -81,20 +81,18 @@ class AudioV3FeaturesTest {
     }
 
     @Test
-    fun multiQueueCodec_mergeTracksDedup_skipsExistingStableKeys() {
+    fun multiQueueCodec_admitTracks_skipsExistingStableKeys() {
         val t1 = AudioTrack(aid = 1L, cid = 11L, title = "A")
         val t2 = AudioTrack(aid = 2L, cid = 22L, title = "B")
         val t3 = AudioTrack(aid = 3L, cid = 33L, title = "C")
 
-        val (merged, added) = AudioMultiQueueCodec.mergeTracksDedup(
+        val admission = AudioMultiQueueCodec.admitTracks(
             existing = listOf(t1, t2),
             incoming = listOf(t2.copy(title = "B重复"), t3, t3)
         )
-        assertEquals(1, added)
-        assertEquals(3, merged.size)
-        assertEquals("A", merged[0].title)
-        assertEquals("B", merged[1].title)
-        assertEquals("C", merged[2].title)
+        assertEquals(listOf(t3), admission.accepted)
+        assertEquals(2, admission.duplicateCount)
+        assertEquals(0, admission.overLimitCount)
     }
 
     // ==================== A-B 复读状态机 ====================

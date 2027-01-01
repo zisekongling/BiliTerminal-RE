@@ -59,6 +59,7 @@ import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
 import com.RobinNotBad.BiliClient.ui.audio.AudioEqBandEditor
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
 import com.RobinNotBad.BiliClient.ui.audio.AudioCapsuleProgressView
+import com.RobinNotBad.BiliClient.ui.audio.AudioQueuePickerHelper
 import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
@@ -800,9 +801,8 @@ class AudioPlayerActivity : BaseActivity() {
             maxLength = 20,
             confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
             onConfirm = { name ->
-                val created = AudioMultiQueueStore.createQueue(name)
-                switchToQueueSlot(created)
-                queueHolder?.refreshTabs()
+                val result = AudioMultiQueueStore.createQueue(name)
+                AudioQueuePickerHelper.showWriteResult(this, result, created = true)?.let { switchToQueueSlot(it) }
             }
         ).show()
     }
@@ -1613,12 +1613,11 @@ class AudioPlayerActivity : BaseActivity() {
                 maxLength = 20,
                 confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
                 onConfirm = { name ->
-                    val created = AudioMultiQueueStore.createQueue(name, initialTracks = tracks)
-                    exitSelectionMode()
-                    refreshTabs()
-                    MsgUtil.showMsg(
-                        getString(R.string.audio_queue_created_with_tracks, created.name, created.tracks.size)
-                    )
+                    val result = AudioMultiQueueStore.createQueue(name, initialTracks = tracks)
+                    if (AudioQueuePickerHelper.showWriteResult(this@AudioPlayerActivity, result, created = true) != null) {
+                        exitSelectionMode()
+                        refreshTabs()
+                    }
                 }
             ).show()
         }

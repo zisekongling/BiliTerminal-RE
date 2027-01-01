@@ -52,6 +52,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistTree
 import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchCachePolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchManager
 import com.RobinNotBad.BiliClient.player.audio.AudioQueueSlot
+import com.RobinNotBad.BiliClient.player.audio.AudioQueueWriteResult
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeCodec
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeRecord
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeStore
@@ -1950,7 +1951,7 @@ class AudioPlayerService : Service() {
             queueName: String? = null
         ) {
             if (tracks.isEmpty()) return
-            pendingStartRequest = StartQueueRequest(
+            val request = StartQueueRequest(
                 tracks = tracks,
                 startIndex = startIndex.coerceIn(0, tracks.lastIndex),
                 source = source,
@@ -1960,20 +1961,23 @@ class AudioPlayerService : Service() {
                 queueId = queueId ?: AudioMultiQueueStore.activeQueueId(),
                 queueName = queueName
             )
+            pendingStartRequest = request
             stopPending = false
             val appCtx = context.applicationContext
             val svcIntent = Intent(appCtx, AudioPlayerService::class.java).setAction(ACTION_START_QUEUE)
-            try {
+            val started = try {
                 try {
                     appCtx.startService(svcIntent)
                 } catch (_: IllegalStateException) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         appCtx.startForegroundService(svcIntent)
-                    }
+                    } else null
                 }
             } catch (t: Throwable) {
                 Logu.e(TAG, "启动听歌服务失败：${t.message}")
+                null
             }
+            if (started == null && pendingStartRequest === request) pendingStartRequest = null
 
             if (openPlayerUi) {
                 launchPlayerActivity(context)
@@ -2016,28 +2020,25 @@ class AudioPlayerService : Service() {
             return true
         }
 
-        /** 批量将曲目追加到指定队列（多选列表一键加队列使用）；若该队列正在播放则即时生效。 */
+        /** 与切换、删除、进度回写共用主线程，不再把已过期的追加任务投递到未来的播放树。 */
+        @androidx.annotation.MainThread
         @JvmStatic
-        fun enqueueTracksToQueue(queueId: String, tracks: List<AudioTrack>): Int {
-            if (tracks.isEmpty()) return 0
-            val (updated, added) = AudioMultiQueueStore.appendTracks(queueId, tracks)
+        fun enqueueTracksToQueue(queueId: String, tracks: List<AudioTrack>): AudioQueueWriteResult {
+            // 尚未消费的起播请求自带一份根列表，稍后会覆盖此刻的追加；请用户在起播后重试。
+            if (pendingStartRequest?.queueId == queueId) return AudioQueueWriteResult.Failed
             val inst = runningInstance
-            if (inst != null && added > 0) {
-                inst.mainHandler.post {
-                    if (inst.currentQueueId == queueId) {
-                        val tree = activeTree
-                        if (tree != null) {
-                            tree.appendRootTracks(tracks)
-                            inst.publishTreeMeta()
-                        } else {
-                            inst.switchQueue(queueId, autoPlay = false)
-                        }
-                    } else {
-                        inst.publishTreeMeta()
-                    }
-                }
+            val tree = if (inst?.currentQueueId == queueId) activeTree else null
+            val result = AudioMultiQueueStore.appendTracks(queueId, tracks, tree?.rootTracksSnapshot())
+            if (result !is AudioQueueWriteResult.Success || result.admission.accepted.isEmpty() || inst == null) {
+                return result
             }
-            return added
+            if (inst.currentQueueId == queueId && tree == null) {
+                inst.adoptQueue(result.slot, autoPlay = false)
+            } else {
+                tree?.appendRootTracks(result.admission.accepted)
+                inst.publishTreeMeta()
+            }
+            return result
         }
 
         private fun launchPlayerActivity(context: Context) {
