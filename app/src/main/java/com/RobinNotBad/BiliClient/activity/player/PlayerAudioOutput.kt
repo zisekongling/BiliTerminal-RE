@@ -180,6 +180,7 @@ internal fun PlayerActivity.applyVolumeGain() {
     // 声音输出档（反馈 #460）：静音 / 仅蓝牙未连接时下发 0，但 volumeGainPercent 这个
     // 「用户意图」不动——切回正常档要能原样恢复。
     val percent = PlaybackVolumeMode.effectivePercent(this, volumeGainPercent)
+    syncAudioFocusForOutput(percent)
     val gain = PlayerVolumePolicy.percentToGain(percent)
     try {
         ijkPlayer?.setVolume(gain, gain)

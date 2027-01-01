@@ -31,6 +31,8 @@ import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.MultiPageProgressStore
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
+import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
+import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerBufferPolicy
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
 import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
@@ -995,7 +997,7 @@ internal fun PlayerActivity.playerResume(fromUser: Boolean = false) {
     }
     // 恢复播放前重新申请焦点（暂停时已放弃）；被拒绝也照常播，
     // 焦点只决定「别人出声时我们让不让路」，不该成为播放的前置条件。
-    requestAudioFocusForPlayback()
+    syncAudioFocusForOutput(starting = true)
     // 已经在播了（用户自己点的播放，或焦点恢复触发的续播），不再需要「回来续播」标记
     resumeOnFocusGain = false
     // 已经在播了，「用户/别的应用主动暂停过」也就翻篇了：下一次退后台/回前台按正常判据走
@@ -1017,6 +1019,22 @@ internal fun PlayerActivity.playerResume(fromUser: Boolean = false) {
     }
 }
 
+/** 只按播放器实际下发的软件增益决定是否占焦点；整机媒体音量仍由系统与用户管理。 */
+internal fun PlayerActivity.syncAudioFocusForOutput(
+    percent: Int = PlaybackVolumeMode.effectivePercent(this, volumeGainPercent),
+    starting: Boolean = false
+) {
+    if (destroyed) return
+    if (PlayerVolumePolicy.isMuted(percent)) {
+        resumeOnFocusGain = false
+        abandonAudioFocus()
+    } else if (starting || (isPrepared && isPlaying && !awaitingSpeakerConfirm && audioFocusListener == null)) {
+        // 已在播时从静音改回有声也须申请；初始化、暂停和外放确认弹窗不能因为调音就抢焦点。
+        // 收到拒绝后保留原来的起播策略，不随滑条每一格重试。
+        requestAudioFocusForPlayback()
+    }
+}
+
 /**
  * 申请音频焦点（幂等：播放器重建会重复走到这里）。
  *
@@ -1031,8 +1049,11 @@ private fun PlayerActivity.requestAudioFocusForPlayback(): Boolean {
     if (hasAudioFocus) return true
     val manager = audioManager ?: return false
     try {
-        val listener = audioFocusListener ?: AudioManager.OnAudioFocusChangeListener { change ->
-            handleAudioFocusChange(change)
+        val listener = audioFocusListener ?: object : AudioManager.OnAudioFocusChangeListener {
+            override fun onAudioFocusChange(change: Int) {
+                // 已放弃的请求仍可能有回调在主线程排队。不能误暂停静音画面或把旧焦点还给新会话。
+                if (audioFocusListener === this) handleAudioFocusChange(change)
+            }
         }.also { audioFocusListener = it }
         val result = manager.requestAudioFocus(
             listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN
@@ -1058,11 +1079,16 @@ private fun PlayerActivity.requestAudioFocusForPlayback(): Boolean {
  *    → 不续播，也不去申请焦点；
  * 2. 真申请一次焦点，被拒（通话中、别的应用长期占用）→ 不续播，保持暂停。
  *
- * 返回 true 时焦点已经到手，[playerResume] 里的重复申请会直接短路。
+ * 本应用输出已静音时不打扰别的应用，可直接恢复无声画面；有声返回 true 时焦点已经到手。
  */
 @Suppress("DEPRECATION")
 internal fun PlayerActivity.probeAudioFocusForAutoResume(): Boolean {
     if (destroyed) return false
+    val percent = PlaybackVolumeMode.effectivePercent(this, volumeGainPercent)
+    if (PlayerVolumePolicy.isMuted(percent)) {
+        syncAudioFocusForOutput(percent)
+        return true
+    }
     val manager = audioManager ?: return false
     val otherAudioActive = try {
         manager.isMusicActive
@@ -1359,7 +1385,7 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     vodRouting.pauseOnPrepared = false
 
     // 起播即申请音频焦点（幂等：切清晰度/重试会重建播放器再走一次本回调）；待外放确认时暂不申请。
-    if (!holdStart) requestAudioFocusForPlayback()
+    if (!holdStart) syncAudioFocusForOutput(starting = true)
 
     // 静音起播只说一次：否则用户只会以为播放器坏了。
     showSilentStartHintIfNeeded()
