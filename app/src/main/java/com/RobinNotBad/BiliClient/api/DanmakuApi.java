@@ -167,6 +167,12 @@ public class DanmakuApi {
 
         // 发送请求获取 protobuf 数据
         try (Response response = NetWorkUtil.get(url, NetWorkUtil.webHeaders)) {
+            // 304 表示该分段没有内容/未变化：客户端没有 HTTP 缓存可供复用，按空分段处理，
+            // 否则会被当成 HTTP 失败重试并留下「弹幕缺口」告警（反馈 #909/#864 日志刷屏）。
+            if (response.code() == 304) {
+                Logu.d("新版弹幕API", "分段 " + segmentIndex + " 返回 304，按空分段处理");
+                return new byte[0];
+            }
             // 非 2xx 的空错误页不是合法的空 protobuf 分段。
             if (!response.isSuccessful()) throw new IOException("弹幕分段 HTTP " + response.code());
             byte[] data = Objects.requireNonNull(response.body()).bytes();
