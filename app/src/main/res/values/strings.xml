@@ -4954,6 +4954,7 @@
     <string name="audio_queue_switched">已切换队列：%1$s</string>
     <string name="audio_queue_renamed">队列已重命名</string>
     <string name="audio_queue_deleted">队列已更新</string>
+    <string name="audio_queue_update_failed">队列更新失败，请重试</string>
     <string name="audio_queue_delete_confirm">确定删除或清空「%1$s」吗？</string>
     <string name="audio_queue_current_tag">「当前」</string>
     <string name="audio_queue_create_and_add">+ 新建歌单队列并加入…</string>

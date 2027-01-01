@@ -3,8 +3,6 @@ package com.RobinNotBad.BiliClient.player.audio
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * 听歌多队列槽位：每个队列独立保存名称、来源、曲目列表、当前播放位置与播放顺序。
@@ -269,13 +267,13 @@ object AudioMultiQueueStore {
     }
 
     fun activeQueueId(): String = synchronized(lock) {
-        val stored = SharedPreferencesUtil.getString(KEY_ACTIVE_ID, DEFAULT_QUEUE_ID).orEmpty()
-        val all = listQueues()
-        if (all.any { it.id == stored }) stored else all.first().id
+        activeSlotLocked(listQueues()).id
     }
 
-    fun setActiveQueueId(id: String) = synchronized(lock) {
+    fun setActiveQueueId(id: String): Boolean = synchronized(lock) {
+        if (getQueue(id) == null) return false
         SharedPreferencesUtil.putString(KEY_ACTIVE_ID, id)
+        true
     }
 
     fun getQueue(id: String): AudioQueueSlot? = synchronized(lock) {
@@ -283,12 +281,16 @@ object AudioMultiQueueStore {
     }
 
     fun getActiveQueue(): AudioQueueSlot = synchronized(lock) {
-        val id = activeQueueId()
-        listQueues().firstOrNull { it.id == id } ?: listQueues().first()
+        activeSlotLocked(listQueues())
+    }
+
+    private fun activeSlotLocked(queues: List<AudioQueueSlot>): AudioQueueSlot {
+        val stored = SharedPreferencesUtil.getString(KEY_ACTIVE_ID, DEFAULT_QUEUE_ID)
+        return queues.firstOrNull { it.id == stored } ?: queues.first()
     }
 
     /** 保存或更新指定队列（按 id 覆盖；超出最大队列数时保留最近活跃的）。 */
-    fun saveQueue(slot: AudioQueueSlot) = synchronized(lock) {
+    fun saveQueue(slot: AudioQueueSlot): Boolean = synchronized(lock) {
         val current = listQueues().toMutableList()
         val cappedTracks = if (slot.tracks.size > MAX_TRACKS_PER_QUEUE) {
             slot.tracks.take(MAX_TRACKS_PER_QUEUE)
@@ -355,26 +357,22 @@ object AudioMultiQueueStore {
             updatedAt = System.currentTimeMillis()
         )
         persistLocked(current)
-        true
     }
 
     /** 删除队列（至少保留 1 个队列；删的是当前活跃队列时自动切回首个队列）。 */
     fun deleteQueue(id: String): Boolean = synchronized(lock) {
         val current = listQueues().toMutableList()
-        if (current.size <= 1) {
-            // 仅剩最后一个队列时清空它的曲目，保留槽位壳
+        val index = current.indexOfFirst { it.id == id }
+        if (index < 0) return false
+        // 必须在移除前读取：移除后再查活跃 ID 会自动回退，无法判断旧 ID 是否已经失效。
+        val activeId = activeSlotLocked(current).id
+        if (current.size == 1) {
             val only = current.first()
             current[0] = only.copy(tracks = emptyList(), currentIndex = 0, updatedAt = System.currentTimeMillis())
-            persistLocked(current)
-            return true
+        } else {
+            current.removeAt(index)
         }
-        val removed = current.removeAll { it.id == id }
-        if (!removed) return false
-        persistLocked(current)
-        if (activeQueueId() == id) {
-            setActiveQueueId(current.first().id)
-        }
-        true
+        persistLocked(current, if (activeId == id) current.first().id else activeId)
     }
 
     /** 向指定队列追加曲目（按 stableKey 去重），返回（更新后的队列, 实际新增数）。 */
@@ -390,17 +388,18 @@ object AudioMultiQueueStore {
         updated to added
     }
 
-    /** 同步当前播放进度与顺序到对应队列。 */
+    /** 进度只更新现有槽位；空槽首次装入播放树必须来自明确起播，不能由旧树的迟到同步填回。 */
     fun syncProgress(
         queueId: String,
         currentIndex: Int,
         mode: PlayQueueMode,
         tracks: List<AudioTrack>? = null,
         source: AudioPlaylistSource? = null,
-        name: String? = null
-    ) = synchronized(lock) {
-        val existing = getQueue(queueId)
-        val base = existing ?: createDefaultSlot(queueId)
+        name: String? = null,
+        startingQueue: Boolean = false
+    ): Boolean = synchronized(lock) {
+        val base = getQueue(queueId) ?: return false
+        if (!startingQueue && base.tracks.isEmpty() && !tracks.isNullOrEmpty()) return false
         val updatedTracks = tracks ?: base.tracks
         val safeIdx = if (updatedTracks.isEmpty()) 0 else currentIndex.coerceIn(0, updatedTracks.lastIndex)
         saveQueue(
@@ -429,11 +428,16 @@ object AudioMultiQueueStore {
         updatedAt = System.currentTimeMillis()
     )
 
-    private fun persistLocked(queues: List<AudioQueueSlot>) {
-        try {
-            SharedPreferencesUtil.putString(KEY_QUEUES, AudioMultiQueueCodec.encode(queues))
+    private fun persistLocked(queues: List<AudioQueueSlot>, activeId: String? = null): Boolean {
+        return try {
+            SharedPreferencesUtil.edit { editor ->
+                editor.putString(KEY_QUEUES, AudioMultiQueueCodec.encode(queues))
+                if (activeId != null) editor.putString(KEY_ACTIVE_ID, activeId)
+            }
+            true
         } catch (t: Throwable) {
             Logu.e(TAG, "保存多队列失败：${t.message}")
+            false
         }
     }
 }
