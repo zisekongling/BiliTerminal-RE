@@ -7,6 +7,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MenuConfigTest {
+    @Test
+    fun searchAndShortVideoReturnToExistingMenu() {
+        for (enabled in listOf(false, true)) {
+            assertTrue(MenuConfig.opensAsMenuChild("search", enabled))
+            assertTrue(MenuConfig.opensAsMenuChild("short_video", enabled))
+        }
+    }
+
+    @Test
+    fun mainSectionsFollowBackPreferenceAndToolsKeepOriginalPage() {
+        assertTrue(MenuConfig.opensAsMenuChild("recommend", true))
+        assertFalse(MenuConfig.opensAsMenuChild("recommend", false))
+        assertFalse(MenuConfig.opensAsMenuChild(MenuConfig.SHORT_LINK, true))
+    }
+
 
     @Test
     fun keepsPreviousPage_onlyToolPages() {
