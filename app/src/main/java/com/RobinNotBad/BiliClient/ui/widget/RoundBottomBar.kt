@@ -22,6 +22,7 @@ import com.RobinNotBad.BiliClient.util.view.RoundBottomBarPolicy
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.RobinNotBad.BiliClient.util.view.WatchChrome
 import java.util.WeakHashMap
+import kotlin.math.roundToInt
 
 /**
  * 底栏的圆屏适配（26.12.11，对应设计稿 `design/watch-bars/bottom.html` 的 A 方案「弦内避让」）。
@@ -177,7 +178,9 @@ object RoundBottomBar {
      *
      * 只处理圆屏；方屏直接返回。可以在 `onCreate` 里调（内部等布局完成再算），重复调用无副作用。
      */
-    fun inset(activity: BaseActivity, bar: View) {
+    fun inset(activity: BaseActivity, bar: View) = inset(activity, bar, useRestingY = false)
+
+    private fun inset(activity: BaseActivity, bar: View, useRestingY: Boolean) {
         // 按可见子项的文案+可见性签名做紧凑化：文案动态变更会重算，相同签名不重复 requestLayout。
         maybeCompact(activity, bar)
         if (!isRound(activity)) return
@@ -197,6 +200,9 @@ object RoundBottomBar {
             var minHalf = Float.MAX_VALUE
             val loc = IntArray(2)
             bar.getLocationOnScreen(loc)
+            // 溢出菜单预算用于静止态排版。缓存栏平移到圆外时不能把临时位移算成弦宽；
+            // 父窗口的位置和真实内边距仍然保留。
+            if (useRestingY) loc[1] -= bar.translationY.roundToInt()
             var textLines = 0
             if (bar is TextView) {
                 if (bar.visibility != View.VISIBLE) return@compute
@@ -424,7 +430,7 @@ object RoundBottomBar {
             // 首帧 refresh 时条多半还没排版（height = 0，预算算不出来），只能先按上限留几颗；
             // 等条真正量出高度后补算一次，否则「按弦宽自适应」要等到下一次可见性变化才生效
             bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                if (followUpPending && bar.height > 0) {
+                if (followUpPending && bar.height > 0 && contentBudgetPx() > 0) {
                     followUpPending = false
                     refresh()
                 }
@@ -577,9 +583,10 @@ object RoundBottomBar {
             val buttons = visible.filter { it.id in priorityIds || origWidthOf(it) != 0 }
             val labels = visible.filter { it !in buttons }
             val ordered = buttons.sortedBy { priorityIndexOf(it) }
-            inset(activity, bar)
+            inset(activity, bar, useRestingY = true)
             val budget = contentBudgetPx()
-            if (budget <= 0) followUpPending = true
+            // 已测量也可能暂时没有可用宽度；布局回调只在预算恢复为正时再算一次。
+            followUpPending = budget <= 0
             val keepCount = resolveKeepCount(ordered, budget)
             val kept = ordered.take(keepCount).toSet()
             val extras = ordered.drop(keepCount)
@@ -597,7 +604,7 @@ object RoundBottomBar {
             labels.forEach { setWidth(it, if (collapseLabels) 0 else origWidthOf(it), collapse = collapseLabels) }
             currentExtras = extras
             more.visibility = if (extras.isEmpty()) View.GONE else View.VISIBLE
-            inset(activity, bar)
+            inset(activity, bar, useRestingY = true)
         }
 
         private fun showMenu() {
@@ -635,7 +642,7 @@ object RoundBottomBar {
                 includeSquare: Boolean = false
             ): Overflow? {
                 if (!includeSquare && !isRound(activity)) return null
-                inset(activity, bar)
+                inset(activity, bar, useRestingY = true)
                 return Overflow(activity, bar, priorityIds, maxPrimary, moreText)
             }
         }
