@@ -899,7 +899,8 @@ class DownloadService : Service() {
             // （成功 / 失败已落库 / 用户暂停）就别再让它指向自己。否则服务随后被销毁时，
             // onDestroy 会把这条**已经失败**的任务复位成 "none"，下次启动又被自动重跑——
             // 用户看到的就是「永远失败的重试」。
-            if (section?.id == downloadSection.id) section = null
+            // 旧 Service 可能晚于新批次的启动才退出；它不能再清掉新批次的共享 section。
+            if (batchActive && section?.id == downloadSection.id) section = null
         }
     }
 
