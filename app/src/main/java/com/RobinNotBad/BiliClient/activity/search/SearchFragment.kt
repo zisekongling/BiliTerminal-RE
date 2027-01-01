@@ -31,8 +31,9 @@ open class SearchFragment : Fragment() {
     var emptyView: TextView? = null
     var listener: OnLoadMoreListener? = null
     var refreshListener: SwipeRefreshLayout.OnRefreshListener? = null
+    @Volatile
     var keyword: String? = null
-    // @Volatile：子类（SearchVideoFragment 等）在 CenterThreadPool 后台线程写，
+    // @Volatile：部分分区仍在 CenterThreadPool 后台线程写，
     // 滚动监听在主线程读，无 happens-before 边，主线程可能长期读到陈旧的 false。
     @Volatile
     var bottom: Boolean = false
@@ -98,6 +99,34 @@ open class SearchFragment : Fragment() {
     /** 让所有在途请求作废。主线程调用。 */
     protected fun invalidateInFlightRequests() {
         loadGeneration++
+    }
+
+    /** 只给视频、番剧和电影用。下拉刷新即使没换词也要作废旧请求。 */
+    protected fun refreshCardSearch(loadFirstPage: () -> Unit) {
+        invalidateInFlightRequests()
+        val generation = loadGeneration
+        // 外部搜索页签可能刚提交创建 Fragment 的事务，保留原来的主线程排队时机。
+        CenterThreadPool.runOnUiThread {
+            if (generation != loadGeneration || !isAdded || view == null) return@runOnUiThread
+            page = 1
+            bottom = false
+            loadFirstPage()
+        }
+    }
+
+    internal fun cardPageLoader(): SearchPageLoader {
+        val owner = view
+        return SearchPageLoader(
+            currentQuery = { SearchPageLoader.Query(loadGeneration, keyword.orEmpty(), sortOrder) },
+            background = { CenterThreadPool.run(it) },
+            ui = { task -> runOnUiThread { if (view === owner) task.run() } },
+            setPage = { page = it },
+            setRefreshing = ::setRefreshing,
+            fail = { error ->
+                if (error is SearchApi.RiskControlException && sortOptions().isNotEmpty()) markSortBlocked(true)
+                loadFail(error)
+            },
+        )
     }
 
     /** 排序可用性变化时通知宿主重画按钮。由 `SearchActivity` 安装。 */
