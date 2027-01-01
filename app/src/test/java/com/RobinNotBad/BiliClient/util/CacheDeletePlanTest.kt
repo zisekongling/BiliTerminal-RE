@@ -17,7 +17,7 @@ import java.io.File
  * - 「目录删了 / 没删 / 删了一半」必须分得开——旧实现只会在路径不存在时静默返回，界面一律说
  *   「已清除」，所以先测**结果分级**；
  * - 「删错目录」的根子是按标题硬拼路径，所以测**候选集合**：多 P 合集要落到合集根目录，
- *   媒体文件路径反推出来的目录与标题拼出来的目录不一致时两个都得删。
+ *   媒体文件路径反推出来的目录与标题拼出来的目录不一致时只删前者。
  *
  * 真机上的删除行为（被占用、没写权限、删完文件到底还在不在）不在单测范围内，见交接说明。
  */
@@ -111,7 +111,7 @@ class CacheDeletePlanTest {
     }
 
     @Test
-    fun `媒体路径反推的目录与标题拼出的目录同时存在时两个都删`() {
+    fun `选中的媒体有独立目录时保留同名旧缓存`() {
         val root = root()
         // 老数据 / 用户手工搬过的现场：磁盘目录名和列表里的标题不一致
         val byMedia = cacheDir("磁盘上的目录名")
@@ -119,11 +119,22 @@ class CacheDeletePlanTest {
 
         val result = CacheDeletePlan.execute(root.path, "标题", File(byMedia, "video.mp4").path)
 
-        assertEquals(2, result.existed)
-        assertEquals(2, result.deleted)
+        assertEquals(1, result.existed)
+        assertEquals(1, result.deleted)
         assertEquals(CacheDeletePlan.Outcome.SUCCESS, result.outcome)
         assertFalse(byMedia.exists())
-        assertFalse("按标题拼出来的那份老目录也要删掉", byTitle.exists())
+        assertEquals("fake-video", File(byTitle, "video.mp4").readText())
+    }
+
+    @Test
+    fun `实际目录失效或不在该根时不回退删除同名目录`() {
+        val root = root()
+        val other = cacheDir("标题")
+        for (path in listOf(File(root, "已移走/video.mp4"), File(root.parentFile, "其他根/标题/video.mp4"))) {
+            val result = CacheDeletePlan.execute(root.path, "标题", path.path)
+            assertEquals(CacheDeletePlan.Outcome.NOT_FOUND, result.outcome)
+            assertTrue(File(other, "video.mp4").isFile)
+        }
     }
 
     @Test
@@ -161,7 +172,7 @@ class CacheDeletePlanTest {
     }
 
     @Test
-    fun `有一个候选目录删不掉时是部分失败，另一个照样删掉`() {
+    fun `选中目录删不掉时只报告该目录并保留同名缓存`() {
         val root = root()
         val byMedia = cacheDir("磁盘上的目录名")
         val byTitle = cacheDir("标题")
@@ -169,17 +180,17 @@ class CacheDeletePlanTest {
         val result = CacheDeletePlan.execute(
             root.path, "标题", File(byMedia, "video.mp4").path
         ) { target ->
-            // 模拟「文件被占用 / 没有写权限」：一个删不掉，另一个正常
-            if (target.name == "标题") false else FileUtil.deleteFolderRecursively(target)
+            assertEquals(normalized(byMedia), normalized(target))
+            false
         }
 
         assertEquals(CacheDeletePlan.Outcome.PARTIAL_FAILED, result.outcome)
-        assertEquals(2, result.existed)
-        assertEquals(1, result.deleted)
+        assertEquals(1, result.existed)
+        assertEquals(0, result.deleted)
         assertFalse(result.ok)
-        assertFalse(byMedia.exists())
-        assertTrue("删不掉的目录必须留着，不能假装删了", byTitle.exists())
-        assertEquals("标题", result.firstFailedName)
+        assertTrue(byMedia.exists())
+        assertTrue(byTitle.exists())
+        assertEquals(byMedia.name, result.firstFailedName)
     }
 
     @Test

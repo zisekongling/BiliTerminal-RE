@@ -59,10 +59,12 @@ import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
 import com.RobinNotBad.BiliClient.ui.audio.AudioEqBandEditor
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
 import com.RobinNotBad.BiliClient.ui.audio.AudioCapsuleProgressView
+import com.RobinNotBad.BiliClient.ui.audio.AudioQueuePickerHelper
 import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.GlideUtil
@@ -180,7 +182,7 @@ class AudioPlayerActivity : BaseActivity() {
         } else {
             pauseCoverSpin()
         }
-        queueHolder?.refreshTabs()
+        queueHolder?.bind(latestSnapshot)
     }
 
     override fun onPause() {
@@ -726,8 +728,7 @@ class AudioPlayerActivity : BaseActivity() {
     // ==================== 需求 #6：多队列管理（新建 / 切换 / 重命名 / 删除） ====================
 
     private fun openMultiQueueManagerDialog() {
-        val activeId = latestSnapshot.queueId.ifEmpty { AudioMultiQueueStore.activeQueueId() }
-        val activeSlot = AudioMultiQueueStore.getQueue(activeId) ?: AudioMultiQueueStore.getActiveQueue()
+        val activeSlot = AudioMultiQueueStore.getActiveQueue()
         val items = listOf(
             getString(R.string.audio_queue_action_multi_select),
             getString(R.string.audio_queue_action_create),
@@ -769,11 +770,14 @@ class AudioPlayerActivity : BaseActivity() {
         }.show()
     }
 
-    private fun switchToQueueSlot(slot: AudioQueueSlot) {
+    private fun switchToQueueSlot(target: AudioQueueSlot) {
+        val slot = AudioMultiQueueStore.getQueue(target.id)
         val svc = AudioPlayerService.instance()
-        if (svc != null) {
-            AudioPlayerService.dispatchSwitchQueue(slot.id, autoPlay = slot.tracks.isNotEmpty())
-        } else if (slot.tracks.isNotEmpty()) {
+        if (slot == null || !(svc?.switchQueue(slot.id) ?: AudioMultiQueueStore.setActiveQueueId(slot.id))) {
+            MsgUtil.showMsg(getString(R.string.audio_queue_update_failed))
+            return
+        }
+        if (svc == null && slot.tracks.isNotEmpty()) {
             AudioPlayerService.startQueue(
                 context = this,
                 tracks = slot.tracks,
@@ -785,10 +789,8 @@ class AudioPlayerActivity : BaseActivity() {
                 queueId = slot.id,
                 queueName = slot.name
             )
-        } else {
-            AudioMultiQueueStore.setActiveQueueId(slot.id)
-            queueHolder?.refreshTabs()
         }
+        if (svc == null) queueHolder?.bind(latestSnapshot)
         MsgUtil.showMsg(getString(R.string.audio_queue_switched, slot.name))
     }
 
@@ -800,9 +802,8 @@ class AudioPlayerActivity : BaseActivity() {
             maxLength = 20,
             confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
             onConfirm = { name ->
-                val created = AudioMultiQueueStore.createQueue(name)
-                switchToQueueSlot(created)
-                queueHolder?.refreshTabs()
+                val result = AudioMultiQueueStore.createQueue(name)
+                AudioQueuePickerHelper.showWriteResult(this, result, created = true)?.let { switchToQueueSlot(it) }
             }
         ).show()
     }
@@ -825,6 +826,8 @@ class AudioPlayerActivity : BaseActivity() {
                 if (ok) {
                     queueHolder?.refreshTabs()
                     MsgUtil.showMsg(getString(R.string.audio_queue_renamed))
+                } else {
+                    MsgUtil.showMsg(getString(R.string.audio_queue_update_failed))
                 }
             }
         ).show()
@@ -837,14 +840,9 @@ class AudioPlayerActivity : BaseActivity() {
             message = getString(R.string.audio_queue_delete_confirm, slot.name),
             confirmText = getString(R.string.audio_queue_action_delete)
         ) {
-            val svc = AudioPlayerService.instance()
-            if (svc != null) {
-                svc.deleteTargetQueue(slot.id)
-            } else {
-                AudioMultiQueueStore.deleteQueue(slot.id)
-            }
-            queueHolder?.refreshTabs()
-            MsgUtil.showMsg(getString(R.string.audio_queue_deleted))
+            val ok = AudioPlayerService.deleteTargetQueue(slot.id)
+            if (ok && AudioPlayerService.instance() == null) queueHolder?.bind(latestSnapshot)
+            MsgUtil.showMsg(getString(if (ok) R.string.audio_queue_deleted else R.string.audio_queue_update_failed))
         }.show()
     }
 
@@ -1588,6 +1586,7 @@ class AudioPlayerActivity : BaseActivity() {
                 return
             }
             val pickedTracks = adapter.tracksAt(indices)
+            val targetId = AudioMultiQueueStore.activeQueueId()
             val ops = listOf(
                 getString(R.string.audio_queue_batch_new_playlist),
                 getString(R.string.audio_queue_batch_cache),
@@ -1602,7 +1601,7 @@ class AudioPlayerActivity : BaseActivity() {
                 when (which) {
                     0 -> promptCreatePlaylistFromSelection(pickedTracks)
                     1 -> promptBatchCacheSelection(pickedTracks)
-                    2 -> confirmBatchDeleteSelection(indices.toSet())
+                    2 -> confirmBatchDeleteSelection(targetId, indices, pickedTracks)
                 }
             }.show()
         }
@@ -1615,12 +1614,11 @@ class AudioPlayerActivity : BaseActivity() {
                 maxLength = 20,
                 confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
                 onConfirm = { name ->
-                    val created = AudioMultiQueueStore.createQueue(name, initialTracks = tracks)
-                    exitSelectionMode()
-                    refreshTabs()
-                    MsgUtil.showMsg(
-                        getString(R.string.audio_queue_created_with_tracks, created.name, created.tracks.size)
-                    )
+                    val result = AudioMultiQueueStore.createQueue(name, initialTracks = tracks)
+                    if (AudioQueuePickerHelper.showWriteResult(this@AudioPlayerActivity, result, created = true) != null) {
+                        exitSelectionMode()
+                        refreshTabs()
+                    }
                 }
             ).show()
         }
@@ -1716,15 +1714,17 @@ class AudioPlayerActivity : BaseActivity() {
                             failed++
                             continue
                         }
+                        val pageIdx = info.cids.indexOfFirst { it == t.cid }.coerceAtLeast(0)
+                        val pageDir = DownloadPathResolver.resolve(info, pageIdx)
                         if (!folderName.isNullOrEmpty()) {
-                            FolderManager.ensureFolderAndAdd(info.title, folderName)
+                            val entry = if (info.cids.size == 1) pageDir else pageDir.parentFile!!
+                            FolderManager.ensureFolderAndAdd(entry.name, folderName)
                             folderTouched = true
                         }
-                        if (FileUtil.isVideoCached(info.title)) {
+                        if (FileUtil.isVideoCached(pageDir)) {
                             cached++
                             continue
                         }
-                        val pageIdx = info.cids.indexOfFirst { it == t.cid }.coerceAtLeast(0)
                         val pd = info.toPlayerData(pageIdx)
                         PlayerApi.getVideo(pd, true)
                         PlayerApi.getVideoDash(pd)
@@ -1753,7 +1753,7 @@ class AudioPlayerActivity : BaseActivity() {
             }
         }
 
-        private fun confirmBatchDeleteSelection(indices: Set<Int>) {
+        private fun confirmBatchDeleteSelection(targetId: String, indices: List<Int>, picked: List<AudioTrack>) {
             TerminalDialog.confirm(
                 context = this@AudioPlayerActivity,
                 title = getString(R.string.audio_queue_batch_delete),
@@ -1761,27 +1761,35 @@ class AudioPlayerActivity : BaseActivity() {
                 confirmText = getString(R.string.audio_queue_batch_delete)
             ) {
                 val svc = AudioPlayerService.instance()
-                if (svc != null) {
-                    AudioPlayerService.dispatchRemoveIndices(indices)
+                val slot = AudioMultiQueueStore.getActiveQueue()
+                val displayed = AudioPlayerService.activeTree?.currentLayerTracks ?: slot.tracks
+                // 确认框显示期间可能自动切层或换队列，不能用旧下标删新曲目。
+                val currentKeys = indices.map { displayed.getOrNull(it)?.stableKey() }
+                val removed = if (slot.id != targetId || currentKeys != picked.map { it.stableKey() }) {
+                    0
+                } else if (svc != null) {
+                    svc.removeQueueItems(indices.toSet())
                 } else {
-                    val slot = AudioMultiQueueStore.getActiveQueue()
-                    val remaining = slot.tracks.filterIndexed { i, _ -> i !in indices }
-                    AudioMultiQueueStore.saveQueue(
+                    val selected = indices.toSet()
+                    val remaining = slot.tracks.filterIndexed { i, _ -> i !in selected }
+                    val saved = AudioMultiQueueStore.saveQueue(
                         slot.copy(
                             tracks = remaining,
                             currentIndex = if (remaining.isEmpty()) 0 else slot.currentIndex.coerceIn(0, remaining.lastIndex)
                         )
                     )
                     bind(latestSnapshot)
+                    if (saved) slot.tracks.size - remaining.size else 0
                 }
                 exitSelectionMode()
-                MsgUtil.showMsg(getString(R.string.audio_queue_batch_deleted, indices.size))
+                MsgUtil.showMsg(if (removed > 0) getString(R.string.audio_queue_batch_deleted, removed)
+                    else getString(R.string.audio_queue_update_failed))
             }.show()
         }
 
         fun refreshTabs() {
             val queues = AudioMultiQueueStore.listQueues()
-            val activeId = latestSnapshot.queueId.ifEmpty { AudioMultiQueueStore.activeQueueId() }
+            val activeId = AudioMultiQueueStore.activeQueueId()
             val density = resources.displayMetrics.density
             // 文字与叠层底色随亮暗模式（暗色压深底 / 亮色压浅底，见 res/values{,-notnight}/colors_audio_overlay.xml）
             val tabActiveText = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_on_accent)
@@ -1831,13 +1839,10 @@ class AudioPlayerActivity : BaseActivity() {
 
         fun bind(snap: AudioPlaybackSnapshot) {
             refreshTabs()
-            val tracks = AudioPlayerService.currentLayerTracks()
-            val displayTracks = if (tracks.isNotEmpty()) {
-                tracks
-            } else {
-                AudioMultiQueueStore.getQueue(snap.queueId)?.tracks ?: AudioMultiQueueStore.getActiveQueue().tracks
-            }
-            val title = snap.layerTitle.ifEmpty {
+            val tree = AudioPlayerService.activeTree
+            val stored = if (tree == null) AudioMultiQueueStore.getActiveQueue() else null
+            val displayTracks = tree?.currentLayerTracks ?: stored?.tracks.orEmpty()
+            val title = stored?.name ?: snap.layerTitle.ifEmpty {
                 snap.queueName.ifEmpty { getString(R.string.audio_queue_title) }
             }
             header.text = "$title (${displayTracks.size})"
@@ -1863,7 +1868,7 @@ class AudioPlayerActivity : BaseActivity() {
                 recycler.visibility = View.VISIBLE
                 emptyView.visibility = View.GONE
             }
-            adapter.submit(displayTracks, snap.currentIndex)
+            adapter.submit(displayTracks, stored?.currentIndex ?: snap.currentIndex)
             if (selectionMode) {
                 selectedIndices.retainAll((0 until displayTracks.size).toSet())
                 updateSelectUi()

@@ -20,6 +20,9 @@ import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.activity.video.local.DownloadListActivity
 import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity
 import com.RobinNotBad.BiliClient.api.PlayerApi
+import com.RobinNotBad.BiliClient.service.DownloadBatchCoordinator.Batch
+import com.RobinNotBad.BiliClient.service.DownloadBatchCoordinator.Finish
+import com.RobinNotBad.BiliClient.service.DownloadBatchCoordinator.Result as BatchResult
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheSeason
 import com.RobinNotBad.BiliClient.service.download.DownloadAttachments
 import com.RobinNotBad.BiliClient.service.download.DownloadEngineFallbackPolicy
@@ -33,6 +36,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadFileArtifacts.readRes
 import com.RobinNotBad.BiliClient.service.download.DownloadFileArtifacts.writeResumeRecord
 import com.RobinNotBad.BiliClient.service.download.DownloadFileArtifacts.clearResumeRecord
 import com.RobinNotBad.BiliClient.service.download.DownloadNotifier
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressMath
 import com.RobinNotBad.BiliClient.service.download.DownloadStreamTransfer
@@ -54,6 +58,7 @@ import com.RobinNotBad.BiliClient.service.download.LegacyMediaDownload
 import com.RobinNotBad.BiliClient.service.download.DownloadResumePolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
+import com.RobinNotBad.BiliClient.util.SerialTaskQueue
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.service.download.SegmentDownloadPolicy
 import com.RobinNotBad.BiliClient.service.download.MultiPageCacheEntry
@@ -115,19 +120,13 @@ class DownloadService : Service() {
         // 与原来单文件分支里 `downFile(..., 0.2f)` 的写法一致（反馈 #87/#90 的分段下载沿用同一口径）。
         private const val START_BYTES_BASE = 0.2f
 
-        // 这几个字段会被下载协程与主线程同时读写，必须 @Volatile 保证可见性：
-        // started 决定调度循环是否继续，exitCode/percent/state 决定通知与退出时的清理动作。
+        // 保留列表等调用方观察的进程快照。它不能判断旧实例是否仍允许运行，见 batchActive。
         @JvmStatic @Volatile var started: Boolean = false
-
-        /**
-         * 本服务的下载批次是否已在执行。
-         *
-         * [onStartCommand] 可能被重复投递（START_STICKY 重建、或多次 startForegroundService），
-         * 没有这道守卫就会并发跑起两个下载批次、双线程写同一文件（审计 S6）。
-         * 不能用 [started] 代替：start() 是先置 started 再 startForegroundService，
-         * 首次合法调用进来时 started 已经是 true，用它判断会把正常请求也挡掉。
-         */
-        @Volatile private var batchRunning: Boolean = false
+        // 与 @Synchronized start() 共用 Companion 监视器；调度、异常清理、下一批恢复在后台按序执行。
+        private val batches = DownloadBatchCoordinator(this) { started = it }
+        private val batchQueue = SerialTaskQueue({ CenterThreadPool.run(it) }) {
+            Log.e(TAG, "下载调度队列异常", it)
+        }
 
         /**
          * 当前下载引擎档位（分片 → 单流 → 旧版），规则见 [DownloadEngineFallbackPolicy]。
@@ -371,21 +370,19 @@ class DownloadService : Service() {
             qn: Int,
             pages: List<MultiPageCacheEntry>,
             pageNames: List<String>,
-            audioOnly: Boolean = false
-        ) = DownloadEnqueueWork.startDownloadMultiPage(aid, title, cover, qn, pages, pageNames, audioOnly)
+            audioOnly: Boolean,
+            pageIds: List<Long>
+        ) = DownloadEnqueueWork.startDownloadMultiPage(aid, title, cover, qn, pages, pageNames, audioOnly, pageIds)
 
         @JvmStatic
         @Synchronized
         fun start(first: Long) {
-            // 检查后置位（check-then-act）必须在同一把锁里完成：
-            // start() 的入口不止一个（添加下载、恢复暂停、下载页手动继续），
-            // 并发进入时两个线程会同时通过 if 检查、各自启动一个下载批次，最终并发写同一批文件。
-            if (started) {
+            // 合并请求时也记下唤醒：调度器可能刚查空，尚未来得及退出。
+            if (!batches.requestStart()) {
                 // 不重复启动，但要给出可感知的反馈，避免用户点了"继续下载"以为没生效
                 MsgUtil.showMsg(BiliTerminal.context!!.getString(R.string.text_download_queue_running))
                 return
             }
-            started = true
             Logu.d("start")
             DownloadRepository.setFirstDown(first)
 
@@ -408,7 +405,7 @@ class DownloadService : Service() {
                         throw e
                 }
             } catch (e: Exception) {
-                started = false
+                batches.startFailed()
                 Logu.e("start", e.message ?: "启动下载服务失败")
                 CenterThreadPool.runOnUiThread {
                     MsgUtil.showMsg(BiliTerminal.context!!.getString(R.string.text_download_service_start_failed))
@@ -447,6 +444,9 @@ class DownloadService : Service() {
      *  绝不能塞进 companion——object 会跨批次抓住第一个 Service 的 Context 与 Timer。
      *  上面几个 Builder / Manager / Timer 之所以还声明在这里，就是为了让状态只有一处。 */
     private lateinit var notifier: DownloadNotifier
+    @Volatile private var currentBatch: Batch? = null
+    // 服务被销毁后即使新实例已把全局 started 置回 true，旧调度器和传输线程也只能退出。
+    private val batchActive: Boolean get() = currentBatch != null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var foregrounded = false
     private var notificationVisibleApplied = true
@@ -462,7 +462,7 @@ class DownloadService : Service() {
 
     private fun awaitCooldown(id: Long): Int {
         while (true) {
-            if (!started) return DownloadPathSpec.ERR_UNKNOWN
+            if (!batchActive) return DownloadPathSpec.ERR_UNKNOWN
             if (isPaused(id)) return DownloadPathSpec.ERR_PAUSED
             val delay = httpSession.traffic.remainingMs()
             if (delay == 0L) return DownloadPathSpec.NORMAL
@@ -556,39 +556,38 @@ class DownloadService : Service() {
     @SuppressLint("MutatingSharedPrefs")
     override fun onStartCommand(serviceIntent: Intent?, flags: Int, startId: Int): Int {
         Logu.d("onStartCommand")
-        // START_STICKY 被系统重启时 onStartCommand 收到的 Intent 为 null。这条路径同样受
-        // 「5 秒内必须 startForeground」约束，不能再像修复前那样直接 return（findings/robust.md P1-2）。
-        val isStickyRestart = serviceIntent == null
-        // 幂等守卫（审计 S6）：服务已在一个批次里时，重复的 onStartCommand 必须直接返回。
-        // 否则第二个批次会重新执行 recoverStuckSections()，把第一个批次正在下载的 section
-        // 由 "downloading" 改回 "none"，调度器随即二次拾取同一文件，两个线程写同一路径。
-        // 正常重复投递时首次调用已把服务拉成前台；系统重启路径没人替我们调过 startForeground，
-        // 必须在这里补一次，否则服务会被系统按「前台服务没有进场」杀掉。
-        if (batchRunning) {
-            Logu.d("下载批次已在进行中，忽略重复的 onStartCommand")
-            if (isStickyRestart) ensureForeground()
-            return START_STICKY
-        }
-        batchRunning = true
-        groupedNotices.reset()
-        // 5 秒义务：正常启动与 START_STICKY 重启都先 startForeground 再做后续工作。
+        // 正常启动、重复投递和 START_STICKY 重建都先兑现前台义务。重复投递只更新启动号，
+        // 不再跑一次 recoverStuckSections()，避免把正在下载的文件交给第二个写者（审计 S6）。
         ensureForeground()
-
-        exitCode = DownloadPathSpec.ERR_UNKNOWN
+        val batch = batches.begin(startId) ?: return START_STICKY
+        currentBatch = batch
+        groupedNotices.reset()
+        exitMessage = null
         notifier.startNotifyProgress()
+        runBatch(batch, recover = true, isStickyRestart = serviceIntent == null)
+        return START_STICKY
+    }
 
-        CenterThreadPool.run {
+    private fun runBatch(batch: Batch, recover: Boolean, isStickyRestart: Boolean = false) {
+        batchQueue.execute {
+            if (currentBatch !== batch) return@execute
             // 反馈 #91：这一整段代码才是真在下载的。屏幕熄灭后 CPU 会休眠，网络 read() 被挂起、
             // 下载原地停住，所以真正进下载分支前拿一把「下载期间不休眠」锁（只保 CPU，不亮屏）。
             // 只在别的下载入口也没持锁时才真正申请；批次结束在 finally 里放掉，空闲时不持有。
             var wakeLockHeld = false
+            var result = BatchResult.FAILED
             try {
                 // 服务可能不与入口 Activity 同批被拉起（START_STICKY 恢复、下载页"继续"、批量重试），
                 // 而「降级到应用专属目录」是进程级标记：新进程里它是空的。这里先解析一次根目录，
                 // 保证恢复的任务与新任务看到同一个可写目录（写不进去时 resolve 会降级并提示）。
-                FileUtil.resolveVideoDownloadDir(BiliTerminal.context)
-                // 恢复上次崩溃/中断遗留的"下载中"记录，避免卡死
-                recoverStuckSections()
+                if (recover) {
+                    exitCode = DownloadPathSpec.ERR_UNKNOWN
+                    batchStats.reset()
+                    DownloadProgressStore.resetBatchState()
+                    activeDownloadsCount = 0
+                    FileUtil.resolveVideoDownloadDir(BiliTerminal.context)
+                    recoverStuckSections()
+                }
 
                 // START_STICKY 重启的续跑决策（修复前 null Intent 直接 return，队列永远不会续跑）。
                 // recoverStuckSections() 已把新进程里遗留的 "downloading" 重置为 "none"，
@@ -606,17 +605,11 @@ class DownloadService : Service() {
                     Logu.d("START_STICKY 重启后没有可恢复任务，停止下载服务")
                     section = null
                     refreshDownloadList()
+                    result = BatchResult.STICKY_EMPTY
                 } else {
                     if (action == DownloadServiceRecovery.Action.RESUME) {
-                        // 系统重启路径没有人调用 start()，started 在新进程里是 false；
-                        // 不置位的话调度循环 while(started) 会立刻退出，等于没续跑。
                         Logu.d("START_STICKY 重启：续跑 $resumable 个可恢复任务")
-                        started = true
                     }
-                    // 开始新批次，重置统计
-                    batchStats.reset()
-                    DownloadProgressStore.resetBatchState()
-                    activeDownloadsCount = 0
 
                     // 反馈 #91：队列里确实有活要干，从这里开始持锁到本段 finally 释放。
                     // START_STICKY 重启后队列为空（Action.STOP）的路径不会走到这里，不碰锁；
@@ -629,64 +622,98 @@ class DownloadService : Service() {
                     )
                     val parallelCount = plan.tasks
                     splitLimit = plan.split
-                    if (parallelCount <= 1)
+                    val end = if (parallelCount <= 1)
                         sequentialDownload()
                     else
                         parallelDownload(parallelCount)
 
                     section = null
                     refreshDownloadList()
-
-                    exitCode = DownloadPathSpec.NORMAL
-                    // 纯分段批次只走一次收尾；混合批次按原流程提醒普通任务，
-                    // 已成功的分段任务额外汇为一条，不按子段弹窗。
-                    val groupsOnly = groupedNotices.onlyGroups()
-                    val grouped = groupedNotices.take(if (groupsOnly) batchStats.failed else 0)
-                    if (grouped != null) {
-                        val message = when {
-                            grouped.failed > 0 -> getString(R.string.text_download_some_failed, grouped.failed)
-                            grouped.count == 1 -> getString(R.string.text_download_success, grouped.title)
-                            else -> getString(R.string.text_serial_jobs_complete, grouped.count)
-                        }
-                        if (groupsOnly) notifier.notifyExit(message, grouped.failed)
-                        else notifier.notifyGroupedCompletion(message)
-                    }
-                    if (groupsOnly) {
-                        // 用户只是暂停或删除且没有任何成品时静默结束。前台服务仍按原有义务启动/停止。
-                        exitMessage = getString(R.string.text_download_service_exit)
-                    } else if (batchStats.failed > 0) {
-                        exitMessage = getString(R.string.text_download_some_failed, batchStats.failed)
-                        // 反馈 #468：批次收尾有失败时补一条会响的提醒。此前这一批只是静悄悄结束，
-                        // 用户退出应用后就只知道"没下完"，不知道有几条坏了。全部成功时仍然安静。
-                        notifier.notifyBatchFailure(exitMessage!!)
-                    } else {
-                        exitMessage = getString(R.string.text_download_all_complete)
-                    }
+                    result = end
                 }
             } catch (e: Throwable) {
                 // 必须捕 Throwable：NoClassDefFoundError / OutOfMemoryError 这类 Error 不是
                 // Exception，修复前从这里逃出去会让批次线程直接死掉——stopSelf() 不执行、
                 // 队列停在「准备中 0.0%」，用户只看到一行类名（反馈现场即如此）。
-                Log.e(TAG, "下载批次异常终止", e)
-                MsgUtil.err(e)
-                exitCode = DownloadPathSpec.ERR_UNKNOWN
-                exitMessage = getString(R.string.text_download_failed_unknown)
+                reportBatchError(e)
             } finally {
-                // 下载批次结束（成功 / 失败 / 被停止服务都走这里）：立刻放锁。
-                // 锁在空闲时必须释放，常驻会吞掉待机续航。
                 if (wakeLockHeld) DownloadWakeLock.release()
-                // 批次结束就复位这两个标志，别等 onDestroy（26.11.22 修正）。
-                // 否则从 stopSelf() 到 onDestroy 真正执行之间（低配表上可达秒级）用户点下载：
-                // start() 看到 started=true 只弹一句「队列正在运行」就 return，而 onDestroy
-                // 复位后又没人再调 start() → 新任务永久停在「等待下载」，只能手动点继续。
-                started = false
-                batchRunning = false
+                // 与 onStartCommand / onDestroy 串行，避免旧通知或状态清理跨到下一轮。
+                mainHandler.post { finishBatch(batch, result) }
             }
-
-            stopSelf()
         }
+    }
 
-        return Service.START_STICKY
+    private fun finishBatch(batch: Batch, result: BatchResult) {
+        var recheck = false
+        synchronized(Companion) {
+            when (batches.finish(batch, result)) {
+                Finish.STALE -> return
+                Finish.RECHECK -> {
+                    // 同一批：不重复恢复、不重置统计或分段汇总，也不提前发结束通知。
+                    recheck = true
+                }
+                Finish.STOP -> {
+                    // started 置回 false、清理共享进度和 stopSelfResult 必须是一个原子退出段；
+                    // 否则另一个线程可在 batches.finish 后立刻 start，新批次随后被旧清理抹掉。
+                    currentBatch = null
+                    finishBatchStateAndStop(batch, result)
+                }
+            }
+        }
+        if (recheck) runBatch(batch, recover = false)
+    }
+
+    /** 只在 Companion 监视器内调用，避免旧批次的收尾越过新批次的启动。 */
+    private fun finishBatchStateAndStop(batch: Batch, result: BatchResult) {
+        try {
+            if (result == BatchResult.DRAINED || result == BatchResult.HALTED) {
+                exitCode = DownloadPathSpec.NORMAL
+                notifyBatchFinished()
+            }
+        } catch (e: Throwable) {
+            reportBatchError(e)
+        } finally {
+            try {
+                clearBatchState()
+            } finally {
+                // 新请求可能已到系统而尚未投递给本实例。无参 stopSelf 会把它一起停掉。
+                stopSelfResult(batch.startId)
+            }
+        }
+    }
+
+    private fun reportBatchError(e: Throwable) {
+        Log.e(TAG, "下载批次异常终止", e)
+        MsgUtil.err(e)
+        exitCode = DownloadPathSpec.ERR_UNKNOWN
+        exitMessage = getString(R.string.text_download_failed_unknown)
+    }
+
+    private fun notifyBatchFinished() {
+        // 纯分段批次只走一次收尾；混合批次按原流程提醒普通任务，
+        // 已成功的分段任务额外汇为一条，不按子段弹窗。
+        val groupsOnly = groupedNotices.onlyGroups()
+        val grouped = groupedNotices.take(if (groupsOnly) batchStats.failed else 0)
+        if (grouped != null) {
+            val message = when {
+                grouped.failed > 0 -> getString(R.string.text_download_some_failed, grouped.failed)
+                grouped.count == 1 -> getString(R.string.text_download_success, grouped.title)
+                else -> getString(R.string.text_serial_jobs_complete, grouped.count)
+            }
+            if (groupsOnly) notifier.notifyExit(message, grouped.failed)
+            else notifier.notifyGroupedCompletion(message)
+        }
+        if (groupsOnly) {
+            // 仅暂停或删除且没有成品时静默结束。
+            exitMessage = getString(R.string.text_download_service_exit)
+        } else if (batchStats.failed > 0) {
+            exitMessage = getString(R.string.text_download_some_failed, batchStats.failed)
+            // 反馈 #468：有失败才补发有声提醒。
+            notifier.notifyBatchFailure(exitMessage!!)
+        } else {
+            exitMessage = getString(R.string.text_download_all_complete)
+        }
     }
 
     /**
@@ -741,31 +768,40 @@ class DownloadService : Service() {
         } catch (t: Throwable) {
             Logu.w("DownloadService", "切换下载通知状态失败：${t.message}")
         }
-        if (enabled && batchRunning) {
+        if (enabled && currentBatch != null) {
             notifier.startNotifyProgress()
         }
     }
 
-    private fun sequentialDownload() {
-        while (started) {
-            val section_tmp = DownloadRepository.getFirst()
-            if (section_tmp == null)
-                break
-
-            section = section_tmp
+    private fun sequentialDownload(): BatchResult {
+        while (batchActive) {
+            val next = DownloadRepository.getFirst() ?: return BatchResult.DRAINED
+            if (!batchActive) break
+            section = next
             // 串行模式：遇到失败即停止，剩余任务保持排队，可再次启动续传
-            if (!runDownloadSection(section!!))
-                break
+            if (!runDownloadSection(next)) return BatchResult.HALTED
+        }
+        return BatchResult.HALTED
+    }
+
+    private fun parallelDownload(parallelCount: Int): BatchResult {
+        val activeCount = java.util.concurrent.atomic.AtomicInteger(0)
+        try {
+            return dispatchParallel(parallelCount, activeCount)
+        } finally {
+            // 异常退出或实例销毁也必须等旧写者放手，才能让 batchQueue 交给下一批恢复。
+            while (activeCount.get() > 0) {
+                try { Thread.sleep(300) } catch (_: InterruptedException) { }
+            }
         }
     }
 
-    private fun parallelDownload(parallelCount: Int) {
+    private fun dispatchParallel(parallelCount: Int, activeCount: java.util.concurrent.atomic.AtomicInteger): BatchResult {
         val semaphore = java.util.concurrent.Semaphore(parallelCount)
-        val activeCount = java.util.concurrent.atomic.AtomicInteger(0)
         // 快速暂停再恢复会把旧 worker 尚未退出的任务重置为 none；不允许同一父任务有两个写者。
         val groupWorkers = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Long, Boolean>())
 
-        while (started) {
+        while (batchActive) {
             // 等待一个空闲槽位
             try {
                 semaphore.acquire()
@@ -773,17 +809,18 @@ class DownloadService : Service() {
                 break
             }
 
-            if (!started) {
+            if (!batchActive) {
                 semaphore.release()
                 break
             }
 
             val sectionToProcess = DownloadRepository.getFirst()
+            if (!batchActive) break
             if (sectionToProcess == null) {
                 // 没有可下载的任务了
                 semaphore.release()
                 if (activeCount.get() == 0)
-                    break  // 无任务且无活跃下载，真正结束
+                    return BatchResult.DRAINED  // 查空且无活跃下载，退出前还要检查有没有新唤醒。
                 // 还有活跃下载在跑，等待后再试（允许新加入的任务被拾取）
                 try {
                     Thread.sleep(500)
@@ -808,15 +845,12 @@ class DownloadService : Service() {
             if (sectionToProcess.partCount == 0) DownloadRepository.setState(sectionToProcess.id, "downloading")
             setDownloadProgress(sectionToProcess.id, 0f, getString(R.string.text_download_preparing))
 
-            activeCount.incrementAndGet()
-            activeDownloadsCount = activeCount.get()
-
             section = sectionToProcess
             state = getString(R.string.text_download_preparing)
             percent = 0f
 
             val taskSection = sectionToProcess
-            CenterThreadPool.run {
+            val worker = Runnable {
                 try {
                     // 单个任务失败不会中止整个批次，其余任务继续下载
                     runDownloadSection(taskSection)
@@ -828,20 +862,20 @@ class DownloadService : Service() {
                 } finally {
                     if (taskSection.partCount > 0) groupWorkers.remove(taskSection.id)
                     val remaining = activeCount.decrementAndGet()
-                    activeDownloadsCount = remaining
+                    if (batchActive) activeDownloadsCount = remaining
                     semaphore.release()
                     refreshDownloadList()
                 }
             }
-        }
-
-        // 等待所有活跃下载完成
-        while (activeCount.get() > 0 && started) {
+            activeDownloadsCount = activeCount.incrementAndGet()
             try {
-                Thread.sleep(300)
-            } catch (ignored: InterruptedException) {
+                CenterThreadPool.run(worker)
+            } catch (e: Throwable) {
+                activeCount.decrementAndGet()
+                throw e
             }
         }
+        return BatchResult.HALTED
     }
 
     /**
@@ -867,7 +901,8 @@ class DownloadService : Service() {
             // （成功 / 失败已落库 / 用户暂停）就别再让它指向自己。否则服务随后被销毁时，
             // onDestroy 会把这条**已经失败**的任务复位成 "none"，下次启动又被自动重跑——
             // 用户看到的就是「永远失败的重试」。
-            if (section?.id == downloadSection.id) section = null
+            // 旧 Service 可能晚于新批次的启动才退出；它不能再清掉新批次的共享 section。
+            if (batchActive && section?.id == downloadSection.id) section = null
         }
     }
 
@@ -890,7 +925,7 @@ class DownloadService : Service() {
                     return next
                 }
                 val result = SerialPageRunner.run(first, active = { page ->
-                    started && !isPaused(page.id) && SerialPageQueue.markActive(page)
+                    batchActive && !isPaused(page.id) && SerialPageQueue.markActive(page)
                 }, transfer = { page ->
                     downloadSection = page
                     section = page
@@ -918,7 +953,7 @@ class DownloadService : Service() {
                     SerialPageRunner.Result.FAILED -> false
                     SerialPageRunner.Result.STOPPED -> {
                         DownloadProgressStore.nextPage(first.id)
-                        if (!started && !isPaused(first.id)) SerialPageQueue.endActive(first.id, "none")
+                        if (!batchActive && !isPaused(first.id)) SerialPageQueue.endActive(first.id, "none")
                         return true // 暂停和删除均不算下载失败。
                     }
                 }
@@ -1035,6 +1070,33 @@ class DownloadService : Service() {
      * 处理单个视频的下载流程，返回是否成功
      */
     private fun processDownloadSection(downloadSection: DownloadSection, onNetworkFailure: () -> Unit = {}): Boolean {
+        // 固定本次执行目录。旧队列缺少元数据时只向新身份目录恢复，不认领无主成品；
+        // 分段目录由 SerialPageQueue 在事务内准备，不能在撤销之后擅自重建。
+        val targetDir = try {
+            with(downloadSection) {
+                val folder = peekPath()
+                when {
+                    DownloadPathResolver.owns(folder, aid, cid) -> folder
+                    partCount > 0 -> null
+                    type == DownloadPathSpec.TASK_VIDEO_SINGLE ->
+                        DownloadPathResolver.prepareSingle(title, aid, cid, qn, downloadType)
+                    type == DownloadPathSpec.TASK_VIDEO_MULTI ->
+                        DownloadPathResolver.preparePage(title, child, aid, cid, qn, downloadType)
+                    else -> null
+                }
+            }
+        } catch (e: Exception) {
+            Logu.e("DownloadService", "准备缓存目录失败：${e.message}")
+            null
+        } ?: run {
+            exitCode = DownloadPathSpec.ERR_FILE
+            return false
+        }
+        fun stillOwned(): Boolean {
+            if (DownloadPathResolver.owns(targetDir, downloadSection.aid, downloadSection.cid)) return true
+            exitCode = DownloadPathSpec.ERR_FILE
+            return false
+        }
         val url_video: String
         val url_danmaku: String
         var selectedAudioResumeTag: String? = null
@@ -1104,10 +1166,8 @@ class DownloadService : Service() {
             url_danmaku = data.danmakuUrl
 
             // 保存画质列表到元数据文件
-            val downloadPath = downloadSection.getPath()
-            if (downloadPath != null && downloadPath.exists()) {
-                DownloadRepository.updateVideoMetaQualityLists(downloadPath, data.qnStrList, data.qnValueList)
-            }
+            if (!stillOwned()) return false
+            DownloadRepository.updateVideoMetaQualityLists(targetDir, data.qnStrList, data.qnValueList)
         } catch (e: JSONException) {
             // 87008：充电专属视频拿不到播放地址。智能缓存的自动任务直接跳过本视频
             // （记 7 天跳过、删任务与残留、不弹失败提示），返回 true 让串行队列继续取下一个；
@@ -1167,8 +1227,7 @@ class DownloadService : Service() {
         // 空间不足时每一片都写失败，随后回退成「整文件清空重下」——同一份空间再写一遍，
         // 几乎必然再失败，白丢已经下好的进度。这里在动手前挡一次。
         // usableSpace 为 0 说明目录不可用/未知，不在这里判（后面的写失败会给出具体原因）。
-        val targetDir = downloadSection.getPath()
-        if (plannedTotal > 0 && targetDir != null) {
+        if (plannedTotal > 0) {
             val usableBytes = targetDir.usableSpace
             // 留 10% + 32 MB 余量：合流要 .tmp/.bak 双份，块对齐也会多吃一点。
             val requiredBytes = plannedTotal + plannedTotal / 10 + 32L * 1024 * 1024
@@ -1213,9 +1272,10 @@ class DownloadService : Service() {
             var file_sign: File? = null
             var result: Int
 
+            if (!stillOwned()) return false
             when (downloadSection.type) {
                 DownloadPathSpec.TASK_VIDEO_SINGLE -> {
-                    val path_single = downloadSection.getPath()
+                    val path_single = targetDir
 
                     file_sign = File(path_single, DownloadPathSpec.FILE_DOWNLOADING)
                     if (!file_sign.exists() && !file_sign.createNewFile()) {
@@ -1242,7 +1302,7 @@ class DownloadService : Service() {
                             exitCode = result
                             return false
                         }
-                        if (!replaceTempOrFail(audioTmp, File(path_single, DownloadPathSpec.FILE_AUDIO))) return false
+                        if (!replaceTempOrFail(audioTmp, File(path_single, DownloadPathSpec.FILE_AUDIO), downloadSection.aid, downloadSection.cid)) return false
                     } else if (useDash) {
                         // DASH：视频流与音频流依次下完，进度按「已下字节 / 预算字节」走，
                         // 不再按阶段权重摊派（视频/音频大小在 processDownloadSection 开头探测）。
@@ -1269,11 +1329,11 @@ class DownloadService : Service() {
                         }
                         val videoFinal = File(path_single, DownloadPathSpec.FILE_VIDEO)
                         val audioFinal = File(path_single, DownloadPathSpec.FILE_AUDIO)
-                        if (!replaceDashPairOrFail(videoTmp, videoFinal, audioTmp, audioFinal)) return false
+                        if (!replaceDashPairOrFail(videoTmp, videoFinal, audioTmp, audioFinal, downloadSection.aid, downloadSection.cid)) return false
                         // 合并阶段只做容器重封装，几秒内完成，期间不响应暂停；但服务停止（started=false）要中止。
                         // 合并失败/跳过时双文件仍可正常播放，下载照常算成功。
                         if (isPaused(downloadSection.id)) return false
-                        if (mergeDashPair(downloadSection.id, videoFinal, audioFinal) == MediaMerger.RESULT_STOPPED) return false
+                        if (mergeDashPair(downloadSection.id, videoFinal, audioFinal, downloadSection.aid, downloadSection.cid) == MediaMerger.RESULT_STOPPED) return false
                     } else {
                         // MP4格式或无音轨DASH：直接下载单个文件（音视频已合并/无音轨）
                         // 多段 durl 时由 downFileOrSegments 逐段下载再拼接（#87/#90）
@@ -1285,7 +1345,7 @@ class DownloadService : Service() {
                             exitCode = result
                             return false
                         }
-                        if (!replaceTempOrFail(videoTmp, File(path_single, DownloadPathSpec.FILE_VIDEO))) return false
+                        if (!replaceTempOrFail(videoTmp, File(path_single, DownloadPathSpec.FILE_VIDEO), downloadSection.aid, downloadSection.cid)) return false
                         // 清理旧 DASH 音频残留：从 DASH（video.mp4+audio.m4a）切换到普通 MP4 时，
                         // 旧的 audio.m4a 不会随新下载被覆盖，残留会导致播放器误判双文件、旧音频继续播放
                         val staleAudio = File(path_single, DownloadPathSpec.FILE_AUDIO)
@@ -1293,13 +1353,8 @@ class DownloadService : Service() {
                     }
                 }
                 DownloadPathSpec.TASK_VIDEO_MULTI -> {
-                    val path_page = downloadSection.getPath()
+                    val path_page = targetDir
                     val path_parent = path_page.parentFile
-
-                    if (!path_page.exists() && !path_page.mkdirs()) {
-                        exitCode = DownloadPathSpec.ERR_FILE
-                        return false
-                    }
 
                     file_sign = File(path_page, DownloadPathSpec.FILE_DOWNLOADING)
                     if (!file_sign.exists() && !file_sign.createNewFile()) {
@@ -1327,7 +1382,7 @@ class DownloadService : Service() {
                             exitCode = result
                             return false
                         }
-                        if (!replaceTempOrFail(audioTmp, File(path_page, DownloadPathSpec.FILE_AUDIO))) return false
+                        if (!replaceTempOrFail(audioTmp, File(path_page, DownloadPathSpec.FILE_AUDIO), downloadSection.aid, downloadSection.cid)) return false
                     } else if (useDash) {
                         // DASH：视频流与音频流依次下完，进度按「已下字节 / 预算字节」走，
                         // 不再按阶段权重摊派（视频/音频大小在 processDownloadSection 开头探测）。
@@ -1356,11 +1411,11 @@ class DownloadService : Service() {
                         }
                         val videoFinal = File(path_page, DownloadPathSpec.FILE_VIDEO)
                         val audioFinal = File(path_page, DownloadPathSpec.FILE_AUDIO)
-                        if (!replaceDashPairOrFail(videoTmp, videoFinal, audioTmp, audioFinal)) return false
+                        if (!replaceDashPairOrFail(videoTmp, videoFinal, audioTmp, audioFinal, downloadSection.aid, downloadSection.cid)) return false
                         // 合并阶段只做容器重封装，几秒内完成，期间不响应暂停；但服务停止（started=false）要中止。
                         // 合并失败/跳过时双文件仍可正常播放，下载照常算成功。
                         if (isPaused(downloadSection.id)) return false
-                        if (mergeDashPair(downloadSection.id, videoFinal, audioFinal) == MediaMerger.RESULT_STOPPED) return false
+                        if (mergeDashPair(downloadSection.id, videoFinal, audioFinal, downloadSection.aid, downloadSection.cid) == MediaMerger.RESULT_STOPPED) return false
                     } else {
                         // MP4格式或无音轨DASH：直接下载单个文件（音视频已合并/无音轨）
                         // 多段 durl 时由 downFileOrSegments 逐段下载再拼接（#87/#90）
@@ -1373,7 +1428,7 @@ class DownloadService : Service() {
                             exitCode = result
                             return false
                         }
-                        if (!replaceTempOrFail(videoTmp, File(path_page, DownloadPathSpec.FILE_VIDEO))) return false
+                        if (!replaceTempOrFail(videoTmp, File(path_page, DownloadPathSpec.FILE_VIDEO), downloadSection.aid, downloadSection.cid)) return false
                         // 清理旧 DASH 音频残留：从 DASH（video.mp4+audio.m4a）切换到普通 MP4 时，
                         // 旧的 audio.m4a 不会随新下载被覆盖，残留会导致播放器误判双文件、旧音频继续播放
                         val staleAudio = File(path_page, DownloadPathSpec.FILE_AUDIO)
@@ -1382,6 +1437,7 @@ class DownloadService : Service() {
                 }
             }
 
+            if (!stillOwned()) return false
             // 数据部分全部下完：进度顶到 100%（此后的合并/替换不再占进度区间）
             finishAllProgress(downloadSection.id, getString(R.string.text_update_download_complete))
 
@@ -1422,15 +1478,15 @@ class DownloadService : Service() {
      * （recordFailure / setState "error" / exitMessage）统一由 runDownloadSection 处理，
      * 这里不要重复设置，也不要用共享的 section 字段去猜当前任务。
      */
-    private fun replaceTempOrFail(tmpFile: File, finalFile: File): Boolean {
-        if (safeReplaceTemp(tmpFile, finalFile)) return true
+    private fun replaceTempOrFail(tmpFile: File, finalFile: File, aid: Long, cid: Long): Boolean {
+        if (safeReplaceTemp(tmpFile, finalFile, expectedAid = aid, expectedCid = cid)) return true
         exitCode = DownloadPathSpec.ERR_FILE
         return false
     }
 
     /** [replaceDashPair] 的调用方包装，语义同 [replaceTempOrFail]。 */
-    private fun replaceDashPairOrFail(videoTmp: File, videoFinal: File, audioTmp: File, audioFinal: File): Boolean {
-        if (replaceDashPair(videoTmp, videoFinal, audioTmp, audioFinal)) return true
+    private fun replaceDashPairOrFail(videoTmp: File, videoFinal: File, audioTmp: File, audioFinal: File, aid: Long, cid: Long): Boolean {
+        if (replaceDashPair(videoTmp, videoFinal, audioTmp, audioFinal, aid, cid)) return true
         exitCode = DownloadPathSpec.ERR_FILE
         return false
     }
@@ -1445,7 +1501,7 @@ class DownloadService : Service() {
      * @return [MediaMerger.RESULT_OK] 合并成功；[MediaMerger.RESULT_STOPPED] 服务停止导致中止，
      *         调用方应按"下载未完成"处理；其它值表示没合并，调用方继续走成功收尾
      */
-    private fun mergeDashPair(sectionId: Long, videoFile: File, audioFile: File): Int {
+    private fun mergeDashPair(sectionId: Long, videoFile: File, audioFile: File, aid: Long, cid: Long): Int {
         if (!videoFile.isFile || !audioFile.isFile) {
             Logu.w("DownloadService", "DASH 合并跳过：成品缺失（video=${videoFile.exists()} audio=${audioFile.exists()}）")
             return MediaMerger.RESULT_FAILED
@@ -1463,15 +1519,15 @@ class DownloadService : Service() {
             mergedFile = mergedTmp,
             // 进度已到 100%，合并阶段不再推进进度条
             onProgress = { _ -> },
-            // 合并只做容器重封装，不响应暂停；服务被销毁（started=false）时必须停手
-            shouldStop = { !started }
+            // 合并只做容器重封装，不响应暂停；本实例被销毁时必须停手。
+            shouldStop = { !batchActive }
         )
         val cost = System.currentTimeMillis() - mergeStartAt
         if (result != MediaMerger.RESULT_OK) {
             Logu.w("DownloadService", "DASH 合并未完成（result=$result，耗时${cost}ms），保留双文件")
             return result
         }
-        if (!safeReplaceTemp(mergedTmp, videoFile)) {
+        if (!safeReplaceTemp(mergedTmp, videoFile, expectedAid = aid, expectedCid = cid)) {
             Logu.e("DownloadService", "DASH 合并产物替换失败，保留双文件")
             return MediaMerger.RESULT_FAILED
         }
@@ -1485,7 +1541,7 @@ class DownloadService : Service() {
         setServiceState = { state = it },
         setDownloadState = { id, value -> setDownloadState(id, value) },
         setExitCode = { exitCode = it },
-        canFetchSegments = { id -> started && !isPaused(id) },
+        canFetchSegments = { id -> batchActive && !isPaused(id) },
         reconnectBudget = { id -> reconnectBudgets[id] },
         downloadFile = { url, file, budget -> downFile(url, file, taskBudget = budget) }
     )
@@ -1547,7 +1603,7 @@ class DownloadService : Service() {
         var lastResult = DownloadPathSpec.ERR_NETWORK
         for ((index, url) in candidates.withIndex()) {
             // 换线前先看服务是否还活着、用户有没有暂停：这两件事换哪条线都救不回来
-            if (!started) return DownloadPathSpec.ERR_UNKNOWN
+            if (!batchActive) return DownloadPathSpec.ERR_UNKNOWN
             if (sectionId > 0 && isPaused(sectionId)) return DownloadPathSpec.ERR_PAUSED
             if (index > 0) {
                 Logu.w("DownloadService", "下载失败，换备用线路重试（${index + 1}/${candidates.size}）：${file.name}")
@@ -1913,7 +1969,7 @@ class DownloadService : Service() {
         var waited = 0L
         while (waited < timeoutMs) {
             if (isPaused(sectionId)) return WaitOutcome.PAUSED
-            if (!started) return WaitOutcome.STOPPED
+            if (!batchActive) return WaitOutcome.STOPPED
             if (!sleepQuietly(DownloadReconnectPolicy.POLL_INTERVAL_MS)) return WaitOutcome.STOPPED
             waited += DownloadReconnectPolicy.POLL_INTERVAL_MS
             budget.addOfflineWait(DownloadReconnectPolicy.POLL_INTERVAL_MS)
@@ -1927,7 +1983,7 @@ class DownloadService : Service() {
         var slept = 0L
         while (slept < delayMs) {
             if (isPaused(sectionId)) return WaitOutcome.PAUSED
-            if (!started) return WaitOutcome.STOPPED
+            if (!batchActive) return WaitOutcome.STOPPED
             val step = minOf(DownloadReconnectPolicy.POLL_INTERVAL_MS, delayMs - slept)
             if (!sleepQuietly(step)) return WaitOutcome.STOPPED
             slept += step
@@ -1996,7 +2052,7 @@ class DownloadService : Service() {
                 response = httpSession.executeGet(url, client, headers, startBytes, knownTotal)
             } catch (e: IOException) {
                 Logu.e("DownloadService", "下载连接失败：${file.name}")
-                singleResult = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
+                singleResult = DownloadStreamTransfer.failureCode(batchActive, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
                 return singleResult
             }
             // 记下这次拿到的状态码：重连判定要知道失败在「没连上」还是「服务器明确拒绝」
@@ -2019,7 +2075,7 @@ class DownloadService : Service() {
                         response = httpSession.executeGet(url, client, headers, 0L, knownTotal)
                     } catch (e: IOException) {
                         Logu.e("DownloadService", "下载连接失败：${file.name}")
-                        singleResult = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
+                        singleResult = DownloadStreamTransfer.failureCode(batchActive, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
                         return singleResult
                     }
                     outcome.httpStatus = response.code()
@@ -2031,7 +2087,7 @@ class DownloadService : Service() {
                     recordFailReason(sectionId, getString(R.string.text_download_fail_http, response.code()))
                     if (httpSession.traffic.remainingMs() > 0) return ERR_LIMITED
                     if (SegmentDownloadPolicy.rejectStatus(response.code())) return ERR_REJECTED
-                    singleResult = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
+                    singleResult = DownloadStreamTransfer.failureCode(batchActive, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
                     return singleResult
                 }
                 val body = response.body()!!
@@ -2057,7 +2113,7 @@ class DownloadService : Service() {
                 body.byteStream().use { inputStream ->
                     FileOutputStream(file, startBytes > 0L).use { fos ->
                         val transfer = DownloadStreamTransfer.copy(inputStream, fos, effectiveTotalSize,
-                            isRunning = { started }, isPaused = { isPaused(sectionId) },
+                            isRunning = { batchActive }, isPaused = { isPaused(sectionId) },
                             onBytesWritten = { total, _ ->
                                 downloaded = total
                                 val update = progressGate.onBytesWritten(
@@ -2084,7 +2140,7 @@ class DownloadService : Service() {
         } catch (e: IOException) {
             // 网络读取失败由 copy() 返回 ERR_NETWORK；开文件/关闭异常保留已有失败及暂停语义。
             val errorCode = if (singleResult == DownloadPathSpec.NORMAL) DownloadPathSpec.ERR_FILE else singleResult
-            singleResult = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), errorCode)
+            singleResult = DownloadStreamTransfer.failureCode(batchActive, isPaused(sectionId), errorCode)
             Logu.e("DownloadService", "下载文件写入或关闭失败：${file.name}")
         }
         if (singleResult != DownloadPathSpec.NORMAL) {
@@ -2150,7 +2206,7 @@ class DownloadService : Service() {
                 recordFailReason(sectionId, getString(R.string.text_download_fail_http, code))
                 if (httpSession.traffic.remainingMs() > 0) ERR_LIMITED else DownloadPathSpec.ERR_NETWORK
             },
-            isRunning = { started }, isPaused = { isPaused(sectionId) },
+            isRunning = { batchActive }, isPaused = { isPaused(sectionId) },
             onProgress = { total, expected ->
                 val update = progressGate.onBytesWritten(total, expected, android.os.SystemClock.elapsedRealtime())
                 if (update != DownloadProgressMath.TransferProgressGate.Update.NONE) {
@@ -2224,7 +2280,7 @@ class DownloadService : Service() {
         // 上次把逐片进度落进续传存档的时刻与字节数（每 10 秒且有新写入时刷盘；暂停/退出/收尾仍立即落盘）
         var lastResumeFlush = 0L
         var lastFlushedBytes = 0L
-        while (completedSegments(threads) < segments && started && !shared.anyFailed.get() && !isPaused(sectionId)) {
+        while (completedSegments(threads) < segments && batchActive && !shared.anyFailed.get() && !isPaused(sectionId)) {
             // #786：单片迟迟未出字节并不等于整个下载停滞。其他分片仍在写入时，
             // 让慢分片继续走自身的请求超时和重试；整个下载无进度时仍取消在飞 Call 并回退。
             // 真实 Range / HTTP / 重试失败照旧处理，不能为保速度放宽完整性校验。
@@ -2258,7 +2314,7 @@ class DownloadService : Service() {
 
         // 没收齐就退出轮询（停滞 / 失败 / 暂停 / 服务销毁）：先把分片线程彻底停掉。
         // 用 cancel() 而不是干等：阻塞中的 socket 读只有取消能立刻打断。
-        val needAbort = stalled || shared.anyFailed.get() || !started || isPaused(sectionId)
+        val needAbort = stalled || shared.anyFailed.get() || !batchActive || isPaused(sectionId)
         if (needAbort) shared.abort()
 
         // 等待线程结束（带超时），避免遗留写盘。
@@ -2282,8 +2338,8 @@ class DownloadService : Service() {
             if (resumeTag != null) flushSegmentResume(file, resumeTag, totalSize, shared)
             return DownloadPathSpec.ERR_PAUSED
         }
-        // 服务销毁（onDestroy 置 started=false）时不必再走单连接重下
-        if (!started) {
+        // 本实例已销毁，不必再走单连接重下。
+        if (!batchActive) {
             if (resumeTag != null) flushSegmentResume(file, resumeTag, totalSize, shared)
             return DownloadPathSpec.ERR_UNKNOWN
         }
@@ -2321,7 +2377,7 @@ class DownloadService : Service() {
             return DownloadPathSpec.ERR_NETWORK
         }
 
-        val segResult = if (started) DownloadPathSpec.NORMAL else DownloadPathSpec.ERR_UNKNOWN
+        val segResult = if (batchActive) DownloadPathSpec.NORMAL else DownloadPathSpec.ERR_UNKNOWN
         // 分片全部写完：把这个文件的实际字节并进任务累计量
         if (segResult == DownloadPathSpec.NORMAL) {
             clearResumeRecord(file)
@@ -2409,7 +2465,7 @@ class DownloadService : Service() {
         val maxRounds = 64
         var attempts = 0
         var rounds = 0
-        while (attempts < limit && rounds < maxRounds && started && !shared.anyFailed.get() && !isPaused(sectionId) && !shared.aborted.get()) {
+        while (attempts < limit && rounds < maxRounds && batchActive && !shared.anyFailed.get() && !isPaused(sectionId) && !shared.aborted.get()) {
             rounds++
             if (httpSession.traffic.remainingMs() > 0) {
                 shared.limited.set(true)
@@ -2466,7 +2522,7 @@ class DownloadService : Service() {
                     resp.body()!!.byteStream().use { inputStream ->
                         java.io.RandomAccessFile(file, "rw").use { rafInner ->
                             rafInner.seek(from)
-                            while (written < expectLen && started && !isPaused(sectionId) && !shared.aborted.get()) {
+                            while (written < expectLen && batchActive && !isPaused(sectionId) && !shared.aborted.get()) {
                                 val read = inputStream.read(buffer)
                                 if (read == -1) break
                                 // 只写本片范围内的字节：服务端若超出 Range 多发了数据，
@@ -2485,7 +2541,7 @@ class DownloadService : Service() {
                         }
                     }
                 }
-                ok = started && written == expectLen && !shared.aborted.get()
+                ok = batchActive && written == expectLen && !shared.aborted.get()
             } catch (e: Exception) {
                 ok = false
                 // 分片失败原因必须留痕：不看日志的话，"服务端忽略 Range / 区间对不上"
@@ -2536,12 +2592,25 @@ class DownloadService : Service() {
         } catch (_: Throwable) {
         }
         foregrounded = false
+        toastTimer?.cancel()
+        toastTimer = null
+        notifier.stopNotifyProgress()
 
-        started = false
-        batchRunning = false
+        // 正常收尾已释放本批次。此时即使下一个 start 尚未收到 onStartCommand，
+        // 也不能再动进程共享的 started、section 和进度。
+        synchronized(Companion) {
+            val interrupted = currentBatch
+            currentBatch = null
+            if (batches.destroy(interrupted)) clearBatchState()
+        }
+        super.onDestroy()
+    }
+
+    /** 只由成功取得退出权的主线程调用，在下一次 onStartCommand 之前完成共享状态清理。 */
+    private fun clearBatchState() {
         percent = -1f
         state = null
-        getDownloadProgressMap().let { it.clear() }
+        getDownloadProgressMap().clear()
         // 收尾通知要不要响取决于本批次失败了几条（反馈 #468）：必须在这里先取走，
         // 下一行就把统计清零了，等 notifyExit 时已经读不到。
         val failCount = batchStats.failed
@@ -2549,44 +2618,26 @@ class DownloadService : Service() {
         DownloadProgressStore.resetBatchState()
         activeDownloadsCount = 0
 
-        toastTimer?.cancel()
-        toastTimer = null
-
-        notifyTimer?.cancel()
-        notifyTimer = null
-
-        if (exitMessage == null)
-            exitMessage = getString(R.string.text_download_service_exit)
-
         Logu.d("退出下载服务")
-        if (section != null) {
-            val id = section!!.id
-            val folder = if (section!!.partCount > 0) section!!.peekPath() else section!!.getPath()
-            section = null
-
-            // 捕获旧服务这次销毁的状态；分段汇总已由批次出口负责，回收/暂停不再补发。
-            val regularExit = !groupedNotices.onlyGroups()
-            CenterThreadPool.run {
-                if (regularExit) notifier.notifyExit(exitMessage!!, failCount)
-                if (exitCode != DownloadPathSpec.NORMAL) {
-                    // 只有仍在「下载中」的行才复位成 none 等下次续跑（26.12.10）。
-                    // 已经落库成 "error" 的行不能再复位：并行批次里 `section` 是共享字段，
-                    // 残留的失败任务被复位后，下次启动又被自动重跑——用户看到的就是
-                    // 「永远失败的重试」。暂停的行同理，保持用户的选择。
-                    if (DownloadRepository.getState(id) == "downloading") {
-                        DownloadRepository.setState(id, "none")
-                    }
-                    // 注意：这里绝不能删整个任务目录。单 P 任务的目录（FileUtil.getVideoDownloadPath(title, null)）
-                    // 就是 <下载根>/<标题> 本身，递归删除会把上一次成功下载好的视频/音频/封面/弹幕一起清掉，
-                    // 属于真实数据丢失。批次非正常结束（服务被回收、用户停止、中途出错）时只摘掉
-                    // .DOWNLOADING 标记（否则详情页会一直弹「已在下载队列」），成品一律保留。
-                    // 半成品（video_new.mp4 / audio_new.m4a / *.resume / 多段分片）也保留，下次接着下（#250/#252/#253）。
-                    cleanFailedResidue(folder)
+        val interrupted = section ?: return
+        section = null
+        val abnormal = exitCode != DownloadPathSpec.NORMAL
+        // 旧调度器及并行写者退出后再清理，下一批的恢复在此之后；主线程不等写者，也不查库或读目录。
+        batchQueue.execute {
+            if (abnormal) {
+                val id = interrupted.id
+                // 只复位仍在「下载中」的行，绝不重跑已失败或暂停的任务。
+                if (DownloadRepository.getState(id) == "downloading") {
+                    DownloadRepository.setState(id, "none")
                 }
-                refreshDownloadList()
+                // 只摘掉 .DOWNLOADING 标记，不能删整个任务目录：上次成品和可续传的半成品都要保留。
+                cleanFailedResidue(if (interrupted.partCount > 0) interrupted.peekPath() else interrupted.getPath())
             }
+            refreshDownloadList()
         }
-
-        super.onDestroy()
+        // notifyExit 会撤掉共用的前台通知，不能留给异步清理线程跨批次撤销。
+        if (!groupedNotices.onlyGroups()) {
+            notifier.notifyExit(exitMessage ?: getString(R.string.text_download_service_exit), failCount)
+        }
     }
 }

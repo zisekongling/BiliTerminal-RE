@@ -39,8 +39,7 @@ object CacheDeletePlan {
     /**
      * [execute] / [judge] 的结果。
      *
-     * [existed] 与 [deleted] 都按「候选目录」计数：同一部视频可能有多个候选目录（媒体文件反推的
-     * 一个 + 按标题拼的一个），全部删掉才算真的清干净。
+     * [existed] 与 [deleted] 按目录计数。有媒体路径时只选择它所在的条目。
      */
     data class Result(
         val outcome: Outcome,
@@ -60,9 +59,8 @@ object CacheDeletePlan {
     data class Message(val resId: Int, val arg: String? = null)
 
     /**
-     * 这部视频可能的落盘目录（按可信度排序、已去重），见 [CachePathResolver.videoDirCandidates]。
-     *
-     * 只做字符串层面的候选，不判断是否真的存在——要不要删由 [execute] 看 `isDirectory` 决定。
+     * 媒体路径来自实际扫描。即使路径已失效，也不能再按标题猜测并删除另一份同名缓存。
+     * 仅缺少媒体路径的旧条目沿用标题候选，且候选必须是根下的一级目录。
      */
     @JvmStatic
     @JvmOverloads
@@ -70,9 +68,15 @@ object CacheDeletePlan {
         rootPath: String?,
         title: String?,
         mediaFilePath: String? = null
-    ): List<File> = CachePathResolver
-        .videoDirCandidates(rootPath, title, mediaFilePath)
-        .map { File(it) }
+    ): List<File> {
+        if (!mediaFilePath.isNullOrEmpty()) {
+            val dir = CachePathResolver.directChildOf(rootPath, mediaFilePath) ?: return emptyList()
+            return listOf(File(dir))
+        }
+        return CachePathResolver.videoDirCandidates(rootPath, title)
+            .filter { CachePathResolver.directChildOf(rootPath, it) == it }
+            .map { File(it) }
+    }
 
     /**
      * 按真实情况判定结局（纯函数，不碰文件系统，单测直接喂数字）。
@@ -95,8 +99,7 @@ object CacheDeletePlan {
     /**
      * 真的把这部视频的缓存目录删掉，并把结果**如实**返回。
      *
-     * 不切线程、不弹提示、不碰列表：这些由调用方按自己的节奏做。删一个候选失败也继续删其它候选
-     * ——同一部视频常常同时存在清洗前 / 后的两份老目录，剩一份没删干净就提示没删干净。
+     * 不切线程、不弹提示、不碰列表：这些由调用方按自己的节奏做。
      *
      * @param rootPath      缓存根目录（`FileUtil.getVideoDownloadPath().path`；必须与扫描条目时用的同一个根）
      * @param title         标题（缓存列表里就是磁盘目录名）

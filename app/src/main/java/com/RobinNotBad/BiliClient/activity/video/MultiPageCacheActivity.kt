@@ -189,7 +189,7 @@ class MultiPageCacheActivity : BaseActivity() {
                 for (index in names.indices) {
                     val cid = cids.getOrNull(index) ?: 0L
                     if (cid <= 0L) continue
-                    val downloaded = BangumiCacheDownloadIndex.isDownloaded(title, names[index])
+                    val downloaded = BangumiCacheDownloadIndex.isDownloaded(title, names[index], info.aid, cid)
                     labels[index] = when {
                         // 记过号的页优先当「没下过」：不画状态字、勾得动（文件还在，重下会覆盖）
                         downloaded && cid in cleared -> null
@@ -239,7 +239,7 @@ class MultiPageCacheActivity : BaseActivity() {
             // 入队交给下载服务：它在后台线程里做去重、建目录、写标记，最后给一条汇总提示并开跑，
             // 页面这边不等（与番剧缓存页同口径）
             DownloadService.startDownloadMultiPage(
-                info.aid, info.title, info.cover, qn, pages, childNames.toList(), onlyAudio
+                info.aid, info.title, info.cover, qn, pages, childNames.toList(), onlyAudio, info.cids.toList()
             )
             // 入队成功就撤销这些页的「已清状态」记号：清一次只解锁一次，
             // 下回再进页面按磁盘的真实状态画（与番剧缓存页 BangumiCacheClearStore.restore 同口径）

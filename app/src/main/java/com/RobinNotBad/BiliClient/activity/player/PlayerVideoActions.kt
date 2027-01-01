@@ -370,7 +370,8 @@ private fun PlayerActivity.startDownloadCurrentVideo() {
     val targetCid = cid
     val parentTitle = playerTitleRaw.ifBlank { "av$targetAid" }
     val multiPage = hasMultiplePages()
-    val names = pagenames
+    val names = pagenames?.toList()
+    val pageIds = cids.orEmpty().toList()
     val pageIndex = currentPageIndex
     val childTitle = if (multiPage && names != null && pageIndex in names.indices) names[pageIndex] else ""
     // 按当前清晰度入队；没定过清晰度就用设置里的起播默认值，别拿 0 去请求（0 等于「最低」）
@@ -395,7 +396,7 @@ private fun PlayerActivity.startDownloadCurrentVideo() {
             // 分P/合集：带上父标题，落盘结构与详情页下载的多P目录一致
             // 播放页逐集下载也要记页序（与 PlayerApi 的多P入口同口径），否则这条链路下的合集
             // 没有 .page_order.json，缓存页只能按文件系统顺序排 —— 用户看到的就是「合集不按分P排序」
-            if (multiPage && names != null) PageOrderStore.remember(parentTitle, names)
+            if (multiPage && names != null) PageOrderStore.remember(parentTitle, names, targetAid, pageIds)
             DownloadService.startDownload(parentTitle, childTitle, targetAid, targetCid, cover, qn, "video", "")
         } else {
             DownloadService.startDownload(parentTitle, targetAid, targetCid, cover, qn, "video", "")

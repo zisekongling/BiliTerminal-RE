@@ -52,7 +52,6 @@ internal object SerialPageQueue {
                 !s.contains('/') && !s.contains('\\') && !s.contains('\u0000')
         require(safe(title) && pages.all { it.cid > 0 && safe(it.pageName) })
         val plan = pages.distinctBy { it.cid }
-        require(plan.distinctBy { it.pageName }.size == plan.size)
         val cids = plan.mapTo(HashSet()) { it.cid }
         var failedId: Long? = null
         db.rawQuery("SELECT title,cid,part_count,state,id FROM download WHERE aid=?", arrayOf(aid.toString())).use { c ->
@@ -89,11 +88,7 @@ internal object SerialPageQueue {
     /** 只为当下这一段建目录；和撤销任务共用数据库写事务，不会在撤销之后复建目录。 */
     fun prepare(section: DownloadSection): Boolean = transaction { db ->
         if (!activeIn(db, section)) return@transaction false
-        val dir = section.getPath()
-        if (!dir.isDirectory) throw IOException("下载目录不可用")
-        File(dir, DownloadPathSpec.FILE_DOWNLOADING).createNewFile()
-        File(dir, DownloadPathSpec.FILE_QUALITY).writeText(section.qn.toString())
-        DownloadRepository.saveVideoMeta(dir, section.child, section.aid, section.cid, section.qn, "video")
+        DownloadPathResolver.preparePage(section.title, section.child, section.aid, section.cid, section.qn, "video")
         true
     }
 
@@ -130,14 +125,16 @@ internal object SerialPageQueue {
     fun cancel(id: Long, abandonActive: (Long) -> Unit): Boolean {
         val pages = transaction { cancelIn(it, id, abandonActive) } ?: return true
         var clean = true
-        for (child in pages.second) {
-            val dir = com.RobinNotBad.BiliClient.util.FileUtil.getVideoDownloadPath(pages.first, child)
-            if (!SerialPageCleanup.clean(dir)) clean = false
+        for (page in pages.children) {
+            val dir = DownloadPathResolver.resolve(pages.title, page.pageName, pages.aid, page.cid)
+            if (DownloadPathResolver.owns(dir, pages.aid, page.cid) && !SerialPageCleanup.clean(dir)) clean = false
         }
         return clean
     }
 
-    internal fun cancelIn(db: SQLiteDatabase, id: Long, abandonActive: (Long) -> Unit): Pair<String, List<String>>? {
+    internal data class CancelledPages(val title: String, val aid: Long, val children: List<MultiPageCacheEntry>)
+
+    internal fun cancelIn(db: SQLiteDatabase, id: Long, abandonActive: (Long) -> Unit): CancelledPages? {
         val args = arrayOf(id.toString())
         val task = db.rawQuery("SELECT * FROM download WHERE id=? AND part_count>0", args).use {
             if (!it.moveToFirst()) return null
@@ -145,13 +142,13 @@ internal object SerialPageQueue {
         }
         if (task.state == "downloading") abandonActive(id)
         // 初始位置为 0 到 partCount-1。后移写到最大位置之后，只有轮到它时才移回游标。
-        val children = arrayListOf(task.child)
-        db.rawQuery("SELECT child FROM download_pages WHERE task_id=? AND position>=?",
+        val children = arrayListOf(MultiPageCacheEntry(task.cid, task.child))
+        db.rawQuery("SELECT cid,child FROM download_pages WHERE task_id=? AND position>=?",
             arrayOf(id.toString(), task.partCount.toString())).use {
-            while (it.moveToNext()) children.add(it.getString(0))
+            while (it.moveToNext()) children.add(MultiPageCacheEntry(it.getLong(0), it.getString(1)))
         }
         db.delete("download", "id=?", args)
-        return task.title to children
+        return CancelledPages(task.title, task.aid, children)
     }
 
     /** 成品替换且传输器确认成功才记凭据；暂停期间可以记住成品，但不得推进游标、删除任务或发通知。 */

@@ -22,7 +22,9 @@ class AudioLyricSwitchDeviceTest {
         val file = File.createTempFile("lyric-fixture-", ".m4a", ctx.cacheDir)
         val first = AudioTrack(title = "测试甲", localAudioPath = file.absolutePath)
         val missing = AudioTrack(title = "测试乙", localAudioPath = "${file.absolutePath}.missing")
-        val slot = AudioMultiQueueStore.createQueue("歌词隔离测试")
+        val result = AudioMultiQueueStore.createQueue("歌词隔离测试")
+        check(result is AudioQueueWriteResult.Success)
+        val slot = result.slot
         try {
             inst.context.assets.open("fixture_audio_start.m4a").use { input ->
                 file.outputStream().use { input.copyTo(it) }

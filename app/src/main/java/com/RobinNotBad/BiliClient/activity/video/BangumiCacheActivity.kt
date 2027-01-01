@@ -20,7 +20,7 @@ import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheClearStore
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheDownloadIndex
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheSeason
-import com.RobinNotBad.BiliClient.service.download.DownloadRepository
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -279,7 +279,8 @@ class BangumiCacheActivity : BaseActivity() {
             entry.queued = queued.contains(entry.episode.cid)
             entry.downloaded = !entry.queued && !cleared && BangumiCacheDownloadIndex.isDownloaded(
                 folderName,
-                BangumiCacheSeason.childNameOf(entry.episode, unknown)
+                BangumiCacheSeason.childNameOf(entry.episode, unknown),
+                entry.episode.aid, entry.episode.cid, pgc = true
             )
             // 非大会员：标着「会员」的集直接锁住——勾了也只会下到失败，
             // 不如当场说明白。大会员账号则全部放开（用户 26.11.15 的要求）。
@@ -458,11 +459,9 @@ class BangumiCacheActivity : BaseActivity() {
             for (target in targets) {
                 try {
                     val folderName = BangumiCacheSeason.seasonFolderName(target.bangumiTitle, target.seasonTitle)
-                    val entryDir = FileUtil.getVideoDownloadPath(folderName, null)
-                    if (!entryDir.exists() && !entryDir.mkdirs()) continue
                     val first = target.episodes.firstOrNull()
-                    DownloadRepository.saveEntryBangumi(
-                        entryDir,
+                    DownloadPathResolver.saveBangumiEntry(
+                        folderName,
                         target.mediaId,
                         first?.id ?: 0L,
                         first?.aid ?: 0L

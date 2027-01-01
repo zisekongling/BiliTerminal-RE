@@ -9,7 +9,6 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.VideoMetaManager
 import com.RobinNotBad.BiliClient.util.CacheCollectionOrder
 import com.RobinNotBad.BiliClient.util.CacheCollectionOrderStore
 
@@ -36,24 +35,17 @@ internal object CollectionCacheDownload {
                     MultiPageCacheEntry.childNameOf(info.pagenames.getOrNull(it).orEmpty(), it, fallback)
                 }
                 val multi = names.size > 1
-                val folder = FileUtil.getVideoDownloadPath(info.title, if (multi) names[page] else null)
-                val meta = VideoMetaManager.readMeta(folder)
-                // 同名稿不能覆盖另一个投稿或分 P 的缓存。
-                if ((meta.aid > 0 && meta.aid != target.aid) || (meta.cid > 0 && meta.cid != cid))
-                    return@submit CollectionCachePolicy.Outcome.FAILED
+                val folder = DownloadPathResolver.resolve(info.title, if (multi) names[page] else null, info.aid, cid)
                 val files = folder.list()?.toList()
                 if (!CacheMediaPolicy.isDownloading(files) && !VideoCacheClearStore.isCleared(cid)
                     && CollectionCachePolicy.meetsRequest(CacheMediaPolicy.pickMediaName(files), audioOnly))
                     return@submit CollectionCachePolicy.Outcome.SKIPPED
                 val outcome = if (multi) {
                     val result = DownloadEnqueueWork.enqueueMultiPageNow(info.aid, info.title,
-                        info.cover.orEmpty(), qn, listOf(MultiPageCacheEntry(cid, names[page])), names, audioOnly)
+                        info.cover.orEmpty(), qn, listOf(MultiPageCacheEntry(cid, names[page])), names, audioOnly, info.cids)
                     when {
                         result == null -> CollectionCachePolicy.Outcome.FAILED
-                        result.added > 0 -> {
-                            folder.parentFile?.let { DownloadRepository.saveEntryAid(it, info.aid) }
-                            CollectionCachePolicy.Outcome.ADDED
-                        }
+                        result.added > 0 -> CollectionCachePolicy.Outcome.ADDED
                         else -> CollectionCachePolicy.Outcome.SKIPPED
                     }
                 } else {

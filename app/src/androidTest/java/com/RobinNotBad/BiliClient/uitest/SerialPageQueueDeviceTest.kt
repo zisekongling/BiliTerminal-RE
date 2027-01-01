@@ -29,7 +29,8 @@ class SerialPageQueueDeviceTest {
             val abandoned = mutableListOf<Long>()
             val pages = SerialPageQueue.cancelIn(db, id) { abandoned.add(it) }!!
             assertEquals(listOf(id), abandoned)
-            assertEquals(setOf("P1", "P3", "P4"), pages.second.toSet())
+            assertEquals(77L, pages.aid)
+            assertEquals(mapOf(1L to "P1", 3L to "P3", 4L to "P4"), pages.children.associate { it.cid to it.pageName })
             assertNull(SerialPageQueue.cancelIn(db, id) { fail() })
             db.rawQuery("SELECT count(*) FROM download_pages", null).use {
                 assertTrue(it.moveToFirst())

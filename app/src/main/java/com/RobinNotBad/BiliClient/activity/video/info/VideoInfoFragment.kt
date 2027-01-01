@@ -80,6 +80,7 @@ import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CoinAmountPolicy
 import com.RobinNotBad.BiliClient.util.DetailEntryPrefs
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
@@ -1527,16 +1528,17 @@ class VideoInfoFragment : BaseFragment() {
     }
 
     private fun startDownloadFlow() {
-        val downPath = FileUtil.getVideoDownloadPath(videoInfo!!.title, null)
+        val video = videoInfo ?: return
+        val singlePage = video.pagenames.size == 1
+        val singleCid = video.cids.firstOrNull() ?: 0L
 
         // 反馈 #164：单 P 这里以前判「目录存不存在」。目录里只剩封面/一次失败的残留时也会说
         // 「已下载完成」，缓存页里却看不到这个视频——和 MultiPageActivity 的分 P 判定一起改成
         // 与缓存列表同一套判据（有成品才算已下载，正在下载才算排队，其余放行重下）。
-        val downNames = downPath.list()?.toList()
-        val singlePage = videoInfo!!.pagenames.size == 1
+        val downNames = if (singlePage) DownloadPathResolver.resolve(video.title, null, video.aid, singleCid)
+            .list()?.toList() else null
         // 26.12.10（K1）：被详情页长按清过状态的页当「没下过」——磁盘上的成品一个没删，
         // 但用户已经明确要重下，这里必须放行，否则长按清状态就没有意义了
-        val singleCid = videoInfo!!.cids.firstOrNull() ?: 0L
         val stateCleared = singlePage && VideoCacheClearStore.isCleared(singleCid)
         if (singlePage && !stateCleared &&
             (CacheMediaPolicy.isDownloading(downNames) || CacheMediaPolicy.isCachedFolder(downNames))

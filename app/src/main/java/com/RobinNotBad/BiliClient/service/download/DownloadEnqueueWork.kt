@@ -12,7 +12,6 @@ import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PageOrderStore
-import java.io.File
 
 /** 处理各种入口的入队与初始落盘；服务启动及生命周期仍由 DownloadService 负责。 */
 internal object DownloadEnqueueWork {
@@ -80,19 +79,14 @@ internal object DownloadEnqueueWork {
         try {
             val database = helper.writableDatabase
             val managed = automatic || batchOwner != null
-            val path_single = FileUtil.getVideoDownloadPath(title, null)
-            fun prepareFiles() {
-                path_single.mkdirs()
-                File(path_single, DownloadPathSpec.FILE_DOWNLOADING).createNewFile()
-                val qualityContent = if (DownloadPathSpec.TYPE_AUDIO_ONLY == downloadType)
-                    DownloadPathSpec.TYPE_AUDIO_ONLY else qn.toString()
-                File(path_single, DownloadPathSpec.FILE_QUALITY).writeText(qualityContent)
-                DownloadRepository.saveVideoMeta(path_single, title, aid, cid, qn, downloadType)
-            }
-
             var automaticId = -1L
             val added = database.enqueueIfAvailable(aid, cid, retryFailed = !managed) {
-                if (batchOwner != null && path_single.exists()) return@enqueueIfAvailable false
+                // 先锁定目录并回读元数据，再提交数据库行；写入失败时事务回滚，
+                // 不留下指向未知目录的任务。
+                if (managed) {
+                    if (!DownloadPathResolver.prepareNewSingle(title, aid, cid, qn, downloadType))
+                        return@enqueueIfAvailable false
+                } else DownloadPathResolver.prepareSingle(title, aid, cid, qn, downloadType)
                 database.execSQL(
                     "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
                     arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_SINGLE, "none", aid, cid, qn, title, "", GlideUtil.url(cover),
@@ -102,14 +96,11 @@ internal object DownloadEnqueueWork {
                     database.execSQL("UPDATE download SET batch_owner=? WHERE id=last_insert_rowid()",
                         arrayOf<Any>(batchOwner))
                 }
-                // 保持自动/账号批量入口原有的行为：准备文件失败时一起回滚入队。
-                if (managed) prepareFiles()
                 if (automatic) automaticId = android.database.DatabaseUtils.longForQuery(
                     database, "SELECT last_insert_rowid()", null)
                 true
             }
             if (!added) return SingleResult.SKIPPED
-            if (!managed) prepareFiles()
             if (automatic && !SmartCache.claim(automaticId, aid)) {
                 database.execSQL("delete from download where id=?", arrayOf<Any>(automaticId))
                 return null
@@ -131,6 +122,7 @@ internal object DownloadEnqueueWork {
                 database = helper.writableDatabase
 
                 val added = database.enqueueIfAvailable(aid, cid) {
+                    DownloadPathResolver.preparePage(parent, child, aid, cid, qn, downloadType)
                     database.execSQL(
                         "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
                         arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn, parent, child, GlideUtil.url(cover),
@@ -140,28 +132,6 @@ internal object DownloadEnqueueWork {
                 if (!added) {
                     MsgUtil.showMsg(BiliTerminal.context!!.getString(R.string.text_download_already_queued))
                     return@run
-                }
-
-                val path_page = FileUtil.getVideoDownloadPath(parent, child)
-                path_page.mkdirs()
-
-                val file_sign = File(path_page, DownloadPathSpec.FILE_DOWNLOADING)
-                if (!file_sign.exists())
-                    file_sign.createNewFile()
-
-                // 保存画质元数据
-                val qualityFile = File(path_page, DownloadPathSpec.FILE_QUALITY)
-                val qualityContent = if (DownloadPathSpec.TYPE_AUDIO_ONLY == downloadType) DownloadPathSpec.TYPE_AUDIO_ONLY else qn.toString()
-                qualityFile.writeText(qualityContent)
-
-                // 保存完整视频元数据到 .video_meta.json
-                DownloadRepository.saveVideoMeta(path_page, child, aid, cid, qn, downloadType)
-
-                // 合集条目目录（根/父）也留一份只带 aid 的元数据：缓存列表把整部合集当一个条目，
-                // 它的目录就是这个父目录，没有 aid 就跳不了视频详情。番剧分集的 aid 指向的是
-                // 「这一集」，拿去开投稿详情会落到不相干的页面，所以跳过。
-                if (DownloadPathSpec.TYPE_VIDEO_PGC != downloadType) {
-                    path_page.parentFile?.let { DownloadRepository.saveEntryAid(it, aid) }
                 }
 
                 val msg = if (DownloadPathSpec.TYPE_AUDIO_ONLY == downloadType) BiliTerminal.context!!.getString(R.string.text_download_added_audio) else BiliTerminal.context!!.getString(R.string.text_download_added)
@@ -219,6 +189,10 @@ internal object DownloadEnqueueWork {
                             context.getString(R.string.text_download_bangumi_episode_unknown)
                         )
                         val inserted = database.enqueueIfAvailable(episode.aid, episode.cid) {
+                            DownloadPathResolver.preparePage(
+                                folderName, child, episode.aid, episode.cid, qn,
+                                DownloadPathSpec.TYPE_VIDEO_PGC
+                            )
                             database.execSQL(
                                 "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url," +
                                         "epid,season_id,season_type) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -237,18 +211,6 @@ internal object DownloadEnqueueWork {
                             continue
                         }
 
-                        val path_page = FileUtil.getVideoDownloadPath(folderName, child)
-                        path_page.mkdirs()
-
-                        val file_sign = File(path_page, DownloadPathSpec.FILE_DOWNLOADING)
-                        if (!file_sign.exists()) file_sign.createNewFile()
-
-                        // 番剧只有 durl（音视频合一的 mp4）一条链路，画质标记就是 qn 本身
-                        File(path_page, DownloadPathSpec.FILE_QUALITY).writeText(qn.toString())
-                        DownloadRepository.saveVideoMeta(
-                            path_page, child, episode.aid, episode.cid, qn,
-                            DownloadPathSpec.TYPE_VIDEO_PGC
-                        )
                         added++
                     }
                 }
@@ -302,14 +264,15 @@ internal object DownloadEnqueueWork {
         qn: Int,
         pages: List<MultiPageCacheEntry>,
         pageNames: List<String>,
-        audioOnly: Boolean = false
+        audioOnly: Boolean,
+        pageIds: List<Long>
     ) {
         if (pages.isEmpty()) return
         CenterThreadPool.run {
             try {
                 val context = BiliTerminal.context!!
                 val result = enqueueMultiPageNow(
-                    aid, title, cover, qn, pages, pageNames, audioOnly
+                    aid, title, cover, qn, pages, pageNames, audioOnly, pageIds
                 ) ?: return@run
                 val added = result.added
                 val skipped = result.skipped
@@ -342,7 +305,8 @@ internal object DownloadEnqueueWork {
         qn: Int,
         pages: List<MultiPageCacheEntry>,
         pageNames: List<String>,
-        audioOnly: Boolean = false
+        audioOnly: Boolean = false,
+        pageIds: List<Long> = emptyList()
     ): MultiPageEnqueueResult? {
         if (pages.isEmpty()) return null
         val context = BiliTerminal.context ?: return null
@@ -353,12 +317,11 @@ internal object DownloadEnqueueWork {
 
             // 页序只记一次，且与「入队成功与否」无关：哪怕这一批全在队列里，
             // 老缓存补下载时也能用上（remember 内部只在页数 > 1 时写）
-            PageOrderStore.remember(title, pageNames)
+            PageOrderStore.remember(title, pageNames, aid, pageIds)
 
             // 纯音频与视频的 download_type / .quality 口径集中在 MultiPageCacheQuality，
             // 别在这里各写一份：扫描缓存目录的那一侧靠 .quality 里的字面量认纯音频
             val downloadType = MultiPageCacheQuality.downloadType(audioOnly)
-            val qualityContent = MultiPageCacheQuality.qualityFileContent(qn, audioOnly)
 
             var added = 0
             var skipped = 0
@@ -368,6 +331,8 @@ internal object DownloadEnqueueWork {
                 if (cid <= 0L) continue
                 val child = page.pageName
                 val inserted = database.enqueueIfAvailable(aid, cid) {
+                    // 先完成目录归属与元数据回读校验，再提交本页队列行。
+                    DownloadPathResolver.preparePage(title, child, aid, cid, qn, downloadType)
                     database.execSQL(
                         "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) " +
                                 "values(?,?,?,?,?,?,?,?,?,?)",
@@ -386,16 +351,6 @@ internal object DownloadEnqueueWork {
                     continue
                 }
 
-                val path_page = FileUtil.getVideoDownloadPath(title, child)
-                path_page.mkdirs()
-
-                val file_sign = File(path_page, DownloadPathSpec.FILE_DOWNLOADING)
-                if (!file_sign.exists()) file_sign.createNewFile()
-
-                File(path_page, DownloadPathSpec.FILE_QUALITY).writeText(qualityContent)
-                DownloadRepository.saveVideoMeta(
-                    path_page, child, aid, cid, qn, downloadType
-                )
                 added++
             }
             return MultiPageEnqueueResult(added, skipped)

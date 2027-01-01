@@ -233,7 +233,7 @@ internal object SmartCache {
         }
         val queued = rows.map { it.aid }.toSet()
         val candidates = cards.distinctBy { it.aid }.filter {
-            it.aid > 0 && it.aid !in queued && !FileUtil.isVideoCached(it.title) &&
+            it.aid > 0 && it.aid !in queued &&
                 System.currentTimeMillis() - records.getLong("skip:$owner:${it.aid}", 0) > 604800000L
         }
         // 每轮至多查五条详情，轮转避免列表头部的多 P 或失效稿件长期挡住后续视频。
@@ -242,7 +242,7 @@ internal object SmartCache {
             val card = candidates[cursor++]
             if (!active()) return
             val info = runCatching { VideoInfoApi.getVideoInfo(card.aid) }.getOrNull() ?: continue
-            if (info.cids.size != 1 || FileUtil.getVideoDownloadPath(info.title, null).exists()) continue
+            if (info.cids.size != 1 || DownloadPathResolver.resolve(info, 0).exists()) continue
             val type = if (P.getBoolean(K.SMART_AUDIO, false)) "audio_only" else "video"
             if (!active()) return
             if (DownloadEnqueueWork.enqueueSingleNow(info.title, info.aid, info.cids[0], info.cover,

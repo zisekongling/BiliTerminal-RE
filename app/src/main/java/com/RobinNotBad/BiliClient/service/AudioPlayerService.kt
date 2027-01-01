@@ -52,6 +52,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistTree
 import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchCachePolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchManager
 import com.RobinNotBad.BiliClient.player.audio.AudioQueueSlot
+import com.RobinNotBad.BiliClient.player.audio.AudioQueueWriteResult
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeCodec
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeRecord
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeStore
@@ -250,6 +251,9 @@ class AudioPlayerService : Service() {
                 pendingStartRequest = null
                 if (req != null) {
                     applyStartRequest(req)
+                } else if (activeTree == null && !_snapshot.value.active) {
+                    // 投递后、服务启动前目标队列已被删除。
+                    stopSelf(startId)
                 }
             }
             ACTION_TOGGLE -> togglePlayPause()
@@ -412,6 +416,12 @@ class AudioPlayerService : Service() {
     // ==================== 队列与虚拟合集控制 ====================
 
     private fun applyStartRequest(req: StartQueueRequest) {
+        val targetQueueId = req.queueId ?: currentQueueId.ifEmpty { AudioMultiQueueStore.activeQueueId() }
+        val existingSlot = AudioMultiQueueStore.getQueue(targetQueueId)
+        if (existingSlot == null || !AudioMultiQueueStore.setActiveQueueId(existingSlot.id)) {
+            if (activeTree == null && !_snapshot.value.active) stopSelf()
+            return
+        }
         // 停掉视频后台播放，避免双路声音叠放
         try {
             if (PlaybackService.isBackgroundPlaying()) {
@@ -420,17 +430,12 @@ class AudioPlayerService : Service() {
         } catch (_: Throwable) {
         }
 
-        val targetQueueId = req.queueId ?: currentQueueId.ifEmpty { AudioMultiQueueStore.activeQueueId() }
-        val existingSlot = AudioMultiQueueStore.getQueue(targetQueueId)
-        currentQueueId = existingSlot?.id ?: targetQueueId
+        currentQueueId = existingSlot.id
         currentQueueName = req.queueName?.takeIf { it.isNotBlank() }
-            ?: existingSlot?.name?.takeIf { it.isNotBlank() }
+            ?: existingSlot.name.takeIf { it.isNotBlank() }
             ?: req.source.title.ifEmpty { getString(R.string.audio_default_queue_name) }
-        AudioMultiQueueStore.setActiveQueueId(currentQueueId)
 
-        val savedMode = req.initialMode ?: existingSlot?.mode ?: PlayQueueMode.fromStorage(
-            SharedPreferencesUtil.getString(SettingsKeys.AUDIO_PLAY_MODE, PlayQueueMode.SEQUENTIAL.storageValue)
-        )
+        val savedMode = req.initialMode ?: existingSlot.mode
         val tree = AudioPlaylistTree(
             rootTracks = req.tracks,
             startIndex = req.startIndex,
@@ -452,7 +457,7 @@ class AudioPlayerService : Service() {
 
         activeTree = tree
         consecutiveFailures = 0
-        syncCurrentQueueToStore()
+        syncCurrentQueueToStore(startingQueue = true)
         publishTreeMeta(statusText = getString(R.string.audio_status_loading))
 
         val first = tree.current()
@@ -1282,20 +1287,29 @@ class AudioPlayerService : Service() {
 
     /** 多队列切换：先保存当前队列状态，再加载目标队列并从上次位置续播。 */
     fun switchQueue(queueId: String, autoPlay: Boolean = true): Boolean {
-        val slot = AudioMultiQueueStore.getQueue(queueId) ?: return false
         saveResumeNow()
         syncCurrentQueueToStore()
+        val slot = AudioMultiQueueStore.getQueue(queueId) ?: return false
+        if (!AudioMultiQueueStore.setActiveQueueId(slot.id)) return false
+        adoptQueue(slot, autoPlay)
+        return true
+    }
 
+    /** 接管已选定的槽位，不再保存旧树。删除/清空后不能走普通切换的离开保存。 */
+    private fun adoptQueue(slot: AudioQueueSlot, autoPlay: Boolean) {
+        // playTrack 会自动保存上一首断点，不能把旧曲目写入新来源。
+        currentTrackRef = null
         currentQueueId = slot.id
         currentQueueName = slot.name
-        AudioMultiQueueStore.setActiveQueueId(slot.id)
         favPagingToken.incrementAndGet()
 
         if (slot.tracks.isEmpty()) {
             playToken.incrementAndGet()
             releasePlayer()
+            PlaybackWakeLock.release()
+            abandonAudioFocus()
+            resumeOnFocusGain = false
             activeTree = null
-            currentTrackRef = null
             abLoop = AudioAbLoopPolicy.reset()
             lyricSession.select(null)
             updateSnapshot {
@@ -1324,8 +1338,9 @@ class AudioPlayerService : Service() {
                     queueRevision = it.queueRevision + 1
                 )
             }
+            syncMediaSession(forceMetadata = false)
             updateNotification(force = true)
-            return true
+            return
         }
 
         val startIdx = slot.currentIndex.coerceIn(0, slot.tracks.lastIndex)
@@ -1342,7 +1357,6 @@ class AudioPlayerService : Service() {
         if (first != null && autoPlay) {
             playTrack(first, 0L)
         }
-        return true
     }
 
     fun renameActiveOrTargetQueue(queueId: String, newName: String): Boolean {
@@ -1356,20 +1370,15 @@ class AudioPlayerService : Service() {
         return ok
     }
 
-    fun deleteTargetQueue(queueId: String): Boolean {
-        val deletingCurrent = queueId == currentQueueId
-        val ok = AudioMultiQueueStore.deleteQueue(queueId)
-        if (!ok) return false
-        if (deletingCurrent) {
-            val nextActive = AudioMultiQueueStore.getActiveQueue()
-            switchQueue(nextActive.id, autoPlay = nextActive.tracks.isNotEmpty())
+    private fun onQueueDeleted(queueId: String) {
+        if (queueId == currentQueueId) {
+            adoptQueue(AudioMultiQueueStore.getActiveQueue(), autoPlay = true)
         } else {
             updateSnapshot { it.copy(queueCount = AudioMultiQueueStore.listQueues().size, queueRevision = it.queueRevision + 1) }
         }
-        return true
     }
 
-    private fun syncCurrentQueueToStore() {
+    private fun syncCurrentQueueToStore(startingQueue: Boolean = false) {
         val tree = activeTree ?: return
         val qId = currentQueueId.ifEmpty { AudioMultiQueueStore.DEFAULT_QUEUE_ID }
         val qName = currentQueueName.ifEmpty { tree.source.title }
@@ -1379,7 +1388,8 @@ class AudioPlayerService : Service() {
             mode = tree.mode,
             tracks = tree.rootTracksSnapshot(),
             source = tree.source,
-            name = qName
+            name = qName,
+            startingQueue = startingQueue
         )
     }
 
@@ -1470,16 +1480,15 @@ class AudioPlayerService : Service() {
         val tree = activeTree
         if (tree == null) {
             // 服务尚未起播但队列页展示了本地持久化歌单：直接从多队列存储剔除
-            val slot = AudioMultiQueueStore.getQueue(currentQueueId) ?: AudioMultiQueueStore.getActiveQueue()
+            val slot = AudioMultiQueueStore.getQueue(currentQueueId) ?: return 0
             val remaining = slot.tracks.filterIndexed { idx, _ -> idx !in indices }
             val removed = slot.tracks.size - remaining.size
             if (removed > 0) {
-                AudioMultiQueueStore.saveQueue(
-                    slot.copy(
-                        tracks = remaining,
-                        currentIndex = if (remaining.isEmpty()) 0 else slot.currentIndex.coerceIn(0, remaining.lastIndex)
-                    )
+                val updated = slot.copy(
+                    tracks = remaining,
+                    currentIndex = if (remaining.isEmpty()) 0 else slot.currentIndex.coerceIn(0, remaining.lastIndex)
                 )
+                if (!AudioMultiQueueStore.saveQueue(updated)) return 0
                 publishTreeMeta()
             }
             return removed
@@ -1942,30 +1951,33 @@ class AudioPlayerService : Service() {
             queueName: String? = null
         ) {
             if (tracks.isEmpty()) return
-            pendingStartRequest = StartQueueRequest(
+            val request = StartQueueRequest(
                 tracks = tracks,
                 startIndex = startIndex.coerceIn(0, tracks.lastIndex),
                 source = source,
                 startPositionMs = startPositionMs,
                 tryResume = tryResume,
                 initialMode = initialMode,
-                queueId = queueId,
+                queueId = queueId ?: AudioMultiQueueStore.activeQueueId(),
                 queueName = queueName
             )
+            pendingStartRequest = request
             stopPending = false
             val appCtx = context.applicationContext
             val svcIntent = Intent(appCtx, AudioPlayerService::class.java).setAction(ACTION_START_QUEUE)
-            try {
+            val started = try {
                 try {
                     appCtx.startService(svcIntent)
                 } catch (_: IllegalStateException) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         appCtx.startForegroundService(svcIntent)
-                    }
+                    } else null
                 }
             } catch (t: Throwable) {
                 Logu.e(TAG, "启动听歌服务失败：${t.message}")
+                null
             }
+            if (started == null && pendingStartRequest === request) pendingStartRequest = null
 
             if (openPlayerUi) {
                 launchPlayerActivity(context)
@@ -1999,28 +2011,34 @@ class AudioPlayerService : Service() {
             }
         }
 
-        /** 批量将曲目追加到指定队列（多选列表一键加队列使用）；若该队列正在播放则即时生效。 */
+        /** 服务尚未拉起也要撤销已投递的旧起播请求，最后一个槽位被清空后 ID 并不会改变。 */
+        @androidx.annotation.MainThread
+        fun deleteTargetQueue(queueId: String): Boolean {
+            if (!AudioMultiQueueStore.deleteQueue(queueId)) return false
+            if (pendingStartRequest?.queueId == queueId) pendingStartRequest = null
+            runningInstance?.onQueueDeleted(queueId)
+            return true
+        }
+
+        /** 与切换、删除、进度回写共用主线程，不再把已过期的追加任务投递到未来的播放树。 */
+        @androidx.annotation.MainThread
         @JvmStatic
-        fun enqueueTracksToQueue(queueId: String, tracks: List<AudioTrack>): Int {
-            if (tracks.isEmpty()) return 0
-            val (updated, added) = AudioMultiQueueStore.appendTracks(queueId, tracks)
+        fun enqueueTracksToQueue(queueId: String, tracks: List<AudioTrack>): AudioQueueWriteResult {
+            // 尚未消费的起播请求自带一份根列表，稍后会覆盖此刻的追加；请用户在起播后重试。
+            if (pendingStartRequest?.queueId == queueId) return AudioQueueWriteResult.Failed
             val inst = runningInstance
-            if (inst != null && added > 0) {
-                inst.mainHandler.post {
-                    if (inst.currentQueueId == queueId) {
-                        val tree = activeTree
-                        if (tree != null) {
-                            tree.appendRootTracks(tracks)
-                            inst.publishTreeMeta()
-                        } else {
-                            inst.switchQueue(queueId, autoPlay = false)
-                        }
-                    } else {
-                        inst.publishTreeMeta()
-                    }
-                }
+            val tree = if (inst?.currentQueueId == queueId) activeTree else null
+            val result = AudioMultiQueueStore.appendTracks(queueId, tracks, tree?.rootTracksSnapshot())
+            if (result !is AudioQueueWriteResult.Success || result.admission.accepted.isEmpty() || inst == null) {
+                return result
             }
-            return added
+            if (inst.currentQueueId == queueId && tree == null) {
+                inst.adoptQueue(result.slot, autoPlay = false)
+            } else {
+                tree?.appendRootTracks(result.admission.accepted)
+                inst.publishTreeMeta()
+            }
+            return result
         }
 
         private fun launchPlayerActivity(context: Context) {

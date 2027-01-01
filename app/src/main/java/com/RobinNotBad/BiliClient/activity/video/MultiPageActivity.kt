@@ -20,11 +20,10 @@ import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
-import com.RobinNotBad.BiliClient.util.FileUtil
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
-import java.io.File
 
 class MultiPageActivity : BaseActivity() {
     private var videoInfo: VideoInfo? = null
@@ -72,8 +71,7 @@ class MultiPageActivity : BaseActivity() {
                         getString(R.string.multi_page_download_all_page, videoInfo.pagenames.size)
                     adapter.onHeaderClickListener = { pickBatchQuality() }
                     adapter.onItemClickListener = OnItemClickListener { position ->
-                        val rootPath = File(FileUtil.getVideoDownloadPath(), FileUtil.stringToFile(videoInfo.title))
-                        val downPath = File(rootPath, FileUtil.stringToFile(videoInfo.pagenames[position]))
+                        val downPath = DownloadPathResolver.resolve(videoInfo, position)
                         // 反馈 #164：以前只判「这个页目录存不存在」。目录里只剩封面、`.page_order.json`
                         // 或一次失败留下的空壳时，也会说「已下载完成」——用户既在缓存页找不到这一集，
                         // 又永远重下不了。改成和缓存列表同一套判据：有成品算已下载，正在下载算排队，
@@ -163,8 +161,7 @@ class MultiPageActivity : BaseActivity() {
             var failed = 0
             for (index in pages.indices) {
                 try {
-                    val rootPath = File(FileUtil.getVideoDownloadPath(), FileUtil.stringToFile(info.title))
-                    val downPath = File(rootPath, FileUtil.stringToFile(pages[index]))
+                    val downPath = DownloadPathResolver.resolve(info, index)
                     val cached = downPath.list()?.toList()
                     if (CacheMediaPolicy.isDownloading(cached) || CacheMediaPolicy.isCachedFolder(cached)) {
                         skipped++

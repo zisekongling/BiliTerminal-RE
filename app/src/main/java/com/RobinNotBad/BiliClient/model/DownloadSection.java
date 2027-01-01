@@ -4,6 +4,7 @@ import android.database.Cursor;
 
 import com.RobinNotBad.BiliClient.util.FileUtil;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver;
 
 import java.io.File;
 
@@ -129,23 +130,18 @@ public class DownloadSection {
     /**
      * 只算出任务目录，<b>不创建目录</b>。
      *
-     * <p>删除前要先判断「文件原本在不在」；{@link #getPath()} 会对视频任务顺手 mkdirs，
-     * 拿它的结果去 exists() 永远为真，判不出文件是否真的缺失。需要判断存在性时用本方法。
+     * <p>建目录和写归属元数据必须是同一次操作。取消、清理和查状态不能创建无主目录。
      */
     public File peekPath() {
         if (type.contains("video")) {
-            return FileUtil.getVideoDownloadPath(title, child);
+            return DownloadPathResolver.resolve(title, child, aid, cid, downloadType == null ? "video" : downloadType);
         } else {
             return FileUtil.getPicturePath();
         }
     }
 
     public File getPath() {
-        File path = peekPath();
-        if (type.contains("video") && !path.exists()) {
-            path.mkdirs();
-        }
-        return path;
+        return peekPath();
     }
 
     /**
