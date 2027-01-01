@@ -909,12 +909,44 @@ object SettingsKeys {
     const val AUDIO_CROWN_VOLUME = "audio_crown_volume"
 
     /**
-     * 表冠每格滚动倍率（百分数字符串，"100" = 1.0×）。
+     * 旧版单一表冠滚动倍率（百分数字符串，"100" = 1.0×）。
      *
-     * 公共构建没有私有灵敏度注入时由 [CrownSpeedPrefs] 读取，作用于所有滚动容器；
-     * 私有构建提供分档灵敏度时该值不参与换算。
+     * 现已迁入分场景灵敏度（[UI_ROTATORY_DETAIL] / [UI_ROTATORY_COMMENT] / [UI_ROTATORY_GENERAL]）；
+     * 未写过场景键与旧键时，[CrownSpeedPrefs.scale] 仍作为默认回退值，保证老用户倍率不丢失。
      */
     const val CROWN_SCROLL_SCALE = "crown_scroll_scale"
+
+    /** 表冠适配总开关；未手动写入时由 [UI_ROTATORY_AUTO_ENABLE] 与硬件检测决定默认值。 */
+    const val UI_ROTATORY_ENABLE = "ui_rotatory_enable"
+
+    /** 检测到表冠硬件且用户未手动设置总开关时是否默认启用，默认 true。 */
+    const val UI_ROTATORY_AUTO_ENABLE = "ui_rotatory_auto_enable"
+
+    /** 旋转表冠滚动生效时是否触发应用震动反馈，默认 true。 */
+    const val UI_ROTATORY_HAPTICS = "ui_rotatory_haptics"
+
+    /** 表冠兼容模式（仅手动开关、默认 false，不做自动触发）。 */
+    const val UI_ROTATORY_COMPAT = "ui_rotatory_compat"
+
+    /** 旧版列表/滚动两档灵敏度键（保留作分场景键的回退读取）。 */
+    const val UI_ROTATORY_LIST = "ui_rotatory_recycler"
+    const val UI_ROTATORY_SCROLL = "ui_rotatory_scroll"
+
+    /** 分场景表冠灵敏度（详情 / 评论 / 通用；0 表示关闭该场景，正数限幅 0.2..8.0）。 */
+    const val UI_ROTATORY_DETAIL = "ui_rotatory_detail"
+    const val UI_ROTATORY_COMMENT = "ui_rotatory_comment"
+    const val UI_ROTATORY_GENERAL = "ui_rotatory_general"
+
+    /** 看图页 / 播放页表冠缩放开关，默认 false。 */
+    const val UI_ROTATORY_IMAGE_ZOOM = "ui_rotatory_image_zoom"
+    const val UI_ROTATORY_VIDEO_ZOOM = "ui_rotatory_video_zoom"
+
+    /** 反转表冠缩放方向（图片与视频共用），默认 true。 */
+    const val UI_ROTATORY_ZOOM_REVERSE = "ui_rotatory_zoom_reverse"
+
+    /** 看图页 / 播放页每格表冠缩放倍数（0 表示取默认值）。 */
+    const val UI_ROTATORY_IMAGE_ZOOM_STEP = "ui_rotatory_image_zoom_step"
+    const val UI_ROTATORY_VIDEO_ZOOM_STEP = "ui_rotatory_video_zoom_step"
 
     /**
      * 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688），默认 true。

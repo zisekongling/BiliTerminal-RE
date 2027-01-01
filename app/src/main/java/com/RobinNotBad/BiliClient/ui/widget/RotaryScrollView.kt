@@ -16,21 +16,20 @@ class RotaryScrollView @JvmOverloads constructor(
     var rotaryStepHandler: ((direction: Int) -> Boolean)? = null
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
         // 同 [RotaryRecyclerView]：ViewPager 离屏页里的控件不接这一格（反馈 #228），事件交回上层，
         // 由 DecorView 兜底按当前页重新选目标。
         if (RotaryEncoderSupport.isOffscreenPageWidget(this)) return false
         if (RotaryEncoderSupport.isSystemFirstMode()) {
             return RotaryEncoderSupport.handleSystemFirst(
                 this, event,
-                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
+                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.CrownTuning.KIND_SCROLL, this),
                 { scrollY },
                 { super.onGenericMotionEvent(event) }
             ) { smoothScrollBy(0, it) }
         }
         if (RotaryEncoderSupport.handle(
                 this, event,
-                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
+                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.CrownTuning.KIND_SCROLL, this),
                 requestFocus = true
             ) { smoothScrollBy(0, it) }
         ) return true

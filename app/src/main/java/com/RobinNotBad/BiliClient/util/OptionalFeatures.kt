@@ -37,37 +37,7 @@ import java.lang.reflect.Method
  * 私有侧的 FeatureHolder 用 @JvmStatic 暴露同名静态方法，参数只有框架类型。
  */
 object OptionalFeatures {
-    private val motionHandler by lazy {
-        runCatching {
-            holder?.getMethod("dispatchOptionalMotion", View::class.java, android.view.MotionEvent::class.java, Activity::class.java)
-        }.getOrNull()
-    }
-
-    fun dispatchOptionalMotion(root: View, event: android.view.MotionEvent, host: Activity? = null): Boolean {
-        if (event.actionMasked != android.view.MotionEvent.ACTION_SCROLL) return false
-        val method = motionHandler ?: return false
-        return runCatching { method.invoke(null, root, event, host) == true }.getOrDefault(false)
-    }
-
-    fun inputPreference(context: Context): com.RobinNotBad.BiliClient.model.SettingSection? {
-        if (!optionalInputTuningActive()) return null
-        return runCatching {
-            holder?.getMethod("inputPreference", Context::class.java)?.invoke(null, context)
-                as? com.RobinNotBad.BiliClient.model.SettingSection
-        }.getOrNull()
-    }
-
-    // ==================== 表冠适配：参数与设置页 ====================
-    //
-    // 公共侧只保留通用的旋转输入控件（`ui/widget/Rotary*`）；这里的每个值都是「可调参数」，
-    // 由私有注入给出，取不到时用中性默认值。总开关是唯一例外：公共构建没有私有注入、
-    // 也就没有设置项能关它，默认启用，由顶层 `CrownScrollController` 统一接管。
-
-    /** 表冠参数类别。与私有侧的口径一致，**不要改数值**。 */
-    const val INPUT_KIND_LIST = 1
-    const val INPUT_KIND_SCROLL = 2
-    const val INPUT_KIND_IMAGE = 3
-    const val INPUT_KIND_VIDEO = 4
+    // ==================== 输入与布局扩展（表冠主链路已迁至公有 CrownTuning） ====================
 
     /** ConcurrentHashMap 不允许存 null，用哨兵区分「已查过且不存在」与「尚未查过」。 */
     private val MISSING_METHOD = Any()
@@ -85,138 +55,12 @@ object OptionalFeatures {
         return resolved
     }
 
-    /**
-     * 私有旧表冠参数当前是否仍在使用。
-     *
-     * 新版私有实现会明确报告旧参数是否仍在使用；旧版私有实现没有这个方法，
-     * 仍按是否提供分档灵敏度来兼容。两者都没有时就是公共构建。
-     */
-    private fun optionalInputTuningActive(): Boolean {
-        val declared = holderMethod("inputTuningActive")
-        if (declared != null) {
-            return runCatching { declared.invoke(null) == true }.getOrDefault(false)
-        }
-        return holderMethod("inputSensitivity", Integer.TYPE, java.lang.Float.TYPE) != null
-    }
-
-    /** 表冠适配总开关。私有旧参数未接管（公共构建或由公共控制器接管）时默认启用。 */
-    fun inputEnabled(): Boolean {
-        if (!optionalInputTuningActive()) return true
-        return runCatching {
-            // 私有 FeatureHolder 在场时仍由它决定（支持用户手动关闭）；
-            // 取不到该方法（公共构建 / 旧版私有注入）时按启用处理：表冠适配已是公共代码的一部分，
-            // 由顶层 CrownScrollController 统一接管，所有容器走同一套基准，不再依赖框架的 64dp 换算。
-            val method = holderMethod("inputEnabled")
-            if (method == null) true else method.invoke(null) == true
-        }.getOrDefault(true)
-    }
-
     /** 系统漏报圆屏时，是否允许按设备特征兜底启用圆屏布局。 */
     fun inputRoundFallback(): Boolean = runCatching {
         holderMethod("inputRoundFallback")?.invoke(null) == true
     }.getOrDefault(false)
 
-    /** 某类控件的灵敏度倍数；私有注入取不到时用 [fallback] × 公共倍率（[CrownSpeedPrefs]）。 */
-    fun inputSensitivity(kind: Int, fallback: Float): Float {
-        if (!optionalInputTuningActive()) return fallback * CrownSpeedPrefs.scale()
-        return runCatching {
-            holderMethod("inputSensitivity", Integer.TYPE, java.lang.Float.TYPE)
-                ?.invoke(null, kind, fallback) as? Float
-        }.getOrNull() ?: (fallback * CrownSpeedPrefs.scale())
-    }
-
-    /** 私有侧当前是否接管表冠参数（接管时公共的单一倍率项不显示，也不参与换算）。 */
-    fun inputSensitivityInjected(): Boolean =
-        optionalInputTuningActive()
-
-    /** 可选实现可以依据实际目标取值，旧版本继续使用原接口。 */
-    fun inputSensitivity(target: View, kind: Int, fallback: Float): Float {
-        if (!optionalInputTuningActive()) return fallback * CrownSpeedPrefs.scale()
-        return runCatching {
-            holderMethod("inputTargetSensitivity", View::class.java, Integer.TYPE, java.lang.Float.TYPE)
-                ?.invoke(null, target, kind, fallback) as? Float
-        }.getOrNull() ?: inputSensitivity(kind, fallback)
-    }
-
-    /** 编码器一格的基准倍率。 */
-    fun inputScrollScale(): Float {
-        if (!optionalInputTuningActive()) return 1f
-        return runCatching {
-            holderMethod("inputScrollScale")?.invoke(null) as? Float
-        }.getOrNull() ?: 1f
-    }
-
-    /** 表冠兼容档是否开启。 */
-    fun inputCompatMode(): Boolean {
-        if (!optionalInputTuningActive()) return false
-        return runCatching {
-            holderMethod("inputCompatMode")?.invoke(null) == true
-        }.getOrDefault(false)
-    }
-
-    /** 上报一次事件来源，让私有侧做一次性的档位判定（每进程只生效一次）。 */
-    fun inputNoteAutoCompat(isWheelSource: Boolean, factorPx: Float) {
-        if (!optionalInputTuningActive()) return
-        runCatching {
-            holderMethod(
-                "inputNoteAutoCompat",
-                java.lang.Boolean.TYPE,
-                java.lang.Float.TYPE
-            )?.invoke(null, isWheelSource, factorPx)
-        }
-    }
-
-    /** 系统给的滚动基准；私有注入会在此兜底下限。 */
-    fun inputScrollFactor(view: View, raw: Float): Float {
-        if (!optionalInputTuningActive()) return raw
-        return runCatching {
-            holderMethod("inputScrollFactor", View::class.java, java.lang.Float.TYPE)
-                ?.invoke(null, view, raw) as? Float
-        }.getOrNull() ?: raw
-    }
-
-    /** 单次滚轮事件最多折算几格；[reading] 为详情页那类阅读容器。 */
-    fun inputWheelMaxSteps(reading: Boolean): Float {
-        if (!optionalInputTuningActive()) return 1f
-        return runCatching {
-            holderMethod("inputWheelMaxSteps", java.lang.Boolean.TYPE)
-                ?.invoke(null, reading) as? Float
-        }.getOrNull() ?: 1f
-    }
-
-    /** 单次滚轮事件的比例是否算「粗跳」。 */
-    fun inputWheelCoarse(ratio: Float): Boolean {
-        if (!optionalInputTuningActive()) return false
-        return runCatching {
-            holderMethod("inputWheelCoarse", java.lang.Float.TYPE)?.invoke(null, ratio) == true
-        }.getOrDefault(false)
-    }
-
-    /** 某类页面的表冠缩放开关。 */
-    fun inputZoomEnabled(kind: Int): Boolean {
-        if (!optionalInputTuningActive()) return false
-        return runCatching {
-            holderMethod("inputZoomEnabled", Integer.TYPE)?.invoke(null, kind) == true
-        }.getOrDefault(false)
-    }
-
-    /** 只在缩放事件已被识别后映射其轴值；没有可选实现的旧包按原方向处理。 */
-    fun inputZoomAxis(axis: Float): Float {
-        if (!optionalInputTuningActive()) return axis
-        return runCatching {
-            holderMethod("inputZoomAxis", java.lang.Float.TYPE)?.invoke(null, axis) as? Float
-        }.getOrNull() ?: axis
-    }
-
-    /** 某类页面的每格缩放倍数。 */
-    fun inputZoomStep(kind: Int): Float {
-        if (!optionalInputTuningActive()) return 1f
-        return runCatching {
-            holderMethod("inputZoomStep", Integer.TYPE)?.invoke(null, kind) as? Float
-        }.getOrNull() ?: 1f
-    }
-
-    /** 设置页里属于表冠适配的那一组行。 */
+    /** 设置页「表冠与输入」分组里的可选扩展行（如圆屏兜底开关）。 */
     fun inputSettingsSections(context: Context): List<com.RobinNotBad.BiliClient.model.SettingSection> =
         runCatching {
             @Suppress("UNCHECKED_CAST")
@@ -224,7 +68,7 @@ object OptionalFeatures {
                 as? List<com.RobinNotBad.BiliClient.model.SettingSection>
         }.getOrNull().orEmpty()
 
-    /** 设置页搜索索引里属于表冠适配的那几条。 */
+    /** 设置页搜索索引里的可选扩展标签。 */
     fun inputSettingsSearchLabels(context: Context): List<String> = runCatching {
         @Suppress("UNCHECKED_CAST")
         holderMethod("inputSettingsSearchLabels", Context::class.java)?.invoke(null, context)

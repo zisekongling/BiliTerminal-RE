@@ -11,8 +11,8 @@ import androidx.core.view.ViewConfigurationCompat
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager.widget.ViewPager
+import com.RobinNotBad.BiliClient.util.CrownTuning
 import com.RobinNotBad.BiliClient.util.Logu
-import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -128,13 +128,13 @@ internal object RotaryEncoderSupport {
     /**
      * 无私有注入时的中性灵敏度（倍数）。
      *
-     * 参数取值与默认档位由 [OptionalFeatures.inputSensitivity] 提供；取不到时用这个值。
+     * 参数取值与默认档位由 [CrownTuning.sensitivity] 提供；关闭时用这个值。
      */
     private const val NEUTRAL_MULTIPLE = 1f
 
     /** 表冠滚动总开关（Android 8.0+ 才有 ACTION_SCROLL 事件）。 */
     fun isEnabled(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && OptionalFeatures.inputEnabled()
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && CrownTuning.enabled()
 
     /**
      * 某一类控件的灵敏度倍数。
@@ -142,7 +142,7 @@ internal object RotaryEncoderSupport {
      * 总开关关闭时恒返回 0——各控件原本都是 `rotaryEnabled && scrollMultiple > 0` 双条件，
      * 归并成一个「倍数 ≤ 0 即不生效」的判断。
      *
-     * @param kind 控件类别，见 [OptionalFeatures.INPUT_KIND_LIST] / [OptionalFeatures.INPUT_KIND_SCROLL]
+     * @param kind 控件类别，见 [CrownTuning.KIND_LIST] / [CrownTuning.KIND_SCROLL]
      */
     fun multipleOf(kind: Int, target: View? = null): Float = if (isEnabled()) sensitivityOf(kind, target) else 0f
 
@@ -153,11 +153,11 @@ internal object RotaryEncoderSupport {
      * 而补位这条路关闭时也要走（否则大部分界面就没有表冠滚动了）。
      */
     fun sensitivityOf(kind: Int, target: View? = null): Float =
-        if (target == null) OptionalFeatures.inputSensitivity(kind, NEUTRAL_MULTIPLE)
-        else OptionalFeatures.inputSensitivity(target, kind, NEUTRAL_MULTIPLE)
+        if (target == null) CrownTuning.sensitivity(kind, NEUTRAL_MULTIPLE)
+        else CrownTuning.targetSensitivity(target, kind, NEUTRAL_MULTIPLE)
 
     internal fun targetSensitivity(target: View): Float = sensitivityOf(
-        if (target is RecyclerView) OptionalFeatures.INPUT_KIND_LIST else OptionalFeatures.INPUT_KIND_SCROLL,
+        if (target is RecyclerView) CrownTuning.KIND_LIST else CrownTuning.KIND_SCROLL,
         target
     )
 
@@ -165,19 +165,19 @@ internal object RotaryEncoderSupport {
     internal fun crownPercentFor(target: View): Int =
         Math.round(targetSensitivity(target) * 100f)
 
-    /** 编码器一格的基准倍率（公开侧未注入时为 1）。 */
-    internal fun inputScrollScaleValue(): Float = OptionalFeatures.inputScrollScale()
+    /** 编码器一格的基准倍率（公有版保持 1.0）。 */
+    internal fun inputScrollScaleValue(): Float = CrownTuning.scrollScale()
 
     /** 总开关关闭时走「系统优先、App 补位」，开启时走老的「App 先接管」。 */
     fun isSystemFirstMode(): Boolean = !isEnabled()
 
     /**
-     * 表冠兼容档是否开启（由门面下发，取不到时为关）。
+     * 表冠兼容档是否开启（仅手动开关、默认关且不自动触发）。
      *
      * 开启后三条入口走更保守的旧口径：只有编码器来源的事件才由 App 接管，滚轮来源完全放手；
      * 基准用原值（不补下限）、不做一屏封顶、不爬祖先。
      */
-    fun isCompatMode(): Boolean = OptionalFeatures.inputCompatMode()
+    fun isCompatMode(): Boolean = CrownTuning.compat()
 
     /**
      * 处理一次 generic motion 事件（控件级）。
@@ -344,7 +344,7 @@ internal object RotaryEncoderSupport {
             val cap = wheelMaxStepsOf(view)
             val factor = verticalScrollFactorOf(view)
 
-            if (OptionalFeatures.inputWheelCoarse(ratio)) {
+            if (CrownTuning.isWheelCoarse(ratio)) {
                 val dy = clampToOneViewport(
                     view, CrownSourcePolicy.wheelScrollDelta(ratio, factor, multiple, cap)
                 )
@@ -503,11 +503,15 @@ internal object RotaryEncoderSupport {
      */
     private fun crownDeltaFor(view: View, event: MotionEvent, crown: Int, multiple: Float): Float? {
         val ratio = rawScrollRatio(event)
+        val rawFactor = rawVerticalScrollFactorOf(view)
         val factor = verticalScrollFactorOf(view)
         val viewport = view.height - view.paddingTop - view.paddingBottom
         return when (crown) {
             CrownSourcePolicy.ENCODER -> {
-                val raw = CrownInputPolicy.deltaPx(ratio, factor, inputScrollScaleValue(), multiple)
+                val effectiveRatio = CrownTuning.capAxisForAbnormalFactor(
+                    ratio, rawFactor, view is NestedScrollView
+                )
+                val raw = CrownInputPolicy.deltaPx(effectiveRatio, factor, inputScrollScaleValue(), multiple)
                 clampDeltaToViewport(raw, viewport)
             }
 
@@ -557,44 +561,41 @@ internal object RotaryEncoderSupport {
             ViewConfiguration.get(view.context), view.context
         )
 
-    /**
-     * 真正用于换算的基准：在系统原值上兜一个下限（由门面背后实现决定，未注入时用原值）。
-     *
-     * 部分 ROM 把 `config_verticalScrollFactor` 压得远低于正常值，所有按它换算的路径都会
-     * 只剩极小的距离。兜下限既不改变正常机型（取到原值），又避免这类机器「转不动」。
-     *
-     * 框架各容器自己算表冠滚动量时未必用这个值（`NestedScrollView` 用的是主题的
-     * `listPreferredItemHeight`），所以系统优先模式下的补位要按 App 口径重新算一遍目标距离，
-     * 见 [RotaryEventPolicy.systemFirstTargetDelta]。
-     */
-    internal fun verticalScrollFactorOf(view: View): Float =
-        OptionalFeatures.inputScrollFactor(view, scaledVerticalScrollFactorOf(view))
+    internal fun rawVerticalScrollFactorOf(view: View): Float = scaledVerticalScrollFactorOf(view)
 
     /**
-     * 这一次滚轮事件最多折算几格（封顶值）。
+     * 真正用于换算的基准：在系统原值低于 8px（或非有限值）时兜底到 `64dp × density`。
      *
-     * 判据是**容器类型**而不是页面：同一个视频详情页里，简介是 `NestedScrollView`（阅读，要精确）、
-     * 外层是 `RecyclerView`（列表，要快），两类容器的手感要求本来就相反。具体格数由门面背后实现给出，
-     * 未注入时一律 1 格。
+     * 正常机型取到原值、行为不变；异常 ROM 被压到 1px 时兜底到正常量级，并配合
+     * [CrownTuning.capAxisForAbnormalFactor] 避免大轴值一次跳满屏。
+     */
+    internal fun verticalScrollFactorOf(view: View): Float =
+        CrownTuning.scrollFactor(view, scaledVerticalScrollFactorOf(view))
+
+    /**
+     * 这一次滚轮事件最多折算几格（封顶值）：列表 2 格、阅读容器（`NestedScrollView`）1 格。
      */
     private fun wheelMaxStepsOf(view: View): Float =
-        OptionalFeatures.inputWheelMaxSteps(view is NestedScrollView)
+        CrownTuning.wheelMaxSteps(view is NestedScrollView)
 
     /**
      * 本容器上这一格该滚多少像素；返回 null 表示「这次不接管」。
      *
-     * 编码器来源走 [RotaryEventPolicy.pixelDelta]（乘基准倍率）；滚轮来源走
-     * [CrownSourcePolicy.wheelScrollDelta]（保留量级、阅读容器封顶、不乘基准倍率）。
-     * 两条都过 [verticalScrollFactorOf] 的下限与 [clampToOneViewport] 的一屏封顶。
-     * 三条入口都已经提前挡掉了 CrownSourcePolicy.NONE，所以 null 在正常路径上不会出现。
+     * 编码器来源走 [RotaryEventPolicy.pixelDelta]（异常基准下先封顶轴值）；滚轮来源走
+     * [CrownSourcePolicy.wheelScrollDelta]（保留量级、按容器封顶）。
      */
     private fun crownPixelDelta(view: View, event: MotionEvent, multiple: Float): Int? {
+        val rawFactor = rawVerticalScrollFactorOf(view)
         val factor = verticalScrollFactorOf(view)
         val delta = when (CrownSourcePolicy.kindOf(event.action, event.source)) {
-            CrownSourcePolicy.ENCODER ->
-                RotaryEventPolicy.pixelDelta(
-                    rawScrollRatio(event), factor, multiple, OptionalFeatures.inputScrollScale()
+            CrownSourcePolicy.ENCODER -> {
+                val effectiveRatio = CrownTuning.capAxisForAbnormalFactor(
+                    rawScrollRatio(event), rawFactor, view is NestedScrollView
                 )
+                RotaryEventPolicy.pixelDelta(
+                    effectiveRatio, factor, multiple, CrownTuning.scrollScale()
+                )
+            }
 
             CrownSourcePolicy.WHEEL -> CrownSourcePolicy.wheelScrollDelta(
                 rawScrollRatio(event), factor, multiple, wheelMaxStepsOf(view)
@@ -606,34 +607,22 @@ internal object RotaryEncoderSupport {
     }
 
     /** 系统优先模式下这一格「应该」走的距离（与开启表冠适配 + 灵敏度 1.0 一致）。 */
-    private fun systemFirstTargetDelta(view: View, event: MotionEvent, multiple: Float): Int =
-        RotaryEventPolicy.systemFirstTargetDelta(
-            rawScrollRatio(event), verticalScrollFactorOf(view), multiple,
-            OptionalFeatures.inputScrollScale()
+    private fun systemFirstTargetDelta(view: View, event: MotionEvent, multiple: Float): Int {
+        val effectiveRatio = CrownTuning.capAxisForAbnormalFactor(
+            rawScrollRatio(event), rawVerticalScrollFactorOf(view), view is NestedScrollView
         )
-
-    // ==================== 兼容模式（回退旧口径） ====================
-    //
-    // 表冠被 ROM 报成鼠标滚轮的机器上，App 侧怎么换算都是在猜。与其继续对着没有的设备调参，
-    // 不如给一条确定的退路：一键回到「滚轮源完全交给框架」的那套旧口径。
-    //
-    // 旧口径在滚轮机器上是**一行代码**就成立的事实：只认 [RotaryEventPolicy.isRotaryEvent]
-    // （`SOURCE_ROTARY_ENCODER`），滚轮源在三条入口里一律放手，实际手感全由框架决定。
-    // 所以下面三个 Compat 函数第一件事都是这道闸门。
-    //
-    // 编码器机型万一被误判，走的也是旧口径（原值 factor、无下限、无一屏封顶、不爬祖先、
-    // 不封灵敏度），等于回到旧版手感。
-
-    /**
-     * 上报一次事件来源，档位判定与是否写档由门面背后实现（每进程只判一次）。
-     *
-     * 每进程只判一次是**有意的**：用户在设置页手动关掉之后，不能因为下一次转动又被重新打开。
-     */
-    private fun maybeAutoEnableCompat(view: View, event: MotionEvent, crown: Int) {
-        OptionalFeatures.inputNoteAutoCompat(
-            crown == CrownSourcePolicy.WHEEL, scaledVerticalScrollFactorOf(view)
+        return RotaryEventPolicy.systemFirstTargetDelta(
+            effectiveRatio, verticalScrollFactorOf(view), multiple,
+            CrownTuning.scrollScale()
         )
     }
+
+    // ==================== 兼容模式（手动开关，回退旧口径） ====================
+    //
+    // 仅作排查与临时退路，默认关闭且不做自动触发（避免异常 ROM 自动退回 1px 原值转不动）。
+
+    /** 已取消自动切兼容模式，保留空入口避免打扰既有调用点。 */
+    private fun maybeAutoEnableCompat(view: View, event: MotionEvent, crown: Int) = Unit
 
     /**
      * 兼容模式下的位移：旧口径——**原值** factor（不走 [verticalScrollFactorOf] 的下限），
@@ -642,14 +631,14 @@ internal object RotaryEncoderSupport {
     private fun compatPixelDelta(view: View, event: MotionEvent, multiple: Float): Int =
         RotaryEventPolicy.pixelDelta(
             rawScrollRatio(event), scaledVerticalScrollFactorOf(view), multiple,
-            OptionalFeatures.inputScrollScale()
+            CrownTuning.scrollScale()
         )
 
     /** 兼容模式下的「这一格该走多远」。 */
     private fun compatSystemFirstTargetDelta(view: View, event: MotionEvent, multiple: Float): Int =
         RotaryEventPolicy.systemFirstTargetDelta(
             rawScrollRatio(event), scaledVerticalScrollFactorOf(view), multiple,
-            OptionalFeatures.inputScrollScale()
+            CrownTuning.scrollScale()
         )
 
     /** 兼容模式的控件级入口，逐条对应 26.11.16.4 的 `handle()`。 */
@@ -861,8 +850,8 @@ internal object RotaryEncoderSupport {
         logLine(
             "模式与灵敏度（本进程首次）", event,
             "enabled=${isEnabled()} systemFirst=${isSystemFirstMode()}" +
-                    " effectiveRecycler=${sensitivityOf(OptionalFeatures.INPUT_KIND_LIST)}" +
-                    " effectiveScroll=${sensitivityOf(OptionalFeatures.INPUT_KIND_SCROLL)}" +
+                    " effectiveRecycler=${sensitivityOf(CrownTuning.KIND_LIST)}" +
+                    " effectiveScroll=${sensitivityOf(CrownTuning.KIND_SCROLL)}" +
                     " factor=${verticalScrollFactorOf(view)}" +
                     " factorRaw=${scaledVerticalScrollFactorOf(view)}" +
                     " compat=${isCompatMode()}"

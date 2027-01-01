@@ -12,6 +12,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.31 表冠功能整体迁入公有仓（L0 已验，L2 待真机人工）**：新增公有 [`CrownTuning.kt`](../../app/src/main/java/com/RobinNotBad/BiliClient/util/CrownTuning.kt) 与 `strings_crown.xml`，将表冠适配总开关/硬件自动启用、旋转震动开关（接入 `RotaryOverlay`）、手动兼容模式开关（默认关、不自动触发）、详情/评论/通用分场景灵敏度（0.2–8.0，0 关闭，未设时回退旧版 `CrownSpeedPrefs`）、异常滚动基准兜底（`< 8px` → `64dp×density`）与异常基准下编码器大轴值封顶（列表 2 格/阅读 1 格）、图片/视频表冠缩放与方向反转全部改为公有直连；移除 `OptionalFeatures` 中的表冠转发挂点及 `dispatchOptionalMotion` 调用（仅保留非表冠的圆屏兜底与分组扩展）。同时修复 `CrownScrollController.dispatch` 在 `delta == 0` / 非有限值时提前返回并移至 `RotaryOverlay.observe` 与 `onUserScrollInteraction` 之前，避免误挂观察者与吞事件。同步更新 `SettingGroupActivity`、`SettingsIndex`、`docs/FEATURES.md`、`docs/optional-features.md`。**L0**：双版 `:app:assembleDebug` + `:app:testStandardDebugUnitTest`（`--max-workers=1`、`4GB` Kotlin 堆）→ `BUILD SUCCESSFUL`，**680 套件 / 6844 用例 / 0 失败 / 0 错误 / 0 跳过**（含新增 `CrownTuningTest` 8/8、更新 `OptionalFeaturesInputDefaultTest` 2/2、`SettingsIndexCoverageTest` 15/15）。**未验证（L2，交人工）**：OPPO Watch 4 Pro 等异常基准机型的滚动速度与「一滑到底/发黏」复测、小米/华为/三星标准编码器手感零回退、设置页「表冠与输入」各项生效与搜索定位、震动开关实机触感、图片/视频表冠缩放与方向反转。
+
 - **26.12.31 播放器旋转后侧栏限宽（崩溃 #1384 等）**。旋转回调执行时整列可能已移出播放器根布局，槽位仍有直接父节点，坐标换算会抛 `IllegalArgumentException`。现在先确认两列都属于当前根布局，页面退出或使用新版控件时跳过旧栏计算。普通版和共存版各通过 64 项相关单测。API 34 手表模拟器上用真实播放页分别移除左右整列，旧版两例均复现异常，修复后两例均通过，重新挂回能恢复原限宽。未验证原设备上触发移除的旋转时序。
 
 - **26.12.31 缓存降序排序（崩溃 #644、#646、#693）**。旧系统调用 `Comparator.reversed()` 会闪退。现用 `Collections.reverseOrder` 对已知值稳定排序，再追加未知项。普通版和共存版各通过 28 项相关单测。在 API 19 上直接调用旧方法复现 `NoSuchMethodError`，对 Debug 编译出的排序类运行名称、下载时间、大小、时长各两个方向，8 项结果均符合预期。

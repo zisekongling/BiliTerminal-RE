@@ -78,6 +78,7 @@ internal object RotaryOverlay {
                 return
             }
             cancel()
+            if (!com.RobinNotBad.BiliClient.util.CrownTuning.rotationHapticsEnabled()) return
             runCatching {
                 CnWearOverlay.performRotaryHapticFeedback(view, CnWearOverlay.getScrollTick(), 0)
             }
