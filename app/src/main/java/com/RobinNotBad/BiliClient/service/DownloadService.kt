@@ -370,8 +370,9 @@ class DownloadService : Service() {
             qn: Int,
             pages: List<MultiPageCacheEntry>,
             pageNames: List<String>,
-            audioOnly: Boolean = false
-        ) = DownloadEnqueueWork.startDownloadMultiPage(aid, title, cover, qn, pages, pageNames, audioOnly)
+            audioOnly: Boolean,
+            pageIds: List<Long>
+        ) = DownloadEnqueueWork.startDownloadMultiPage(aid, title, cover, qn, pages, pageNames, audioOnly, pageIds)
 
         @JvmStatic
         @Synchronized

@@ -107,7 +107,7 @@ public class PlayerApi {
         else {
             // 反馈 #98：多P/合集下载落盘后缓存页按 listFiles() 顺序排，和 UP 主发布的顺序对不上。
             // 入队时把服务端下发的 pagenames（合集顺序）记到合集的 .page_order.json，扫描时按它排。
-            CenterThreadPool.run(() -> PageOrderStore.remember(videoInfo.title, videoInfo.pagenames));
+            CenterThreadPool.run(() -> PageOrderStore.remember(videoInfo.title, videoInfo.pagenames, videoInfo.aid, videoInfo.cids));
             DownloadService.startDownload(videoInfo.title, videoInfo.pagenames.get(page),
                     videoInfo.aid, videoInfo.cids.get(page),
                     videoInfo.cover,
@@ -141,7 +141,7 @@ public class PlayerApi {
                     qn, "audio_only", audioUrl, reference);
         else {
             // 同 startDownloading：仅音频下载也是按页落盘，页顺序同样要记下来（反馈 #98）
-            CenterThreadPool.run(() -> PageOrderStore.remember(videoInfo.title, videoInfo.pagenames));
+            CenterThreadPool.run(() -> PageOrderStore.remember(videoInfo.title, videoInfo.pagenames, videoInfo.aid, videoInfo.cids));
             DownloadService.startDownload(videoInfo.title, videoInfo.pagenames.get(page),
                     videoInfo.aid, videoInfo.cids.get(page),
                     videoInfo.cover,

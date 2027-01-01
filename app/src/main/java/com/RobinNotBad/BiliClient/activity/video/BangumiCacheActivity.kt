@@ -279,7 +279,8 @@ class BangumiCacheActivity : BaseActivity() {
             entry.queued = queued.contains(entry.episode.cid)
             entry.downloaded = !entry.queued && !cleared && BangumiCacheDownloadIndex.isDownloaded(
                 folderName,
-                BangumiCacheSeason.childNameOf(entry.episode, unknown)
+                BangumiCacheSeason.childNameOf(entry.episode, unknown),
+                entry.episode.aid, entry.episode.cid, pgc = true
             )
             // 非大会员：标着「会员」的集直接锁住——勾了也只会下到失败，
             // 不如当场说明白。大会员账号则全部放开（用户 26.11.15 的要求）。

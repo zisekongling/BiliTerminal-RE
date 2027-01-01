@@ -6,6 +6,7 @@ import com.RobinNotBad.BiliClient.helper.sql.DownloadSqlHelper
 import com.RobinNotBad.BiliClient.model.DownloadSection
 import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.util.FileUtil
+import com.RobinNotBad.BiliClient.util.PageOrderStore
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
@@ -54,6 +55,52 @@ class DownloadEnqueueConcurrencyTest {
             "SELECT state FROM download WHERE aid=? ORDER BY id", arrayOf(aid.toString())).use { c ->
             buildList { while (c.moveToNext()) add(c.getString(0)) }
         }
+    }
+
+    @Test fun sameNamePagesUseSourceOrderAndIndependentCompletion() {
+        val title = "同名分集排序"
+        val pages = listOf(MultiPageCacheEntry(202, "片段"), MultiPageCacheEntry(101, "片段"))
+        val result = DownloadEnqueueWork.enqueueMultiPageNow(7601, title, "", 32, pages,
+            pages.map { it.pageName }, pageIds = pages.map { it.cid })!!
+        assertEquals(2, result.added)
+        val dirs = pages.map { DownloadPathResolver.resolve(title, it.pageName, 7601, it.cid) }
+        assertNotEquals(dirs[0], dirs[1])
+        val names = dirs.map { it.name }
+        val order = PageOrderStore.read(dirs[0].parentFile!!)
+        assertEquals(names, order)
+        assertEquals(names, PageOrderStore.orderedPages(names.reversed(), order))
+        File(dirs[0], DownloadPathSpec.FILE_VIDEO).writeText("第一段")
+        assertTrue(File(dirs[0], DownloadPathSpec.FILE_DOWNLOADING).delete())
+        assertTrue(BangumiCacheDownloadIndex.isDownloaded(title, "片段", 7601, 202))
+        assertFalse(BangumiCacheDownloadIndex.isDownloaded(title, "片段", 7601, 101))
+    }
+
+    @Test fun serialCancelCleansOnlyCurrentPageWhenTitlesMatch() {
+        val title = "同名分集取消"
+        val pages = listOf(MultiPageCacheEntry(301, "片段"), MultiPageCacheEntry(302, "片段"))
+        assertEquals(SerialPageQueue.Enqueued.ADDED, SerialPageQueue.enqueue(7602, title, "", 32, pages))
+        val task = withDb { db ->
+            db.rawQuery("SELECT * FROM download WHERE aid=7602", null).use {
+                assertTrue(it.moveToFirst())
+                DownloadSection(it)
+            }
+        }
+        assertTrue(SerialPageQueue.markActive(task))
+        assertTrue(SerialPageQueue.prepare(task))
+        val current = task.peekPath()
+        val other = DownloadPathResolver.preparePage(title, "片段", 7602, 302, 32, "video")
+        val temp = File(current, DownloadPathSpec.FILE_VIDEO_TMP).apply { writeText("取消") }
+        val saved = File(current, DownloadPathSpec.FILE_VIDEO).apply { writeText("旧成品") }
+        val kept = File(other, DownloadPathSpec.FILE_VIDEO_TMP).apply { writeText("保留") }
+        val abandoned = mutableListOf<Long>()
+        assertTrue(SerialPageQueue.cancel(task.id) { abandoned.add(it) })
+        assertEquals(listOf(task.id), abandoned)
+        assertTrue(rows(7602).isEmpty())
+        assertFalse(temp.exists())
+        assertFalse(File(current, DownloadPathSpec.FILE_DOWNLOADING).exists())
+        assertEquals("旧成品", saved.readText())
+        assertEquals("保留", kept.readText())
+        assertTrue(File(other, DownloadPathSpec.FILE_DOWNLOADING).isFile)
     }
 
     @Test fun concurrentSingleAndMultiPageAddExactlyOne() {

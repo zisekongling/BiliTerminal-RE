@@ -829,8 +829,7 @@ public class FileUtil {
         return "fail";
     }
 
-    public static boolean isVideoCached(String title) {
-        File videoFolder = new File(getVideoDownloadPath(), stringToFile(title));
+    public static boolean isVideoCached(File videoFolder) {
         if (!videoFolder.exists() || !videoFolder.isDirectory()) {
             return false;
         }

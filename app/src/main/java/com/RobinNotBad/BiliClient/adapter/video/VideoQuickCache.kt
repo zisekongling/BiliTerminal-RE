@@ -10,6 +10,7 @@ import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.model.VideoInfo
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -23,6 +24,8 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  * 三个适配器都属于本包，卡片数据结构一致，因此无需参数化差异。
  */
 object VideoQuickCache {
+
+    private fun firstPageCached(info: VideoInfo) = FileUtil.isVideoCached(DownloadPathResolver.resolve(info, 0))
 
     /**
      * 按设置项 `cache_default_quality` 决定缓存行为：
@@ -47,7 +50,7 @@ object VideoQuickCache {
                 CenterThreadPool.run {
                     try {
                         val videoInfo = fetchVideoInfo(videoCard)
-                        if (FileUtil.isVideoCached(videoInfo.title)) {
+                        if (firstPageCached(videoInfo)) {
                             CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("该视频已缓存，请先删除原缓存文件")) }
                             return@run
                         }
@@ -69,7 +72,7 @@ object VideoQuickCache {
                 CenterThreadPool.run {
                     try {
                         val videoInfo = fetchVideoInfo(videoCard)
-                        if (FileUtil.isVideoCached(videoInfo.title)) {
+                        if (firstPageCached(videoInfo)) {
                             CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("该视频已缓存，请先删除原缓存文件")) }
                             return@run
                         }
@@ -96,7 +99,7 @@ object VideoQuickCache {
                 CenterThreadPool.run {
                     try {
                         val videoInfo = fetchVideoInfo(videoCard)
-                        if (FileUtil.isVideoCached(videoInfo.title)) {
+                        if (firstPageCached(videoInfo)) {
                             CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("该视频已缓存，请先删除原缓存文件")) }
                             return@run
                         }
@@ -128,7 +131,7 @@ object VideoQuickCache {
                 CenterThreadPool.run {
                     try {
                         val videoInfo = fetchVideoInfo(videoCard)
-                        if (FileUtil.isVideoCached(videoInfo.title)) {
+                        if (firstPageCached(videoInfo)) {
                             CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("该视频已缓存，请先删除原缓存文件")) }
                             return@run
                         }

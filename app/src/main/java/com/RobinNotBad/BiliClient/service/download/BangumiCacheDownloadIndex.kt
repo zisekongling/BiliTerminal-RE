@@ -1,6 +1,5 @@
 package com.RobinNotBad.BiliClient.service.download
 
-import com.RobinNotBad.BiliClient.util.FileUtil
 import java.io.File
 
 /**
@@ -24,13 +23,12 @@ object BangumiCacheDownloadIndex {
     /**
      * 这一集是不是已经下好了：目录里有成品文件，且没有「下载中」标记。
      *
-     * 目录名必须和下载服务落盘时一模一样，所以两个入参就是下载表里的 title / child
-     * （季名与 [BangumiCacheSeason.childNameOf] 算出的集名），由 [FileUtil.getVideoDownloadPath]
-     * 统一做文件名清洗。
+     * 与写入端共用归属解析；只认同一投稿的同一集，不把同名的其他分 P 判作已下载。
      */
-    fun isDownloaded(seasonTitle: String, childName: String): Boolean {
-        if (seasonTitle.isEmpty() || childName.isEmpty()) return false
-        val dir = FileUtil.getVideoDownloadPath(seasonTitle, childName)
+    fun isDownloaded(seasonTitle: String, childName: String, aid: Long, cid: Long, pgc: Boolean = false): Boolean {
+        if (seasonTitle.isEmpty() || childName.isEmpty() || aid <= 0 || cid <= 0) return false
+        val type = if (pgc) DownloadPathSpec.TYPE_VIDEO_PGC else "video"
+        val dir = DownloadPathResolver.resolve(seasonTitle, childName, aid, cid, type)
         if (!dir.isDirectory) return false
         if (File(dir, DownloadPathSpec.FILE_DOWNLOADING).exists()) return false
         return File(dir, DownloadPathSpec.FILE_VIDEO).exists() ||

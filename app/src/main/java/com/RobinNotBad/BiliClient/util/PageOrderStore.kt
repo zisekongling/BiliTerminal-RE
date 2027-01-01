@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.util
 
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import org.json.JSONArray
 import java.io.File
 
@@ -111,22 +112,21 @@ object PageOrderStore {
      * 下载入队时记住这个合集/多P的页顺序（供缓存页扫描时排序）。
      *
      * 只在多P（`pagenames.size > 1`）时写；单P视频没有「页序」概念。
-     * 页名先过 [FileUtil.stringToFile]，与真正落盘的目录名保持一致。
+     * 记录的是实际目录名，同名分 P 靠 cid 区分；缺少完整对应关系时不覆盖已有页序。
      *
      * 顺序真的变了才通知缓存页作废索引：缓存索引只认 [CacheChangeSignal]，而树指纹
      * （`CacheTreeSignature`）看不见隐藏文件——不通知的话，缓存页会一直沿用索引里那份旧页序，
      * 表现就是「合集不按分P排序」。
      */
     @JvmStatic
-    fun remember(parentTitle: String, pagenames: List<String>) {
-        if (pagenames.size <= 1) return
-        val cleanNames = ArrayList<String>(pagenames.size)
-        for (name in pagenames) {
-            val clean = FileUtil.stringToFile(name)
-            if (clean.isNotEmpty()) cleanNames.add(clean)
+    fun remember(parentTitle: String, pagenames: List<String>, aid: Long, pageIds: List<Long>) {
+        if (aid <= 0 || pagenames.size <= 1 || pagenames.size != pageIds.size) return
+        if (pageIds.any { it <= 0 } || pagenames.any { it.isEmpty() }) return
+        val parent = DownloadPathResolver.prepareParent(parentTitle, aid)
+        val directories = pagenames.mapIndexed { i, name ->
+            DownloadPathResolver.resolvePage(parent, name, aid, pageIds[i]).name
         }
-        if (cleanNames.size <= 1) return
-        if (save(FileUtil.getVideoDownloadPath(parentTitle, null), cleanNames)) {
+        if (save(parent, directories)) {
             CacheChangeSignal.markChanged()
         }
     }

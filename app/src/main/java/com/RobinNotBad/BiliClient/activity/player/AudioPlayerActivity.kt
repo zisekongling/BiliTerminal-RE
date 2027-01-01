@@ -64,6 +64,7 @@ import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.GlideUtil
@@ -1713,15 +1714,17 @@ class AudioPlayerActivity : BaseActivity() {
                             failed++
                             continue
                         }
+                        val pageIdx = info.cids.indexOfFirst { it == t.cid }.coerceAtLeast(0)
+                        val pageDir = DownloadPathResolver.resolve(info, pageIdx)
                         if (!folderName.isNullOrEmpty()) {
-                            FolderManager.ensureFolderAndAdd(info.title, folderName)
+                            val entry = if (info.cids.size == 1) pageDir else pageDir.parentFile!!
+                            FolderManager.ensureFolderAndAdd(entry.name, folderName)
                             folderTouched = true
                         }
-                        if (FileUtil.isVideoCached(info.title)) {
+                        if (FileUtil.isVideoCached(pageDir)) {
                             cached++
                             continue
                         }
-                        val pageIdx = info.cids.indexOfFirst { it == t.cid }.coerceAtLeast(0)
                         val pd = info.toPlayerData(pageIdx)
                         PlayerApi.getVideo(pd, true)
                         PlayerApi.getVideoDash(pd)

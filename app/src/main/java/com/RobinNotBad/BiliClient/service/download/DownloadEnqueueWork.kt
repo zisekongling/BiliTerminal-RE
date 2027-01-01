@@ -264,14 +264,15 @@ internal object DownloadEnqueueWork {
         qn: Int,
         pages: List<MultiPageCacheEntry>,
         pageNames: List<String>,
-        audioOnly: Boolean = false
+        audioOnly: Boolean,
+        pageIds: List<Long>
     ) {
         if (pages.isEmpty()) return
         CenterThreadPool.run {
             try {
                 val context = BiliTerminal.context!!
                 val result = enqueueMultiPageNow(
-                    aid, title, cover, qn, pages, pageNames, audioOnly
+                    aid, title, cover, qn, pages, pageNames, audioOnly, pageIds
                 ) ?: return@run
                 val added = result.added
                 val skipped = result.skipped
@@ -304,7 +305,8 @@ internal object DownloadEnqueueWork {
         qn: Int,
         pages: List<MultiPageCacheEntry>,
         pageNames: List<String>,
-        audioOnly: Boolean = false
+        audioOnly: Boolean = false,
+        pageIds: List<Long> = emptyList()
     ): MultiPageEnqueueResult? {
         if (pages.isEmpty()) return null
         val context = BiliTerminal.context ?: return null
@@ -315,7 +317,7 @@ internal object DownloadEnqueueWork {
 
             // 页序只记一次，且与「入队成功与否」无关：哪怕这一批全在队列里，
             // 老缓存补下载时也能用上（remember 内部只在页数 > 1 时写）
-            PageOrderStore.remember(title, pageNames)
+            PageOrderStore.remember(title, pageNames, aid, pageIds)
 
             // 纯音频与视频的 download_type / .quality 口径集中在 MultiPageCacheQuality，
             // 别在这里各写一份：扫描缓存目录的那一侧靠 .quality 里的字面量认纯音频

@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.service.download
 
+import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
@@ -13,6 +14,12 @@ object DownloadPathResolver {
     private const val MAX_NAME_LENGTH = 85
     private val lock = Any()
 
+    /** 与 PlayerApi 入队时一致：单 P 直接落在条目目录，多 P 定位到指定页。 */
+    fun resolve(info: VideoInfo, page: Int): File {
+        val child = if (info.cids.size == 1) null else info.pagenames[page]
+        return resolve(info.title, child, info.aid, info.cids[page])
+    }
+
     /** 只读解析：不认领任何已有的空目录、无主成品或损坏的元数据。 */
     @JvmStatic
     fun resolve(title: String, child: String?, aid: Long, cid: Long, downloadType: String = ""): File =
@@ -21,9 +28,14 @@ object DownloadPathResolver {
                 choose(FileUtil.getVideoDownloadPath(), title, "__bili_${aid}_$cid") { owns(it, aid, cid) }
             } else {
                 val parent = resolveParent(title, aid, downloadType = downloadType)
-                choose(parent, child, "__bili_cid_$cid") { owns(it, aid, cid) }
+                resolvePage(parent, child, aid, cid)
             }
         }
+
+    /** 批量计算页序时只解析一次父目录。 */
+    internal fun resolvePage(parent: File, child: String, aid: Long, cid: Long): File = synchronized(lock) {
+        choose(parent, child, "__bili_cid_$cid") { owns(it, aid, cid) }
+    }
 
     /** 普通多 P 按 aid 共用父目录；番剧各集 aid 不同，按季标题共享 PGC 条目。 */
     @JvmStatic
@@ -56,7 +68,7 @@ object DownloadPathResolver {
     ): File = synchronized(lock) {
         require(aid > 0 && cid > 0 && childTitle.isNotEmpty())
         val parent = prepareParent(parentTitle, aid, downloadType)
-        val page = choose(parent, childTitle, "__bili_cid_$cid") { owns(it, aid, cid) }
+        val page = resolvePage(parent, childTitle, aid, cid)
         prepare(page, childTitle, aid, cid, qn, downloadType)
     }
 
