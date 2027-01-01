@@ -241,7 +241,10 @@ jobs:
       #    两个 flavor 共用同一份 app/src/test，CI 只跑 standard 单测以消除重复执行；
       #    coexist 的编译 / 资源 / 清单 / R8 仍由双 flavor 的 assembleDebug 与 assembleRelease 覆盖。
       - name: 校验版本号、编译 Debug 包并运行单元测试（standard）
-        run: ./gradlew :app:verifyVersionConsistency :app:assembleDebug :app:testStandardDebugUnitTest --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
+        # 末尾的 compileStandardDebugAndroidTestKotlin 只做编译校验：设备测试不在 CI 的
+        # 无设备 runner 上执行，但至少要保证新增/修改的 androidTest 源码没有语法或 API 错误，
+        # 不会等到有人本地连手表时才第一次暴露编译失败。
+        run: ./gradlew :app:verifyVersionConsistency :app:assembleDebug :app:testStandardDebugUnitTest :app:compileStandardDebugAndroidTestKotlin --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
 
       - name: 核对普通版关键回归用例
         run: python3 scripts/ci/regression.py app/build/test-results/testStandardDebugUnitTest
