@@ -95,6 +95,19 @@ class AudioV3FeaturesTest {
         assertEquals(0, admission.overLimitCount)
     }
 
+    @Test
+    fun multiQueueCodec_lastPlaceGoesToFirstNewKey() {
+        val existing = (1L..399L).map { AudioTrack(aid = it) }
+        val first = AudioTrack(aid = 400L)
+        val second = AudioTrack(aid = 401L)
+        val result = AudioMultiQueueCodec.admitTracks(
+            existing, listOf(existing.last(), first, first, second, second)
+        )
+        assertEquals(listOf(first), result.accepted)
+        assertEquals(3, result.duplicateCount)
+        assertEquals(1, result.overLimitCount)
+    }
+
     // ==================== A-B 复读状态机 ====================
 
     @Test
