@@ -12,6 +12,7 @@
 
 ## 1. 当前版本状态
 
+- **视频详情切换账号后沿用旧账号的点赞、投币和收藏图标**：按登录代际隔离详情 LRU，保留同账号的 AV/BV 双键命中。切换或退出后丢弃晚到的旧结果和旧回写，未发出的旧互动不会改用新账号提交；从后台返回重新绑定当前账号。前台加载中切换代际只重建一次，跨代不恢复旧评论页签。未验证：原 OPPO 手表切号、续期期间的首次加载和评论时间戳跳转。
 - **表冠分发回归**：恢复 #239、#241 默认启用行为，移除设备枚举前置条件，旧兼容档不再自动生效。未验证：真机升级后的列表与详情滚动、手动切换兼容模式。
 - **26.12.31 表冠功能整体迁入公有仓（L0 已验，L2 待真机人工）**：新增公有 [`CrownTuning.kt`](../../app/src/main/java/com/RobinNotBad/BiliClient/util/CrownTuning.kt) 与 `strings_crown.xml`，将表冠适配总开关/硬件自动启用、旋转震动开关（接入 `RotaryOverlay`）、手动兼容模式开关（默认关、不自动触发）、详情/评论/通用分场景灵敏度（0.2–8.0，0 关闭，未设时回退旧版 `CrownSpeedPrefs`）、异常滚动基准兜底（`< 8px` → `64dp×density`）与异常基准下编码器大轴值封顶（列表 2 格/阅读 1 格）、图片/视频表冠缩放与方向反转全部改为公有直连；移除 `OptionalFeatures` 中的表冠转发挂点及 `dispatchOptionalMotion` 调用（仅保留非表冠的圆屏兜底与分组扩展）。同时修复 `CrownScrollController.dispatch` 在 `delta == 0` / 非有限值时提前返回并移至 `RotaryOverlay.observe` 与 `onUserScrollInteraction` 之前，避免误挂观察者与吞事件。同步更新 `SettingGroupActivity`、`SettingsIndex`、`docs/FEATURES.md`、`docs/optional-features.md`。**L0**：双版 `:app:assembleDebug` + `:app:testStandardDebugUnitTest`（`--max-workers=1`、`4GB` Kotlin 堆）→ `BUILD SUCCESSFUL`，**680 套件 / 6844 用例 / 0 失败 / 0 错误 / 0 跳过**（含新增 `CrownTuningTest` 8/8、更新 `OptionalFeaturesInputDefaultTest` 2/2、`SettingsIndexCoverageTest` 15/15）。**未验证（L2，交人工）**：OPPO Watch 4 Pro 等异常基准机型的滚动速度与「一滑到底/发黏」复测、小米/华为/三星标准编码器手感零回退、设置页「表冠与输入」各项生效与搜索定位、震动开关实机触感、图片/视频表冠缩放与方向反转。
 

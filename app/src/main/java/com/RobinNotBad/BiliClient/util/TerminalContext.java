@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.model.UserInfo;
 import com.RobinNotBad.BiliClient.model.VideoInfo;
 import com.RobinNotBad.BiliClient.player.audio.AudioEntry;
 
+import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -52,11 +53,21 @@ public class TerminalContext {
      * 详情页以及对应数据对象的存储， 每进入一个页面，例如动态，动态点击进入视频， 视频下面有个专栏
      * 然后再返回，此时的逻辑就是像栈一样。
      */
-    private final LruCache<String, Object> contentLruCache;
+    private static final class Scope {
+        final long generation;
+        final LruCache<String, Object> cache = new LruCache<>(20);
+        Scope(long generation) { this.generation = generation; }
+        boolean current() { return generation == NetWorkUtil.getAccountGeneration(); }
+    }
 
-    private TerminalContext() {
-        // 视频会按 aid/bvid 双写，容量取 20 以保持约 10 个视频的等效缓存
-        contentLruCache = new LruCache<>(20);
+    // 同一代保留双键 LRU；切换或退出时绝不把旧请求的结果写进新容器。
+    private TerminalContext() { }
+
+    private Scope active;
+    private synchronized Scope scope() {
+        long generation = NetWorkUtil.getAccountGeneration();
+        if (active == null || active.generation != generation) active = new Scope(generation);
+        return active;
     }
 
     // ------------------------转发功能数据源上下文 start-------------------------------
@@ -107,14 +118,14 @@ public class TerminalContext {
         startActivitySafely(context, intent);
     }
 
-    private Result<VideoInfo> fetchVideoInfoByAid(long aid, boolean saveToCache) {
+    private Result<VideoInfo> fetchVideoInfoByAid(long aid, Scope owner) {
         VideoInfo videoInfo;
         try {
             Logu.v("aid");
             videoInfo = VideoInfoApi.getVideoInfo(aid);
             if (videoInfo != null) {
-                if (saveToCache) {
-                    cacheVideo(videoInfo);
+                if (owner != null) {
+                    cacheVideo(owner, videoInfo);
                 }
                 return Result.success(videoInfo);
             }
@@ -124,14 +135,14 @@ public class TerminalContext {
         return Result.failure(new IllegalTerminalStateException("video object is null"));
     }
 
-    private Result<VideoInfo> fetchVideoInfoByBvId(String bvid, boolean saveToCache) {
+    private Result<VideoInfo> fetchVideoInfoByBvId(String bvid, Scope owner) {
         VideoInfo videoInfo;
         try {
             Logu.v("bvid");
             videoInfo = VideoInfoApi.getVideoInfo(bvid);
             if (videoInfo != null) {
-                if (saveToCache) {
-                    cacheVideo(videoInfo);
+                if (owner != null) {
+                    cacheVideo(owner, videoInfo);
                 }
                 return Result.success(videoInfo);
             }
@@ -141,11 +152,11 @@ public class TerminalContext {
         return Result.failure(new IllegalTerminalStateException("video object is null"));
     }
 
-    private Result<VideoInfo> fetchVideoInfoByAidOrBvId(long aid, String bvid, boolean saveToCache) {
+    private Result<VideoInfo> fetchVideoInfoByAidOrBvId(long aid, String bvid, Scope owner) {
         if (aid > 0) {
-            return fetchVideoInfoByAid(aid, saveToCache);
+            return fetchVideoInfoByAid(aid, owner);
         } else {
-            return fetchVideoInfoByBvId(bvid, saveToCache);
+            return fetchVideoInfoByBvId(bvid, owner);
         }
     }
 
@@ -154,30 +165,31 @@ public class TerminalContext {
      * （aid 入口查 aid 键、bvid 入口查 bvid 键），只写其中一个会让另一条路径永远 miss，
      * 每次进详情页都要重新请求。
      */
-    private void cacheVideo(VideoInfo videoInfo) {
+    private void cacheVideo(Scope owner, VideoInfo videoInfo) {
         String prefix = ContentType.Video.getTypeCode() + "_";
-        contentLruCache.put(prefix + videoInfo.aid, videoInfo);
+        owner.cache.put(prefix + videoInfo.aid, videoInfo);
         if (!TextUtils.isEmpty(videoInfo.bvid)) {
-            contentLruCache.put(prefix + videoInfo.bvid, videoInfo);
+            owner.cache.put(prefix + videoInfo.bvid, videoInfo);
         }
     }
 
     /**
      * 投币、三连等状态变更后写回缓存，避免退出详情页再进时从 LRU 读到旧 stats。
      */
-    public void refreshCachedVideo(VideoInfo v) {
-        if (v != null) {
-            cacheVideo(v);
-        }
+    public void refreshCachedVideo(VideoInfo v, long generation) {
+        Scope owner = scope();
+        if (v != null && owner.generation == generation) cacheVideo(owner, v);
     }
 
     /** 收藏写请求未确认或晚于返回时，只使本稿双键缓存失效，下次进入重新查服务端。 */
-    public void invalidateCachedVideo(long aid, @Nullable String bvid) {
+    public void invalidateCachedVideo(long aid, @Nullable String bvid, long generation) {
+        Scope owner = scope();
+        if (generation != owner.generation) return;
         if (aid <= 0) return;
         String prefix = ContentType.Video.getTypeCode() + "_";
-        Object previous = contentLruCache.remove(prefix + aid);
+        Object previous = owner.cache.remove(prefix + aid);
         if (TextUtils.isEmpty(bvid) && previous instanceof VideoInfo) bvid = ((VideoInfo) previous).bvid;
-        if (!TextUtils.isEmpty(bvid)) contentLruCache.remove(prefix + bvid);
+        if (!TextUtils.isEmpty(bvid)) owner.cache.remove(prefix + bvid);
     }
 
     //专栏详情页跳转
@@ -204,11 +216,11 @@ public class TerminalContext {
         startActivitySafely(context, intent);
     }
 
-    private Result<ArticleInfo> fetchArticleInfo(long cvid, boolean saveToCache) {
+    private Result<ArticleInfo> fetchArticleInfo(long cvid, Scope owner) {
         try {
             ArticleInfo article = ArticleApi.getArticle(cvid);
-            if (article != null && saveToCache) {
-                contentLruCache.put(ContentType.Article.getTypeCode() + "_" + cvid, article);
+            if (article != null && owner != null) {
+                owner.cache.put(ContentType.Article.getTypeCode() + "_" + cvid, article);
             }
             return Result.success(article);
         } catch (Exception t) {
@@ -258,11 +270,11 @@ public class TerminalContext {
         activity.startActivityForResult(intent, requestId);
     }
 
-    private Result<Opus> fetchOpus(long id, boolean saveToCache) {
+    private Result<Opus> fetchOpus(long id, Scope owner) {
         try {
             Opus opus = OpusApi.getOpus(id);
-            if (saveToCache) {
-                contentLruCache.put(ContentType.Opus.getTypeCode() + "_" + id, opus);
+            if (owner != null) {
+                owner.cache.put(ContentType.Opus.getTypeCode() + "_" + id, opus);
             }
             return Result.success(opus);
         } catch (Exception t) {
@@ -270,11 +282,11 @@ public class TerminalContext {
         }
     }
 
-    private Result<Dynamic> fetchDynamic(long id, boolean saveToCache) {
+    private Result<Dynamic> fetchDynamic(long id, Scope owner) {
         try {
             Dynamic dynamic = DynamicApi.getDynamic(id);
-            if (saveToCache) {
-                contentLruCache.put(ContentType.Dynamic.getTypeCode() + "_" + id, dynamic);
+            if (owner != null) {
+                owner.cache.put(ContentType.Dynamic.getTypeCode() + "_" + id, dynamic);
             }
             return Result.success(dynamic);
         } catch (Exception t) {
@@ -295,6 +307,12 @@ public class TerminalContext {
     }
 
     public Result<LiveInfo> fetchLiveInfo(long roomId, boolean saveToCache) {
+        Scope owner = scope();
+        Result<LiveInfo> result = fetchLiveInfo(roomId, saveToCache ? owner : null);
+        return owner.current() ? result : Result.failure(new IllegalTerminalStateException("账号已切换"));
+    }
+
+    private Result<LiveInfo> fetchLiveInfo(long roomId, Scope owner) {
         Future<LivePlayInfo> livePlayInfoFuture = CenterThreadPool.supplyAsyncWithFuture(() -> LiveApi.getRoomPlayInfo(roomId, 80));
         //利用future的特性让UserInfo在后面慢慢下着，同时开始下载LiveRoom，这里要等待LiveRoom下载完成。
         try {
@@ -315,8 +333,8 @@ public class TerminalContext {
                 return Result.failure(new IllegalTerminalStateException("获取直播播放信息超时（30s）"));
             }
             LiveInfo liveInfo = new LiveInfo(userInfo, liveRoom, playInfo);
-            if (saveToCache) {
-                contentLruCache.put(ContentType.Live.getTypeCode() + "_" + roomId, liveInfo);
+            if (owner != null) {
+                owner.cache.put(ContentType.Live.getTypeCode() + "_" + roomId, liveInfo);
             }
             return Result.success(liveInfo);
         } catch (Exception t) {
@@ -326,82 +344,93 @@ public class TerminalContext {
     // ---------------------------详情页跳转功能 end---------------------------------------
 
     public Result<Reply> fetchReply(ContentType contentType, long contentId, long replyId, boolean saveToCache) {
+        Scope owner = scope();
+        Result<Reply> result = fetchReply(contentType, contentId, replyId, saveToCache ? owner : null);
+        return owner.current() ? result : Result.failure(new IllegalTerminalStateException("账号已切换"));
+    }
+
+    private Result<Reply> fetchReply(ContentType contentType, long contentId, long replyId, Scope owner) {
         Result<Reply> replyResult = ReplyApi.getRootReply(contentType, contentId, replyId);
-        if (replyResult.isSuccess() && saveToCache) {
+        if (replyResult.isSuccess() && owner != null) {
             Reply reply = replyResult.getOrNull();
             if (reply != null) {
-                contentLruCache.put(contentType.getTypeCode() + "_" + contentId + "_" + replyId, reply);
+                owner.cache.put(contentType.getTypeCode() + "_" + contentId + "_" + replyId, reply);
             }
         }
         return replyResult;
     }
 
     // ---------------------------- 数据源上下文 ----------------------------------------
+    // 不让排队线程、已 post 未投递的成功结果，或后台页面恢复后的缓存值跨过账号边界。
+    private static final class DetailResult<T> extends MutableLiveData<Result<T>> {
+        private final Scope owner;
+        DetailResult(Scope owner) { this.owner = owner; }
+
+        @Override public void setValue(Result<T> result) {
+            super.setValue(owner.current() ? result : expired());
+        }
+
+        @Override protected void onActive() {
+            super.onActive();
+            if (!owner.current()) setValue(expired());
+        }
+
+        private Result<T> expired() {
+            return Result.failure(new IllegalTerminalStateException("账号已切换，请重新打开详情"));
+        }
+    }
+
+    private <T> LiveData<Result<T>> read(Scope owner, String key, Class<T> type, Callable<Result<T>> load) {
+        DetailResult<T> result = new DetailResult<>(owner);
+        Object hit = owner.cache.get(key);
+        if (type.isInstance(hit)) {
+            // 保留原先的即时缓存命中（调用方从主线程订阅）。
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+                result.setValue(Result.success(type.cast(hit)));
+            else result.postValue(Result.success(type.cast(hit)));
+        } else {
+            CenterThreadPool.run(() -> {
+                try {
+                    if (!owner.current()) throw new IllegalTerminalStateException("账号已切换");
+                    result.postValue(load.call());
+                } catch (Exception e) {
+                    result.postValue(Result.failure(e));
+                }
+            });
+        }
+        return result;
+    }
+
     public LiveData<Result<VideoInfo>> getVideoInfoByAidOrBvId(long aid, String bvid) {
-        String key;
-        if (aid > 0) {
-            key = ContentType.Video.getTypeCode() + "_" + aid;
-        } else {
-            key = ContentType.Video.getTypeCode() + "_" + bvid;
-        }
-        Object obj = contentLruCache.get(key);
-        if (!(obj instanceof VideoInfo)) {
-            return CenterThreadPool.supplyAsyncWithLiveData(() -> fetchVideoInfoByAidOrBvId(aid, bvid, true).getOrThrow());
-        } else {
-            return new MutableLiveData<>(Result.success((VideoInfo) obj));
-        }
+        Scope owner = scope();
+        String key = ContentType.Video.getTypeCode() + "_" + (aid > 0 ? String.valueOf(aid) : bvid);
+        return read(owner, key, VideoInfo.class, () -> fetchVideoInfoByAidOrBvId(aid, bvid, owner));
     }
 
     public LiveData<Result<ArticleInfo>> getArticleInfoByCvId(long cvid) {
-        String key = ContentType.Article.getTypeCode() + "_" + cvid;
-        Object obj = contentLruCache.get(key);
-        if (!(obj instanceof ArticleInfo)) {
-            return CenterThreadPool.supplyAsyncWithLiveData(() -> fetchArticleInfo(cvid, true).getOrThrow());
-        } else {
-            return new MutableLiveData<>(Result.success((ArticleInfo) obj));
-        }
+        Scope owner = scope();
+        return read(owner, ContentType.Article.getTypeCode() + "_" + cvid, ArticleInfo.class, () -> fetchArticleInfo(cvid, owner));
     }
 
     public LiveData<Result<Dynamic>> getDynamicById(long id) {
-        String key = ContentType.Dynamic.getTypeCode() + "_" + id;
-        Object obj = contentLruCache.get(key);
-        if (!(obj instanceof Dynamic)) {
-            return CenterThreadPool.supplyAsyncWithLiveData(() -> fetchDynamic(id, true).getOrThrow());
-        } else {
-            return new MutableLiveData<>(Result.success((Dynamic) obj));
-        }
+        Scope owner = scope();
+        return read(owner, ContentType.Dynamic.getTypeCode() + "_" + id, Dynamic.class, () -> fetchDynamic(id, owner));
     }
 
     public LiveData<Result<Opus>> getOpusById(long id) {
-        String key = ContentType.Opus.getTypeCode() + "_" + id;
-        Object obj = contentLruCache.get(key);
-        if (!(obj instanceof Opus)) {
-            return CenterThreadPool.supplyAsyncWithLiveData(() -> fetchOpus(id, true).getOrThrow());
-        } else {
-            return new MutableLiveData<>(Result.success((Opus) obj));
-        }
+        Scope owner = scope();
+        return read(owner, ContentType.Opus.getTypeCode() + "_" + id, Opus.class, () -> fetchOpus(id, owner));
     }
 
     public LiveData<Result<LiveInfo>> getLiveInfoByRoomId(long roomId) {
-        String key = ContentType.Live.getTypeCode() + "_" + roomId;
-        Object obj = contentLruCache.get(key);
-        if (!(obj instanceof LiveInfo)) {
-            return CenterThreadPool.supplyAsyncWithLiveData(() -> fetchLiveInfo(roomId, true).getOrThrow());
-        } else {
-            return new MutableLiveData<>(Result.success((LiveInfo) obj));
-        }
+        Scope owner = scope();
+        return read(owner, ContentType.Live.getTypeCode() + "_" + roomId, LiveInfo.class, () -> fetchLiveInfo(roomId, owner));
     }
 
     public LiveData<Result<Reply>> getReply(ContentType contentType, long contentId, long replyId) {
-        String key = contentType.getTypeCode() + "_" + contentId + "_" + replyId;
-        Object obj = contentLruCache.get(key);
-        if (obj instanceof Reply) {
-            return new MutableLiveData<>(Result.success((Reply) obj));
-        } else {
-            return CenterThreadPool.supplyAsyncWithLiveData(() -> fetchReply(contentType, contentId, replyId, true).getOrThrow());
-        }
+        Scope owner = scope();
+        return read(owner, contentType.getTypeCode() + "_" + contentId + "_" + replyId, Reply.class, () -> fetchReply(contentType, contentId, replyId, owner));
     }
-
 
     // ------------------------- 数据源上下文 end ------------------------------------
 

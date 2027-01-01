@@ -44,7 +44,7 @@ class CollectionCacheEntryTest {
         val ids = fixture.collection.sections[0].episodes.map { it.cid }
         fun queue() = DownloadRepository.getAll().orEmpty().filter { it.cid in ids }.map { it.id }
         val before = queue()
-        inst.runOnMainSync { TerminalContext.getInstance().refreshCachedVideo(fixture) }
+        inst.runOnMainSync { TerminalContext.getInstance().refreshCachedVideo(fixture, com.RobinNotBad.BiliClient.util.NetWorkUtil.getAccountGeneration()) }
         val monitor = inst.addMonitor(CollectionCacheActivity::class.java.name, null, false)
         try {
             ActivityScenario.launch<CollectionInfoActivity>(Intent(inst.targetContext,
