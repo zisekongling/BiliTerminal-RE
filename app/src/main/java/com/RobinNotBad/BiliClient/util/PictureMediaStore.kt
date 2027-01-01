@@ -174,9 +174,9 @@ object PictureMediaStore {
             resolver.openOutputStream(uri)?.use { output ->
                 file.inputStream().use { input -> input.copyTo(output) }
             } ?: throw IllegalStateException("openOutputStream 返回 null")
-            resolver.update(uri, ContentValues().apply {
+            check(resolver.update(uri, ContentValues().apply {
                 put(MediaStore.Images.Media.IS_PENDING, 0)
-            }, null, null)
+            }, null, null) > 0)
             Logu.d("PictureMediaStore", "已发布进相册：${file.name} -> $uri")
             PUBLIC_PICTURE_FOLDER
         } catch (e: Throwable) {

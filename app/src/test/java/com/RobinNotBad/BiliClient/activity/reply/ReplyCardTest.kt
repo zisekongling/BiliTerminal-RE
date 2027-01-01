@@ -1,0 +1,108 @@
+package com.RobinNotBad.BiliClient.activity.reply
+
+import com.RobinNotBad.BiliClient.util.DeepLinkInput
+import com.RobinNotBad.BiliClient.util.DeepLinkRoute
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReplyCardTest {
+    private val video = ReplyCard.Video(123456, "标题", "https://example.invalid/cover?token=hidden")
+    private fun card(text: String) = ReplyCard("昵称", "2026", 3, text, null, video, CardColors(0xff6699, 0xffb3ca, 0xffffff, true))
+
+    private class Page : ReplyCard.Page {
+        var height = 0
+        val body = mutableListOf<String>()
+        val pixels = IntArray(246 * 246) { -1 }
+        var logo = false
+        override fun width(text: String, size: Int, bold: Boolean) = text.length * size.toFloat()
+        override fun start(height: Int) { this.height = height }
+        override fun logo(x: Int, y: Int, side: Int) { logo = true }
+        override fun image(avatar: Boolean, x: Int, y: Int, w: Int, h: Int, radius: Int) = false
+        override fun text(value: String, x: Int, baseline: Int, size: Int, color: Int, bold: Boolean) {
+            if (!bold && x == 92) {
+                assertTrue(baseline < height - 410)
+                body.add(value)
+            }
+        }
+        override fun box(x: Int, y: Int, w: Int, h: Int, radius: Int, color: Int) {
+            if (h == 1) {
+                val row = y - (height - 355)
+                for (i in x until x + w) pixels[row * 246 + i - 741] = color
+            }
+        }
+    }
+
+    @Test fun squareCardDecodesToTheVideoWithoutImageParameters() {
+        val page = Page()
+        card("你好").draw(page)
+        assertEquals(1080, page.height)
+        assertTrue(page.logo)
+        val raw = RGBLuminanceSource(246, 246, page.pixels)
+        val url = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(raw))).text
+        assertEquals("https://www.bilibili.com/video/av123456/", url)
+        assertEquals(DeepLinkRoute.Target.Video(aid = 123456), DeepLinkRoute.resolve(DeepLinkInput.extractLink(url)))
+    }
+
+    @Test fun themesChangeInkAndBackgroundButNotVideo() {
+        val light = card("示例")
+        val dark = light.copy(colors = CardColors(0x056de8, 0x6db0ff, 0x1b1b24, false))
+        assertNotEquals(light.colors.start, dark.colors.start)
+        assertNotEquals(light.colors.accent, dark.colors.accent)
+        assertNotEquals(light.colors.ink, dark.colors.ink)
+        val a = Page()
+        val b = Page()
+        light.draw(a)
+        dark.draw(b)
+        assertArrayEquals(a.pixels, b.pixels)
+    }
+
+    @Test fun noQrForUnrelatedOrUnknownObjects() {
+        assertNull(ReplyCard.videoFor(false, video.aid, video.aid, video))
+        assertNull(ReplyCard.videoFor(true, 0, 0, video))
+        assertNull(ReplyCard.videoFor(true, 5, 6, video))
+        val page = Page()
+        card("动态").copy(video = null).draw(page)
+        assertTrue(page.pixels.all { it == -1 })
+    }
+
+    @Test fun ignoresStaleCoverAndKeepsKnownParent() {
+        assertEquals(ReplyCard.Video(42, null, null), ReplyCard.videoFor(true, 42, 42, video))
+        assertEquals(video, ReplyCard.videoFor(true, video.aid, 0, video))
+    }
+
+    @Test fun longBodySurvivesWrappingAndNewlines() {
+        val text = "春天🌸".repeat(220)
+        val page = Page()
+        card("开头\n\n$text").draw(page)
+        assertTrue(page.height in 1081..3200)
+        assertEquals("", page.body[1])
+        assertEquals("开头$text", page.body.joinToString(""))
+        assertFalse(page.body.any { it.lastOrNull()?.isHighSurrogate() == true })
+    }
+
+    @Test(expected = ReplyCard.TooLong::class)
+    fun excessiveHeightDoesNotProducePartialImage() {
+        card("行\n".repeat(100)).draw(Page())
+    }
+
+    @Test fun strictRolesReplaceGradientWithoutChangingTheQr() {
+        val roles = StrictCardRoles(1, 2, 3, 4, 5, 6, 7, 8)
+        val colors = CardColors(9, 10, 11, false, roles)
+        assertEquals(roles.surface, colors.start)
+        assertEquals(colors.start, colors.end)
+        assertEquals(roles.container, colors.paper)
+        assertEquals(roles.onSurface, colors.ink)
+        assertEquals(roles.primary, colors.accent)
+        val normal = card("示例")
+        assertNotEquals(normal.colors.start, normal.colors.end)
+        val a = Page()
+        val b = Page()
+        normal.draw(a)
+        normal.copy(colors = colors).draw(b)
+        assertArrayEquals(a.pixels, b.pixels)
+    }
+}

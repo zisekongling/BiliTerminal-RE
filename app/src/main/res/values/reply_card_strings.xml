@@ -1,0 +1,10 @@
+<resources>
+    <string name="reply_card_action">以图片形式分享</string>
+    <string name="reply_card_share">分享图片</string>
+    <string name="reply_card_save">保存图片</string>
+    <string name="reply_card_anonymous">匿名用户</string>
+    <string name="reply_card_generating">正在生成评论图片…</string>
+    <string name="reply_card_saved">评论图片已保存</string>
+    <string name="reply_card_failed">图片导出失败，请检查可用空间和分享或保存应用</string>
+    <string name="reply_card_too_long">评论过长，无法完整生成图片，请改用复制文字</string>
+</resources>
