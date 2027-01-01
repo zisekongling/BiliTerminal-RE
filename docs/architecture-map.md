@@ -1188,6 +1188,10 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.27 下载服务分层：`DownloadService` 已拆分（26.10.04 批次 8 的 E2）
 
+`DownloadPathResolver` 统一解析入队、执行和查找路径。旧目录归属匹配时复用，否则新单集目录保留 `aid`、`cid` 后缀，普通多 P 按 `aid` 分组，子目录按 `cid` 区分。写入元数据和替换成品都要核对归属。`PageOrderStore` 记录实际目录名，串行取消按队首和后移段各自的身份解析，不能按标题猜目录。
+
+`DownloadBatchCoordinator` 在同一把锁内协调启动请求、系统投递与批次退出。运行时收到的唤醒合并为一次复查，串行和并行共用退出判断；已退出时重新启动服务。批次令牌隔离旧实例的回调，停止服务时使用对应的启动号。`started` 只作界面状态，不作独立的调度判断。
+
 顺序分段任务在清单生成前由 `SerialPagePreparation` 管理临时列表项，取消与提交互斥。生成后由 `SerialPageQueue` 在事务中维护队首，`part_index` 只累计已完成数量，判定当前段还要校验 CID。网络失败让出队首，每轮执行每段至多补一次，暂停、删除、文件错误均不触发后移。取消时在删除清单的事务内取出队首和位置不小于分段总数的后移段，事务结束后只清理这些目录中的下载标记、临时媒体、续传记录和分片，不递归删除目录。
 
 `SmartCache` 由应用前台生命周期驱动，串行选取单 P 投稿。自动入队在事务提交前记录任务 ID、稿件 ID 和账号。下载服务在取流前和传输中检查前台、电源及网络条件。探测大小后按容量决定是否回收，按完成时间选择本账号已登记且文件快照未变的目录。只恢复由策略暂停的任务。作者名单不截断，按账号保存轮询位置，每轮最多查五位。
@@ -1958,6 +1962,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.95 电影页搜索必须走 `media_ft` 并按 `season_type` 过滤（26.12.05 修）
 
+- 视频、番剧和电影的结果列表共用 `SearchPageLoader`。自动续页不另起搜索，按实际返回页提交页码；主线程提交结果、补充卡片或失败状态前再次校验关键词与请求代次。联想建议不走这条链路。
 - **症状**：电影页里搜索，结果全是番剧、电视剧。根因不在接口，在页面复用——`activity/video/MovieActivity.kt` 只是 `BangumiActivity` 的一层子类（只覆写 `seasonType`），搜索页签用的也是同一个 `SearchBangumiFragment`，而那个 Fragment 把搜索类型写死成 `media_bangumi`。
 - **类型由页面侧决定，不在 Fragment 里写死**：`activity/video/BangumiActivity.kt` 新增 `protected open val searchType: String`（番剧取 `SearchBangumiFragment.TYPE_BANGUMI`、电影取 `TYPE_MOVIE`），`ensureSearchTab()` 调 `SearchBangumiFragment.newInstance(searchType)`，类型经 `arguments` 传进去。以后要加「纪录片页」只覆写 `searchType` + `seasonType`，别再复制一份 Fragment。
 - **影视接口条目的 `type` 仍是 `media_ft`，别拿它判影视类型**：`SearchApi.searchType(keyword, page, "media_ft")` 的 `data.result` 是裸 `JSONArray`，每条 `type="media_ft"`，真正区分类型的是 `season_type`（电影 2 / 番剧 1 / 纪录片 3 / 国创 4 / 电视剧 5 / 综艺 7，对应 `BangumiIndexApi.SEASON_TYPE_*`）。「只留电影」按 `season_type == BangumiIndexApi.SEASON_TYPE_MOVIE` 筛，字段缺失时才退用 `season_type_name == "电影"`（`SearchApi.isMovieEntry`）。
@@ -2844,6 +2849,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ### 7.110 听歌页先区分主屏、队列和歌词，再决定是否调音（26.12.29）
 
+- 队列写入由 `AudioMultiQueueStore` 负责。新增第 13 个队列时拒绝创建，进度同步不补建队列。追加按去重和 400 首容量返回实际接纳结果，播放树和界面使用同一结果。删除当前队列后直接载入剩余队列或清空唯一队列，不执行普通切换前的旧树存盘。
 - `AudioPlayerActivity.onCrown` 只接收窗口已识别的旋转。锁定和横向换页期间不动作，队列和歌词只滚当前页，触边也不把事件交给系统调音。歌词实际移动后才推迟自动跟随。
 - 主屏的 `SettingsKeys.AUDIO_CROWN_VOLUME` 默认开启。表冠按累计步幅调整系统媒体音量，读回音量变动决定触感。关闭该项后仍消费已识别的表冠，避免系统再次处理。系统原生方案只放行普通滚动，保留这一独立开关。
 - 实体音量键和触屏加减按钮沿用各自逻辑。不要合成按键，也不要拦普通鼠标。
