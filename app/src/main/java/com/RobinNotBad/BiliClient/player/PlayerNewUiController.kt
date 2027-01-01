@@ -1469,7 +1469,16 @@ class PlayerNewUiController(
         setPadding(dp(8), dp(8), dp(8), dp(8))
         // 不能按 visibility 过滤：这些按钮平时就被 Activity 设成 GONE（它们本来不在界面上），
         // 只有「存在但当前视频用不了」的（如单 P 视频的分 P）才该缺席，那类按钮本体往往是 null。
-        setOnClickListener { morePanel.open(keys.filter { slotOf(it) != null }) }
+        setOnClickListener {
+            val items = PlayerNewUiFormSpec.moreKeys(keys, { PlayerUiLayout.overflowKeys(layout) }) {
+                slotOf(it) != null && slotAvailable(it)
+            }
+            if (items.isEmpty()) {
+                com.RobinNotBad.BiliClient.util.MsgUtil.showMsg(activity.getString(R.string.text_list_no_more))
+            } else {
+                morePanel.open(items)
+            }
+        }
     }
 
     private fun mirror(primary: View, size: Int, icon: Int, key: String): View {

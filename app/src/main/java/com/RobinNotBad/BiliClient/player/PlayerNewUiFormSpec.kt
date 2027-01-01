@@ -26,6 +26,11 @@ import kotlin.math.sqrt
  */
 object PlayerNewUiFormSpec {
 
+    /** 自定义分组在当前视频完全不可用时才回到默认更多项，避免空网格刚打开就关闭。 */
+    fun moreKeys(keys: List<String>, fallback: () -> List<String>, available: (String) -> Boolean): List<String> =
+        keys.distinct().filter(available).ifEmpty { fallback().distinct().filter(available) }
+
+
     const val FORM_WATCH = SettingsKeys.PLAYER_FORM_WATCH
     const val FORM_PHONE = SettingsKeys.PLAYER_FORM_PHONE
     const val FORM_STRIP = SettingsKeys.PLAYER_FORM_STRIP
