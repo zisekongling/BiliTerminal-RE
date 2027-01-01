@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.video
 
+import com.RobinNotBad.BiliClient.player.PlayerState
 import kotlinx.coroutines.delay
 
 /** 单页、主线程独占。准备和播放共享恢复预算，换源不能借机重置次数。 */
@@ -28,6 +29,10 @@ internal class ShortVideoWatchdog {
         resetBaseline()
         return true
     }
+
+    // 缓冲时可能没有播放标记，但仍在等待进度，不能每次采样都重置计时。
+    fun samplePosition(state: PlayerState): Long? =
+        if (state.isPlaying || state.isBuffering) state.currentPosition else null
 
     // null 表示暂停监测（例如正在拖动）。即使播放器状态完全静止也按时采样。
     suspend fun awaitStall(

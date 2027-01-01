@@ -1526,10 +1526,9 @@ class ShortVideoPagerAdapter(
                 val pos = watchdog.awaitStall(
                     now = SystemClock::elapsedRealtime,
                     position = {
-                        val state = playerBridge.state.value
                         if (!this@PageHolder.isActive || paused || !isPrepared || sourceLoading ||
-                            startFailed || isSeeking || newUi?.isScrubbing == true || !state.isPlaying
-                        ) null else state.currentPosition
+                            startFailed || isSeeking || newUi?.isScrubbing == true
+                        ) null else watchdog.samplePosition(playerBridge.state.value)
                     },
                     weak = { WeakNetworkMonitor.isWeakOrOffline() }
                 )

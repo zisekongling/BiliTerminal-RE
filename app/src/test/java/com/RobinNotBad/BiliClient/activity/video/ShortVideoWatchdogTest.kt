@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.video
 
+import com.RobinNotBad.BiliClient.player.PlayerState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,6 +14,18 @@ class ShortVideoWatchdogTest {
             clock += 500
             check(clock <= 100_000)
         }
+    }
+
+    @Test fun bufferingWithoutPlayingStillTimesOut() {
+        val buffering = PlayerState(isPrepared = true, isBuffering = true, currentPosition = 900L)
+        assertNull(dog.samplePosition(buffering.copy(isBuffering = false)))
+        assertEquals(900L, runUntilTimeout(true) { dog.samplePosition(buffering) })
+        assertEquals(25_000L, clock)
+        clock = 0L
+        runUntilTimeout(false) { time ->
+            dog.samplePosition(if (time < 5_000L) buffering.copy(isPlaying = true, isBuffering = false) else buffering)
+        }
+        assertEquals(12_000L, clock)
     }
 
     @Test fun fixedStateNeedsNoNewPlayerEvent() {
