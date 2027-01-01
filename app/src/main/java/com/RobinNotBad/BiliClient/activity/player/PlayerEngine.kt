@@ -77,6 +77,7 @@ internal fun PlayerActivity.createIjkPlayerOrBail(): IjkMediaPlayer? {
     listenVideoPreparation.clear()
     firstFrameSeen = false
     firstFrameStartPosition = null
+    videoFreezeDetector.onNewSource()
     if (!IjkNativeLibs.ensureLoaded(this)) {
         bailOnNativeFailure()
         return null
@@ -487,6 +488,7 @@ internal fun PlayerActivity.initialPositionMs(): Long = when {
 
 internal fun PlayerActivity.MPPrepare(nowurl: String) {
     // 新建加载前中止上一次暂停重绘与残留缓冲计数，避免超时回调或进度判定误伤新实例
+    videoFreezeDetector.onNewSource()
     cancelPausedSurfaceRepaint(restoreVolume = false)
     cancelLivePrepareWatchdog()
     cancelVodResumeWatchdog()
