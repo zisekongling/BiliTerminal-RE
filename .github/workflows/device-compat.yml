@@ -29,9 +29,10 @@ on:
 permissions:
   contents: read
 
+# 只取消 PR 分支上的旧运行；push main / 定时 / 手工每次用 run_id 独立分组，保证每个提交都有结论
 concurrency:
-  group: device-compat-${{ github.ref }}-${{ github.event_name == 'schedule' && 'weekly' || 'normal' }}
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  group: device-compat-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -210,6 +211,16 @@ jobs:
             echo "missing=${missing}"
             echo "pass=${pass}"
           } >> "$GITHUB_OUTPUT"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### 失败 / 未完成明细" >> "$GITHUB_STEP_SUMMARY"
+          for f in reports/device/device-results-*/summary-api*.txt; do
+            [ -f "$f" ] || continue
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "#### $(basename "$f" .txt)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            cat "$f" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
       - name: 判定
         if: always()
         env:

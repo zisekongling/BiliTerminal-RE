@@ -35,10 +35,10 @@ on:
 permissions:
   contents: read
 
-# 同一分支的旧运行没有价值，直接取消，省 runner 时间；每周定时运行独立分组，不被 push 取消
+# 只取消 PR 分支上的旧运行；push main / 定时 / 手工每次用 run_id 独立分组，保证每个提交都有结论
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name == 'schedule' && 'weekly' || 'normal' }}
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Job 1：不编译就能出结论的快速校验。
@@ -132,7 +132,7 @@ jobs:
       # 命令行与范围原样照抄 docs/agents/docs.md，别在这里另立一套口径：
       # bilibili-API/（上游快照）与 docs/archive/（归档正文）不参与。
       - name: 校验 Markdown 规范（markdownlint）
-        run: npx --yes markdownlint-cli2 "*.md" "{docs,.dsh,scripts,ledger}/**/*.md" "private/**/*.md" "!docs/archive/**"
+        run: npx --yes markdownlint-cli2@0.25.0 "*.md" "{docs,.dsh,scripts,ledger}/**/*.md" "private/**/*.md" "!docs/archive/**"
 
   # Job 2：工作流 YAML 静态检查。固定 actionlint 版本并校验包 SHA256，避免上游更新引入意外。
   workflow-lint:

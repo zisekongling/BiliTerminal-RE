@@ -35,9 +35,10 @@ on:
 permissions:
   contents: read
 
+# 只取消 PR 分支上的旧运行；push main / 定时 / 手工每次用 run_id 独立分组，保证每个提交都有结论
 concurrency:
-  group: watch-ui-${{ github.ref }}-${{ github.event_name == 'schedule' && 'weekly' || 'normal' }}
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  group: watch-ui-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -356,6 +357,8 @@ jobs:
       - name: 汇总分片结论（区分真实断言红灯与模拟器基础设施失败）
         id: outcomes
         if: always()
+        env:
+          EXPECTED_SHARDS: 7
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -370,10 +373,13 @@ jobs:
               *) infra=$((infra + 1)); echo "::warning::模拟器/基础设施失败分片（非断言）：${name}" ;;
             esac
           done
-          if [ "$total" -lt 7 ]; then
-            missing=$((7 - total))
-            echo "::error::分片结果不完整：只有 ${total}/7 个分片产出结论"
+          if [ "$total" -lt "$EXPECTED_SHARDS" ]; then
+            missing=$((EXPECTED_SHARDS - total))
+            echo "::error::分片结果不完整：只有 ${total}/${EXPECTED_SHARDS} 个分片产出结论"
           fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### 未通过明细" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/watch-ui-summary.py reports/watch-ui >> "$GITHUB_STEP_SUMMARY"
           {
             echo "### 手表 UI 回归汇总"
             echo ""
@@ -394,6 +400,7 @@ jobs:
         if: always()
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          EXPECTED_SHARDS: 7
           ASSERT_COUNT: ${{ steps.outcomes.outputs.assert }}
           INFRA_COUNT: ${{ steps.outcomes.outputs.infra }}
           MISSING_COUNT: ${{ steps.outcomes.outputs.missing }}
@@ -405,7 +412,7 @@ jobs:
             exit 1
           fi
           if [ "${ASSERT_COUNT:-0}" -gt 0 ]; then
-            echo "::error::有 ${ASSERT_COUNT} 个分片是真实 UI 断言失败：按失败处理"
+            echo "::error::有 ${ASSERT_COUNT} 个分片是真实 UI 断言失败：按失败处理，明细见 Step Summary「未通过明细」"
             exit 1
           fi
           if [ "${INFRA_COUNT:-0}" -gt 0 ]; then

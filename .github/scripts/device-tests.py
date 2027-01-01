@@ -26,6 +26,32 @@ SERIAL = "emulator-5554"
 SDK_SUPPRESS = re.compile(r"@SdkSuppress\s*\([^)]*minSdkVersion\s*=\s*(\d+)")
 JAVA_TEST = re.compile(r"@Test\s+(?:public\s+)?void\s+(\w+)\s*\(")
 KT_TEST = re.compile(r"@Test\s+fun\s+`?([^`(\s]+)`?\s*\(")
+# am instrument 的 INSTRUMENTATION_STATUS_CODE 语义
+CODE_LABEL = {
+    -1: "error（仪器报错）",
+    -2: "failure（断言失败）",
+    -3: "ignored（被忽略）",
+    -4: "assumption（前提不满足）",
+}
+
+
+def describe(code):
+    if code is None:
+        return "未执行"
+    return CODE_LABEL.get(code, f"未知状态 {code}")
+
+
+def first_error(text):
+    """从仪器输出里取第一条错误摘要，直接写进汇报，不用再翻 artifact。"""
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("INSTRUMENTATION_STATUS: stack="):
+            s = s[len("INSTRUMENTATION_STATUS: stack="):]
+        if not s or s.startswith("at "):
+            continue
+        if "AssertionError" in s or "Exception" in s or s.startswith("Error"):
+            return s[:240]
+    return ""
 
 
 def find_source(simple_name):
@@ -197,7 +223,11 @@ def main():
                 if code == 0:
                     passed += 1
                 else:
-                    assert_msgs.append(f"{simple}#{method} 状态={code if code is not None else '未执行'}")
+                    detail = first_error(out)
+                    msg = f"{simple}#{method} [{describe(code)}]"
+                    if detail:
+                        msg += f"：{detail}"
+                    assert_msgs.append(msg)
             # 出现失败后清理仪器/应用进程，避免拖累下一类
             if any(c not in (0, None) for c in status.values()):
                 run([adb, "-s", SERIAL, "shell", "am", "force-stop", "com.RobinNotBad.BiliClient.test"], timeout=30)
