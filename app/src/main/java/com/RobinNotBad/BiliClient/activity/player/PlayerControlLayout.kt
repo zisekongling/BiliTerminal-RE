@@ -28,6 +28,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.MIRROR_SYNC_INTERVAL_MS
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.SUBTITLE_MARGIN_BOTTOM_COLLAPSED_DP
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
+import com.RobinNotBad.BiliClient.player.PlayerTopbarLayout
 import com.RobinNotBad.BiliClient.player.PlayerStatusStrip
 import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
@@ -1165,26 +1166,10 @@ internal fun PlayerActivity.initUI() {
         }
 
         text_subtitle.maxWidth = (screen_width * 0.65).toInt()
-
-        layout_top.setPadding(padding * 7, padding, padding * 7, 0)
-
-        val clockLayout = findViewById<LinearLayout>(R.id.clock_layout)
-        clockLayout.orientation = LinearLayout.HORIZONTAL
-        val clockLayoutParams = RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        clockLayoutParams.addRule(RelativeLayout.CENTER_HORIZONTAL)
-        clockLayout.layoutParams = clockLayoutParams
-
-        val titleParams = RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        titleParams.addRule(RelativeLayout.BELOW, R.id.clock_layout)
-        titleParams.topMargin = padding / 2
-        text_title!!.layoutParams = titleParams
-        text_title!!.gravity = Gravity.CENTER
-
-        val textClock = findViewById<TextView>(R.id.clock)
-        val textClockParams = textClock.layoutParams as LinearLayout.LayoutParams
-        textClockParams.leftMargin = padding / 2
-        textClockParams.topMargin = padding / 4
-        textClock.layoutParams = textClockParams
+    }
+    if (!PlayerUiSwitch.isNewUiEnabled()) {
+        // 只摆播放器自己的顶栏，不让标题位置改变进度、字幕或视频区域。
+        PlayerTopbarLayout.read(this).bindLegacy(layout_top, screen_width)
     }
 
     // 顶部标题栏三件套开关（26.11.08 接线）：这三个键 26.11.06 就加进设置页了，

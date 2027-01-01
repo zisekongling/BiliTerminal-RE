@@ -10,6 +10,7 @@ import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView
 import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.ui.widget.RoundEdgeHost
@@ -128,6 +129,15 @@ object RoundListEffect {
             is RecyclerView -> {
                 val lm = view.layoutManager ?: return -1 // 尚未布局，等下一轮 onGlobalLayout
                 if (!lm.canScrollVertically()) return -1 // 横向列表（含 ViewPager2 的内部翻页 RV）不参与
+                // 逐行缩放/淡出与行距补偿默认「一个位置只有一行 view」：RecyclerView 处理
+                // notifyItemChanged 时若还开着 change 动画（supportsChangeAnimations=true），
+                // 会额外挂一个旧 holder 做交叉淡入，同一位置同时存在两行。本效果随后会把两行
+                // 都写成同一个 alpha/scale、closeGaps 还会把幽灵行算进行距，表现为点赞等
+                // 单条刷新时画面抽搐、两条相同评论闪现（反馈 #928）。关掉 change 动画即可让
+                // 刷新复用原 holder 就地重绑；增删/移动动画不受影响。
+                if (listEffect) {
+                    (view.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+                }
                 if (lm is CustomLinearManager) lm.roundListSpacing = listEffect && !lm.reverseLayout
                 view.removeOnChildAttachStateChangeListener(recycle)
                 if (listEffect && lm is LinearLayoutManager && lm !is GridLayoutManager && !lm.reverseLayout) {

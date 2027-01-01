@@ -60,6 +60,22 @@ class PlayerRoundModeWiringTest {
     }
 
     @Test
+    fun 播放页普通控件和新版布局都只给顶栏使用独立设置() {
+        val root = File("src/main/java/com/RobinNotBad/BiliClient")
+        val host = File(root, "activity/player/PlayerControlLayout.kt").readText()
+        // 只要回到原先 screen_round && !newUi 的位置，方屏仅开「顶栏居中」就再次失效。
+        assertTrue(Regex("""if \(!PlayerUiSwitch.isNewUiEnabled\(\)\) \{[^}]*PlayerTopbarLayout.read\(this\).bindLegacy""")
+            .containsMatchIn(host))
+        val modern = File(root, "player/PlayerNewUiController.kt").readText()
+        val top = modern.substringAfter("private fun arrangeTop()").substringBefore("fun render(")
+        assertTrue(top.contains("if (topbarLayout.centered)"))
+        assertFalse(top.contains("if (round)"))
+        val stored = File(root, "player/PlayerTopbarLayout.kt").readText()
+        assertTrue(stored.contains("RoundScreenCompat.isTopbarRoundEnabled(context)"))
+        assertTrue(stored.contains("TopbarCornerInset.resolvePx("))
+    }
+
+    @Test
     fun 看图评论与顶栏各自独立而弹窗阅读等页面统一用通用适配() {
         val root = File("src/main/java/com/RobinNotBad/BiliClient")
         val calls = mapOf(

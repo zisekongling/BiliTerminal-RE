@@ -30,6 +30,7 @@ import androidx.annotation.StringRes
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.api.DanmakuApi
+import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoDoubleTapPolicy
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoNewUi
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -644,7 +645,15 @@ class ShortVideoPagerAdapter(
                 }
 
                 override fun onDoubleTap(e: MotionEvent): Boolean {
-                    togglePlayPause()
+                    // 反馈 #909：放大后双击先复原缩放；未放大时才暂停/继续。
+                    // 短视频默认优先复原（普通播放器默认不恢复，显式关掉该开关后短视频也暂停/继续）。
+                    val restoreFirst = SharedPreferencesUtil.getBoolean(
+                        SettingsKeys.PLAYER_DOUBLETAP_RESTORE_SCREEN, true
+                    )
+                    when (ShortVideoDoubleTapPolicy.resolve(restoreFirst, currentScale, minScale)) {
+                        ShortVideoDoubleTapPolicy.Action.RESET_ZOOM -> resetZoom()
+                        ShortVideoDoubleTapPolicy.Action.TOGGLE_PLAY_PAUSE -> togglePlayPause()
+                    }
                     return true
                 }
 
@@ -1243,6 +1252,17 @@ class ShortVideoPagerAdapter(
             var sum = 0f
             for (i in 0 until event.pointerCount) sum += axis(i)
             return sum / event.pointerCount.coerceAtLeast(1)
+        }
+
+        /** 只复位缩放与位移并释放翻页锁，保留手动旋转画面角度（反馈 #909）。 */
+        private fun resetZoom() {
+            currentScale = minScale
+            translateX = 0f
+            translateY = 0f
+            panning = false
+            singlePanning = false
+            applyScale()
+            updateSwipeLock()
         }
 
         /** 画面回到原始比例、居中（holder 复用换条目时调用）。 */

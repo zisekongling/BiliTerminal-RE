@@ -9,6 +9,20 @@ import org.junit.Test
 
 class PlayerSubtitleTimelineTest {
     @Test
+    fun 切轨关闭或换视频后旧请求不再重试和报错() {
+        val timeline = PlayerSubtitleTimeline()
+        val first = timeline.beginLoad()
+        val second = timeline.beginLoad()
+        assertFalse(timeline.isCurrentLoad(first))
+        assertTrue(timeline.isCurrentLoad(second))
+        timeline.turnOff()
+        assertFalse(timeline.isCurrentLoad(second))
+        val third = timeline.beginLoad()
+        timeline.resetForNewVideo()
+        assertFalse(timeline.isCurrentLoad(third))
+    }
+
+    @Test
     fun advancesThroughGapsAndBackwardsSeekWithoutRepeatingUiUpdates() {
         val timeline = PlayerSubtitleTimeline()
         val track = arrayOf(Subtitle("开头", 1.0, 2.0), Subtitle("后半", 4.0, 5.0))

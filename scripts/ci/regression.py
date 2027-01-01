@@ -22,6 +22,8 @@ REQUIRED = (
     "service.download.DownloadStreamTransferTest#输出写异常归为文件错误且未计入成功字节",
     "player.MediaClockSyncTest#afterReverseSeekClockFollowsActualKeyframeAtDoubleSpeed",
     "player.PgcResumePolicyTest#switchingEpisodeUsesOnlyItsOwnLocalProgress",
+    "ui.appearance.RoundListChangeAnimationTest#圆屏列表开启时关闭参与列表的change动画",
+    "ui.appearance.RoundListChangeAnimationTest#评论适配器关闭change动画",
 )
 
 
