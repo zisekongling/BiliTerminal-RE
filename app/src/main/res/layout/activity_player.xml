@@ -1254,7 +1254,7 @@
             android:adjustViewBounds="true"
             android:background="?android:attr/selectableItemBackground"
             android:scaleType="fitXY"
-            android:src="@mipmap/danmakuoff" />
+            app:srcCompat="@drawable/icon_player_danmaku_off" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:contentDescription="@string/setting_player_btn_rotate"

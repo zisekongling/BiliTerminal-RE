@@ -217,7 +217,7 @@
                     android:textColor="@color/overlay_text"
                     android:textSize="14sp" />
 
-                <ImageButton
+                <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
                     android:id="@+id/button_danmaku"
                     android:layout_width="0dp"
                     android:layout_weight="1"
@@ -227,7 +227,7 @@
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
                     android:scaleType="fitCenter"
-                    android:src="@mipmap/danmakuon"
+                    app:srcCompat="@drawable/icon_player_danmaku_on"
         android:contentDescription="@string/setting_player_btn_danmaku" />
 
                 <ImageButton

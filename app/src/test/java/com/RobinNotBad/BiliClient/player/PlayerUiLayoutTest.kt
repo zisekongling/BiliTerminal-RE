@@ -546,8 +546,8 @@ class PlayerUiLayoutTest {
         assertEquals(R.drawable.icon_player_rotate, PlayerButtons.byKey(PlayerButtons.ROTATE)?.iconRes)
         assertEquals(R.drawable.icon_player_loop_off, PlayerButtons.byKey(PlayerButtons.LOOP)?.iconRes)
         assertEquals(R.drawable.icon_player_cc_off, PlayerButtons.byKey(PlayerButtons.SUBTITLE)?.iconRes)
+        assertEquals(R.drawable.icon_player_danmaku_off, PlayerButtons.byKey(PlayerButtons.DANMAKU)?.iconRes)
         val legacyShadowed = setOf(
-            R.mipmap.danmakuoff,
             R.mipmap.morehide
         )
         PlayerButtons.ALL.forEach { button ->
