@@ -373,12 +373,16 @@ class SearchActivity : InstanceActivity() {
                         handler.removeCallbacks(suggestionRunnable!!)
                     }
 
-                    if (keyword.isEmpty()) {
-                        // 清空文字后立刻作废在途建议，避免旧请求返回后把建议卡片重新盖上来
-                        suggestionGeneration++
+                    // 换词就作废旧请求和已显示的建议，不能等新请求成功才清掉旧词。
+                    suggestionGeneration++
+                    suggestionsKeyword = null
+                    if (searchSuggestions.isNotEmpty()) {
                         searchSuggestions.clear()
-                        suggestionsKeyword = null
                         searchSuggestionsAdapter.notifyDataSetChanged()
+                    }
+                    if (suggestionsPanel.visibility == View.VISIBLE) hideDropdowns()
+
+                    if (keyword.isEmpty()) {
                         val skipEmptyHistory = suppressEmptyHistory
                         suppressEmptyHistory = false
                         runOnUiThread {
@@ -394,8 +398,6 @@ class SearchActivity : InstanceActivity() {
                     } else {
                         suppressEmptyHistory = false
                         if (!suggestionsEnabled) return
-                        // 每次输入自增代际令牌，回调只认自己那一代
-                        suggestionGeneration++
                         val gen = suggestionGeneration
                         suggestionRunnable = Runnable {
                             Thread {

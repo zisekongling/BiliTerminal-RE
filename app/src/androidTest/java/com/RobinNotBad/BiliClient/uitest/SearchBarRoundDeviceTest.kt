@@ -69,6 +69,31 @@ class SearchBarRoundDeviceTest {
         }
     }
 
+    @Test fun changingKeywordImmediatelyDismissesPreviousSuggestions() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cleanTestDevice") == "yes")
+        val round = InstrumentationRegistry.getArguments().getString("watchShape") == "round"
+        withFixture(round, UiStyle.M3) {
+            assertTrue(SharedPreferencesUtil.getSharedPreferences().edit()
+                .putBoolean(SettingsKeys.SEARCH_SUGGESTIONS_ENABLE, true).commit())
+            ActivityScenario.launch(SearchActivity::class.java).use { scene ->
+                scene.onActivity { a ->
+                    a.keywordInput.setText("旧词")
+                    a.searchSuggestions.add("旧词建议")
+                    val panel = a.findViewById<View>(R.id.suggestions_panel)
+                    val scrim = a.findViewById<View>(R.id.dropdown_scrim)
+                    panel.visibility = View.VISIBLE
+                    scrim.visibility = View.VISIBLE
+                    // 同一帧内改词，模拟新请求尚未返回或失败。
+                    a.keywordInput.setText("新词")
+                    assertTrue(a.searchSuggestions.isEmpty())
+                    assertEquals(View.GONE, panel.visibility)
+                    assertEquals(View.GONE, scrim.visibility)
+                    a.keywordInput.setText("")
+                }
+            }
+        }
+    }
+
     @Test fun savedHistoryStaysVisibleAndCanBeReopened() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("cleanTestDevice") == "yes")
         val round = InstrumentationRegistry.getArguments().getString("watchShape") == "round"
