@@ -18,7 +18,19 @@ internal object DownloadFileArtifacts {
      *                   video 先换、audio 换成功后才允许删 video 的备份；否则 audio 失败时无法
      *                   把 video 回滚到替换前 —— 见 [replaceDashPair]。
      */
-    fun safeReplaceTemp(tmpFile: File, finalFile: File, keepBackup: Boolean = false): Boolean {
+    fun safeReplaceTemp(
+        tmpFile: File,
+        finalFile: File,
+        keepBackup: Boolean = false,
+        expectedAid: Long? = null,
+        expectedCid: Long? = null
+    ): Boolean {
+        if ((expectedAid != null || expectedCid != null) &&
+            (tmpFile.parentFile != finalFile.parentFile ||
+                !DownloadPathResolver.owns(finalFile.parentFile, expectedAid ?: 0L, expectedCid ?: 0L))) {
+            Logu.e("DownloadService", "替换拒绝：缓存目录归属不匹配 ${finalFile.parentFile?.name}")
+            return false
+        }
         if (!tmpFile.exists()) {
             Logu.e("DownloadService", "替换失败：临时文件不存在 ${tmpFile.name}")
             return false
@@ -62,7 +74,20 @@ internal object DownloadFileArtifacts {
      * 还原，整体判失败（两个临时文件都留着，下次重下不必从头来）。
      * 返回 false 时调用方直接结束本次下载，状态由 runDownloadSection 统一收敛。
      */
-    fun replaceDashPair(videoTmp: File, videoFinal: File, audioTmp: File, audioFinal: File): Boolean {
+    fun replaceDashPair(
+        videoTmp: File,
+        videoFinal: File,
+        audioTmp: File,
+        audioFinal: File,
+        expectedAid: Long? = null,
+        expectedCid: Long? = null
+    ): Boolean {
+        if ((expectedAid != null || expectedCid != null) &&
+            (videoFinal.parentFile != audioFinal.parentFile || audioTmp.parentFile != audioFinal.parentFile ||
+                !DownloadPathResolver.owns(videoFinal.parentFile, expectedAid ?: 0L, expectedCid ?: 0L))) {
+            Logu.e("DownloadService", "DASH 替换拒绝：缓存目录归属不匹配 ${videoFinal.parentFile?.name}")
+            return false
+        }
         if (!videoTmp.isFile || videoTmp.length() == 0L || !audioTmp.isFile || audioTmp.length() == 0L) {
             Logu.e("DownloadService", "DASH 替换失败：临时轨道缺失或为空")
             return false
@@ -70,8 +95,9 @@ internal object DownloadFileArtifacts {
         val videoBak = File(videoFinal.parentFile, videoFinal.name + ".bak")
         // 先记住有没有旧成品：没有的话"回滚"就是删掉刚换上的新视频，回到下载前的状态
         val hadOldVideo = videoFinal.exists()
-        if (!safeReplaceTemp(videoTmp, videoFinal, keepBackup = true)) return false
-        if (safeReplaceTemp(audioTmp, audioFinal)) {
+        if (!safeReplaceTemp(videoTmp, videoFinal, keepBackup = true,
+                expectedAid = expectedAid, expectedCid = expectedCid)) return false
+        if (safeReplaceTemp(audioTmp, audioFinal, expectedAid = expectedAid, expectedCid = expectedCid)) {
             if (videoBak.exists()) videoBak.delete()
             return true
         }

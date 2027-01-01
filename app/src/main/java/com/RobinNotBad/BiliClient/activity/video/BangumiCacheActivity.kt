@@ -20,7 +20,7 @@ import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheClearStore
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheDownloadIndex
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheSeason
-import com.RobinNotBad.BiliClient.service.download.DownloadRepository
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -458,11 +458,9 @@ class BangumiCacheActivity : BaseActivity() {
             for (target in targets) {
                 try {
                     val folderName = BangumiCacheSeason.seasonFolderName(target.bangumiTitle, target.seasonTitle)
-                    val entryDir = FileUtil.getVideoDownloadPath(folderName, null)
-                    if (!entryDir.exists() && !entryDir.mkdirs()) continue
                     val first = target.episodes.firstOrNull()
-                    DownloadRepository.saveEntryBangumi(
-                        entryDir,
+                    DownloadPathResolver.saveBangumiEntry(
+                        folderName,
                         target.mediaId,
                         first?.id ?: 0L,
                         first?.aid ?: 0L

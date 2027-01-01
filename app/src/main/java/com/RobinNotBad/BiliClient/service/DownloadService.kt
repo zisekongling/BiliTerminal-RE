@@ -36,6 +36,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadFileArtifacts.readRes
 import com.RobinNotBad.BiliClient.service.download.DownloadFileArtifacts.writeResumeRecord
 import com.RobinNotBad.BiliClient.service.download.DownloadFileArtifacts.clearResumeRecord
 import com.RobinNotBad.BiliClient.service.download.DownloadNotifier
+import com.RobinNotBad.BiliClient.service.download.DownloadPathResolver
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressMath
 import com.RobinNotBad.BiliClient.service.download.DownloadStreamTransfer
@@ -1068,6 +1069,33 @@ class DownloadService : Service() {
      * 处理单个视频的下载流程，返回是否成功
      */
     private fun processDownloadSection(downloadSection: DownloadSection, onNetworkFailure: () -> Unit = {}): Boolean {
+        // 固定本次执行目录。旧队列缺少元数据时只向新身份目录恢复，不认领无主成品；
+        // 分段目录由 SerialPageQueue 在事务内准备，不能在撤销之后擅自重建。
+        val targetDir = try {
+            with(downloadSection) {
+                val folder = peekPath()
+                when {
+                    DownloadPathResolver.owns(folder, aid, cid) -> folder
+                    partCount > 0 -> null
+                    type == DownloadPathSpec.TASK_VIDEO_SINGLE ->
+                        DownloadPathResolver.prepareSingle(title, aid, cid, qn, downloadType)
+                    type == DownloadPathSpec.TASK_VIDEO_MULTI ->
+                        DownloadPathResolver.preparePage(title, child, aid, cid, qn, downloadType)
+                    else -> null
+                }
+            }
+        } catch (e: Exception) {
+            Logu.e("DownloadService", "准备缓存目录失败：${e.message}")
+            null
+        } ?: run {
+            exitCode = DownloadPathSpec.ERR_FILE
+            return false
+        }
+        fun stillOwned(): Boolean {
+            if (DownloadPathResolver.owns(targetDir, downloadSection.aid, downloadSection.cid)) return true
+            exitCode = DownloadPathSpec.ERR_FILE
+            return false
+        }
         val url_video: String
         val url_danmaku: String
         var selectedAudioResumeTag: String? = null
@@ -1137,10 +1165,8 @@ class DownloadService : Service() {
             url_danmaku = data.danmakuUrl
 
             // 保存画质列表到元数据文件
-            val downloadPath = downloadSection.getPath()
-            if (downloadPath != null && downloadPath.exists()) {
-                DownloadRepository.updateVideoMetaQualityLists(downloadPath, data.qnStrList, data.qnValueList)
-            }
+            if (!stillOwned()) return false
+            DownloadRepository.updateVideoMetaQualityLists(targetDir, data.qnStrList, data.qnValueList)
         } catch (e: JSONException) {
             // 87008：充电专属视频拿不到播放地址。智能缓存的自动任务直接跳过本视频
             // （记 7 天跳过、删任务与残留、不弹失败提示），返回 true 让串行队列继续取下一个；
@@ -1200,8 +1226,7 @@ class DownloadService : Service() {
         // 空间不足时每一片都写失败，随后回退成「整文件清空重下」——同一份空间再写一遍，
         // 几乎必然再失败，白丢已经下好的进度。这里在动手前挡一次。
         // usableSpace 为 0 说明目录不可用/未知，不在这里判（后面的写失败会给出具体原因）。
-        val targetDir = downloadSection.getPath()
-        if (plannedTotal > 0 && targetDir != null) {
+        if (plannedTotal > 0) {
             val usableBytes = targetDir.usableSpace
             // 留 10% + 32 MB 余量：合流要 .tmp/.bak 双份，块对齐也会多吃一点。
             val requiredBytes = plannedTotal + plannedTotal / 10 + 32L * 1024 * 1024
@@ -1246,9 +1271,10 @@ class DownloadService : Service() {
             var file_sign: File? = null
             var result: Int
 
+            if (!stillOwned()) return false
             when (downloadSection.type) {
                 DownloadPathSpec.TASK_VIDEO_SINGLE -> {
-                    val path_single = downloadSection.getPath()
+                    val path_single = targetDir
 
                     file_sign = File(path_single, DownloadPathSpec.FILE_DOWNLOADING)
                     if (!file_sign.exists() && !file_sign.createNewFile()) {
@@ -1275,7 +1301,7 @@ class DownloadService : Service() {
                             exitCode = result
                             return false
                         }
-                        if (!replaceTempOrFail(audioTmp, File(path_single, DownloadPathSpec.FILE_AUDIO))) return false
+                        if (!replaceTempOrFail(audioTmp, File(path_single, DownloadPathSpec.FILE_AUDIO), downloadSection.aid, downloadSection.cid)) return false
                     } else if (useDash) {
                         // DASH：视频流与音频流依次下完，进度按「已下字节 / 预算字节」走，
                         // 不再按阶段权重摊派（视频/音频大小在 processDownloadSection 开头探测）。
@@ -1302,11 +1328,11 @@ class DownloadService : Service() {
                         }
                         val videoFinal = File(path_single, DownloadPathSpec.FILE_VIDEO)
                         val audioFinal = File(path_single, DownloadPathSpec.FILE_AUDIO)
-                        if (!replaceDashPairOrFail(videoTmp, videoFinal, audioTmp, audioFinal)) return false
+                        if (!replaceDashPairOrFail(videoTmp, videoFinal, audioTmp, audioFinal, downloadSection.aid, downloadSection.cid)) return false
                         // 合并阶段只做容器重封装，几秒内完成，期间不响应暂停；但服务停止（started=false）要中止。
                         // 合并失败/跳过时双文件仍可正常播放，下载照常算成功。
                         if (isPaused(downloadSection.id)) return false
-                        if (mergeDashPair(downloadSection.id, videoFinal, audioFinal) == MediaMerger.RESULT_STOPPED) return false
+                        if (mergeDashPair(downloadSection.id, videoFinal, audioFinal, downloadSection.aid, downloadSection.cid) == MediaMerger.RESULT_STOPPED) return false
                     } else {
                         // MP4格式或无音轨DASH：直接下载单个文件（音视频已合并/无音轨）
                         // 多段 durl 时由 downFileOrSegments 逐段下载再拼接（#87/#90）
@@ -1318,7 +1344,7 @@ class DownloadService : Service() {
                             exitCode = result
                             return false
                         }
-                        if (!replaceTempOrFail(videoTmp, File(path_single, DownloadPathSpec.FILE_VIDEO))) return false
+                        if (!replaceTempOrFail(videoTmp, File(path_single, DownloadPathSpec.FILE_VIDEO), downloadSection.aid, downloadSection.cid)) return false
                         // 清理旧 DASH 音频残留：从 DASH（video.mp4+audio.m4a）切换到普通 MP4 时，
                         // 旧的 audio.m4a 不会随新下载被覆盖，残留会导致播放器误判双文件、旧音频继续播放
                         val staleAudio = File(path_single, DownloadPathSpec.FILE_AUDIO)
@@ -1326,13 +1352,8 @@ class DownloadService : Service() {
                     }
                 }
                 DownloadPathSpec.TASK_VIDEO_MULTI -> {
-                    val path_page = downloadSection.getPath()
+                    val path_page = targetDir
                     val path_parent = path_page.parentFile
-
-                    if (!path_page.exists() && !path_page.mkdirs()) {
-                        exitCode = DownloadPathSpec.ERR_FILE
-                        return false
-                    }
 
                     file_sign = File(path_page, DownloadPathSpec.FILE_DOWNLOADING)
                     if (!file_sign.exists() && !file_sign.createNewFile()) {
@@ -1360,7 +1381,7 @@ class DownloadService : Service() {
                             exitCode = result
                             return false
                         }
-                        if (!replaceTempOrFail(audioTmp, File(path_page, DownloadPathSpec.FILE_AUDIO))) return false
+                        if (!replaceTempOrFail(audioTmp, File(path_page, DownloadPathSpec.FILE_AUDIO), downloadSection.aid, downloadSection.cid)) return false
                     } else if (useDash) {
                         // DASH：视频流与音频流依次下完，进度按「已下字节 / 预算字节」走，
                         // 不再按阶段权重摊派（视频/音频大小在 processDownloadSection 开头探测）。
@@ -1389,11 +1410,11 @@ class DownloadService : Service() {
                         }
                         val videoFinal = File(path_page, DownloadPathSpec.FILE_VIDEO)
                         val audioFinal = File(path_page, DownloadPathSpec.FILE_AUDIO)
-                        if (!replaceDashPairOrFail(videoTmp, videoFinal, audioTmp, audioFinal)) return false
+                        if (!replaceDashPairOrFail(videoTmp, videoFinal, audioTmp, audioFinal, downloadSection.aid, downloadSection.cid)) return false
                         // 合并阶段只做容器重封装，几秒内完成，期间不响应暂停；但服务停止（started=false）要中止。
                         // 合并失败/跳过时双文件仍可正常播放，下载照常算成功。
                         if (isPaused(downloadSection.id)) return false
-                        if (mergeDashPair(downloadSection.id, videoFinal, audioFinal) == MediaMerger.RESULT_STOPPED) return false
+                        if (mergeDashPair(downloadSection.id, videoFinal, audioFinal, downloadSection.aid, downloadSection.cid) == MediaMerger.RESULT_STOPPED) return false
                     } else {
                         // MP4格式或无音轨DASH：直接下载单个文件（音视频已合并/无音轨）
                         // 多段 durl 时由 downFileOrSegments 逐段下载再拼接（#87/#90）
@@ -1406,7 +1427,7 @@ class DownloadService : Service() {
                             exitCode = result
                             return false
                         }
-                        if (!replaceTempOrFail(videoTmp, File(path_page, DownloadPathSpec.FILE_VIDEO))) return false
+                        if (!replaceTempOrFail(videoTmp, File(path_page, DownloadPathSpec.FILE_VIDEO), downloadSection.aid, downloadSection.cid)) return false
                         // 清理旧 DASH 音频残留：从 DASH（video.mp4+audio.m4a）切换到普通 MP4 时，
                         // 旧的 audio.m4a 不会随新下载被覆盖，残留会导致播放器误判双文件、旧音频继续播放
                         val staleAudio = File(path_page, DownloadPathSpec.FILE_AUDIO)
@@ -1415,6 +1436,7 @@ class DownloadService : Service() {
                 }
             }
 
+            if (!stillOwned()) return false
             // 数据部分全部下完：进度顶到 100%（此后的合并/替换不再占进度区间）
             finishAllProgress(downloadSection.id, getString(R.string.text_update_download_complete))
 
@@ -1455,15 +1477,15 @@ class DownloadService : Service() {
      * （recordFailure / setState "error" / exitMessage）统一由 runDownloadSection 处理，
      * 这里不要重复设置，也不要用共享的 section 字段去猜当前任务。
      */
-    private fun replaceTempOrFail(tmpFile: File, finalFile: File): Boolean {
-        if (safeReplaceTemp(tmpFile, finalFile)) return true
+    private fun replaceTempOrFail(tmpFile: File, finalFile: File, aid: Long, cid: Long): Boolean {
+        if (safeReplaceTemp(tmpFile, finalFile, expectedAid = aid, expectedCid = cid)) return true
         exitCode = DownloadPathSpec.ERR_FILE
         return false
     }
 
     /** [replaceDashPair] 的调用方包装，语义同 [replaceTempOrFail]。 */
-    private fun replaceDashPairOrFail(videoTmp: File, videoFinal: File, audioTmp: File, audioFinal: File): Boolean {
-        if (replaceDashPair(videoTmp, videoFinal, audioTmp, audioFinal)) return true
+    private fun replaceDashPairOrFail(videoTmp: File, videoFinal: File, audioTmp: File, audioFinal: File, aid: Long, cid: Long): Boolean {
+        if (replaceDashPair(videoTmp, videoFinal, audioTmp, audioFinal, aid, cid)) return true
         exitCode = DownloadPathSpec.ERR_FILE
         return false
     }
@@ -1478,7 +1500,7 @@ class DownloadService : Service() {
      * @return [MediaMerger.RESULT_OK] 合并成功；[MediaMerger.RESULT_STOPPED] 服务停止导致中止，
      *         调用方应按"下载未完成"处理；其它值表示没合并，调用方继续走成功收尾
      */
-    private fun mergeDashPair(sectionId: Long, videoFile: File, audioFile: File): Int {
+    private fun mergeDashPair(sectionId: Long, videoFile: File, audioFile: File, aid: Long, cid: Long): Int {
         if (!videoFile.isFile || !audioFile.isFile) {
             Logu.w("DownloadService", "DASH 合并跳过：成品缺失（video=${videoFile.exists()} audio=${audioFile.exists()}）")
             return MediaMerger.RESULT_FAILED
@@ -1504,7 +1526,7 @@ class DownloadService : Service() {
             Logu.w("DownloadService", "DASH 合并未完成（result=$result，耗时${cost}ms），保留双文件")
             return result
         }
-        if (!safeReplaceTemp(mergedTmp, videoFile)) {
+        if (!safeReplaceTemp(mergedTmp, videoFile, expectedAid = aid, expectedCid = cid)) {
             Logu.e("DownloadService", "DASH 合并产物替换失败，保留双文件")
             return MediaMerger.RESULT_FAILED
         }
