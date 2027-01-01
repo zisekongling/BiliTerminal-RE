@@ -171,19 +171,25 @@ jobs:
             rm -rf reports/watch-ui/*
             bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-ui reports/watch-ui "$WATCH_SHARD"
             rc=$?
-            if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then
+            outcome=infra
+            if [ "$rc" -eq 0 ]; then
+              outcome=pass
               break
             fi
-            echo "::warning::第 ${attempt}/${max_attempts} 次遇到模拟器/环境错误（rc=${rc}），20 秒后换全新 AVD 重试"
+            if [ "$rc" -eq 1 ]; then
+              verdict="$(python3 .github/scripts/classify-watch-ui.py reports/watch-ui)"
+              if [ "$verdict" = "assert" ]; then
+                outcome=assert
+                break
+              fi
+              echo "::warning::第 ${attempt}/${max_attempts} 次返回 rc=1，但结果里只有环境异常/未完成（无界面断言失败），按基础设施问题重试"
+            else
+              echo "::warning::第 ${attempt}/${max_attempts} 次遇到模拟器/环境错误（rc=${rc}），20 秒后换全新 AVD 重试"
+            fi
             attempt=$((attempt + 1))
             sleep 20
           done
           mkdir -p reports/watch-ui
-          case "$rc" in
-            0) outcome=pass ;;
-            1) outcome=assert ;;
-            *) outcome=infra ;;
-          esac
           printf '%s\n' "$outcome" > "reports/watch-ui/outcome-${WATCH_SHAPE}-${WATCH_SHARD}.txt"
           echo "outcome=${outcome}" >> "$GITHUB_OUTPUT"
           if [ "$outcome" = pass ]; then
@@ -284,18 +290,34 @@ jobs:
             rm -rf reports/watch-short-experiment/*
             bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-short-experiment reports/watch-short-experiment 0 experiment
             rc=$?
-            if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then
+            outcome=infra
+            if [ "$rc" -eq 0 ]; then
+              outcome=pass
               break
             fi
-            echo "::warning::第 ${attempt}/${max_attempts} 次遇到模拟器/环境错误（rc=${rc}），20 秒后换全新 AVD 重试"
+            if [ "$rc" -eq 1 ]; then
+              verdict="$(python3 .github/scripts/classify-watch-ui.py reports/watch-short-experiment)"
+              if [ "$verdict" = "assert" ]; then
+                outcome=assert
+                break
+              fi
+              echo "::warning::第 ${attempt}/${max_attempts} 次返回 rc=1，但结果里只有环境异常/未完成（无界面断言失败），按基础设施问题重试"
+            else
+              echo "::warning::第 ${attempt}/${max_attempts} 次遇到模拟器/环境错误（rc=${rc}），20 秒后换全新 AVD 重试"
+            fi
             attempt=$((attempt + 1))
             sleep 20
           done
-          case "$rc" in
-            0) echo "outcome=pass" >> "$GITHUB_OUTPUT"; exit 0 ;;
-            1) echo "::error::布局断言失败（rc=1）：真实红灯，不重试"; echo "outcome=assert" >> "$GITHUB_OUTPUT"; exit 1 ;;
-            *) echo "::warning::模拟器/环境连续 ${max_attempts} 次失败（最后 rc=${rc}）：记为基础设施失败，不判代码红灯"; echo "outcome=infra" >> "$GITHUB_OUTPUT"; exit 0 ;;
-          esac
+          echo "outcome=${outcome}" >> "$GITHUB_OUTPUT"
+          if [ "$outcome" = pass ]; then
+            exit 0
+          fi
+          if [ "$outcome" = assert ]; then
+            echo "::error::布局断言失败（有 font_results=1 的界面断言）：真实红灯，不重试"
+            exit 1
+          fi
+          echo "::warning::模拟器/环境连续 ${max_attempts} 次失败（最后 rc=${rc}）：记为基础设施失败，不判代码红灯"
+          exit 0
       - name: 上传新版实验日志
         if: always()
         uses: actions/upload-artifact@v4

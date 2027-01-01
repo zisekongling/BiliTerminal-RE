@@ -1,0 +1,235 @@
+name: DASH 与播放器设备契约（Android 4.4 → 最新）
+
+# 参考 cyq114514/Re-BiliTerminal 的 indexed-dash-compat 设备矩阵（API 19/21/28），
+# 用本仓库自己的 androidTest 资产搭一套「Android 4.4 起每个台阶都跑」的播放/DASH 设备契约：
+#   - API 19（Android 4.4）/ 21（5.0）/ 28（9）跑：DashOwnedPoolCloseTest、VodLoopbackRangeTest、
+#     PlayerAudioGatewayCompatTest（共 7 个用例）；
+#   - API 34（14）额外跑 @SdkSuppress(minSdkVersion=29) 的 DashFormatPlatformTest（8 个用例，共 15 个）。
+#
+# 反假绿（比看「job 绿」严格）：
+#   - 期望用例清单不写死，而是从 androidTest 源码的 @Test 方法解析；
+#   - 每个期望用例必须出现终态 0（通过）；跳过、assumption 失败、未执行、超时都不算通过；
+#   - 整场 instrument 必须带 INSTRUMENTATION_CODE: -1 正常收尾，否则按没跑完处理。
+# 反假红（与 watch-ui 相同）：
+#   - 退出码 1（断言/崩溃/未执行）= 真实失败，不重试、判红；
+#   - 退出码 2（模拟器/环境/安装失败）= 最多重试 3 次（每次全新 AVD），耗尽记 infra，不判代码红灯，
+#     门禁汇总里单列，且不会出现「全通过」的结论。
+#
+# 触发：PR→main、push main、每周一 02:00 定时、手工触发（不做路径过滤，全量跑）。
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 18 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: device-compat-${{ github.ref }}-${{ github.event_name == 'schedule' && 'weekly' || 'normal' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+jobs:
+  build:
+    name: 构建设备测试包
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 准备 Android 构建环境
+        uses: ./.github/actions/setup-android-build
+      - name: 编译 Debug 与 AndroidTest 包
+        run: |
+          bash .github/scripts/run-gradle.sh :app:assembleStandardDebug :app:assembleStandardDebugAndroidTest --no-configuration-cache --no-parallel --max-workers=2
+          mkdir -p dist/device
+          cp app/build/outputs/apk/standard/debug/app-standard-universal-debug.apk dist/device/app.apk
+          cp app/build/outputs/apk/androidTest/standard/debug/app-standard-debug-androidTest.apk dist/device/test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: device-test-apks
+          path: dist/device
+          retention-days: 3
+          if-no-files-found: error
+
+  device:
+    name: 设备契约 ${{ matrix.label }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 19, label: 'Android 4.4 (API 19)', image: 'system-images;android-19;default;x86', abi: x86 }
+          - { api: 21, label: 'Android 5.0 (API 21)', image: 'system-images;android-21;default;x86', abi: x86 }
+          - { api: 28, label: 'Android 9 (API 28)', image: 'system-images;android-28;default;x86', abi: x86 }
+          - { api: 34, label: 'Android 14 (API 34, Wear)', image: 'system-images;android-34;android-wear;x86_64', abi: x86_64 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 获取 Android SDK 路径
+        id: android-sdk
+        run: echo "path=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_OUTPUT"
+      - name: 恢复系统镜像与模拟器缓存
+        id: image-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/${{ matrix.image }}
+          key: android-sysimg-${{ matrix.api }}-${{ matrix.abi }}-${{ runner.os }}-v1
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ${{ steps.image-cache.outputs.cache-hit == 'true' && 'platform-tools' || format('platform-tools emulator {0}', matrix.image) }}
+      - name: 保存系统镜像与模拟器缓存
+        if: steps.image-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/${{ matrix.image }}
+          key: android-sysimg-${{ matrix.api }}-${{ matrix.abi }}-${{ runner.os }}-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: device-test-apks
+          path: dist/device
+      - name: 启动模拟器并运行 DASH/播放器契约（环境失败自动重试）
+        id: run
+        env:
+          MATRIX_API: ${{ matrix.api }}
+          MATRIX_IMAGE: ${{ matrix.image }}
+          MATRIX_ABI: ${{ matrix.abi }}
+        run: |
+          set +e
+          max_attempts=3
+          attempt=1
+          outcome=infra
+          mkdir -p reports/device
+          while [ "$attempt" -le "$max_attempts" ]; do
+            rm -rf reports/device/*
+            rc=2
+            if [ -c /dev/kvm ]; then
+              sudo chmod a+rw /dev/kvm 2>/dev/null
+              python3 .github/scripts/device-tests.py \
+                --api "$MATRIX_API" --image "$MATRIX_IMAGE" --abi "$MATRIX_ABI" \
+                --apk dist/device/app.apk --test-apk dist/device/test.apk --out reports/device \
+                --classes "com.RobinNotBad.BiliClient.player.DashOwnedPoolCloseTest,com.RobinNotBad.BiliClient.player.VodLoopbackRangeTest,com.RobinNotBad.BiliClient.player.PlayerAudioGatewayCompatTest,com.RobinNotBad.BiliClient.player.DashFormatPlatformTest"
+              rc=$?
+            else
+              echo "::warning::runner 没有 /dev/kvm"
+            fi
+            if [ "$rc" -eq 0 ]; then
+              outcome=pass
+              break
+            fi
+            if [ "$rc" -eq 1 ]; then
+              outcome=assert
+              break
+            fi
+            echo "::warning::第 ${attempt}/${max_attempts} 次遇到模拟器/环境失败（rc=${rc}），20 秒后换全新 AVD 重试"
+            attempt=$((attempt + 1))
+            sleep 20
+          done
+          mkdir -p reports/device
+          printf '%s\n' "$outcome" > "reports/device/outcome-api-${MATRIX_API}.txt"
+          echo "outcome=${outcome}" >> "$GITHUB_OUTPUT"
+          if [ "$outcome" = pass ]; then
+            exit 0
+          fi
+          if [ "$outcome" = assert ]; then
+            echo "::error::API ${MATRIX_API} 出现真实失败（断言失败/崩溃/用例未执行），见日志与产物"
+            exit 1
+          fi
+          echo "::warning::API ${MATRIX_API} 连续 ${max_attempts} 次模拟器/环境失败：记为基础设施失败，不判代码红灯，由门禁汇总"
+          exit 0
+      - name: 上传设备日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-results-api-${{ matrix.api }}
+          path: reports/device
+          retention-days: 7
+          if-no-files-found: warn
+
+  gate:
+    name: 设备契约门禁汇总
+    needs: [build, device]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: device-results-*
+          path: reports/device
+        continue-on-error: true
+      - name: 汇总各 API 结论
+        id: outcomes
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pass=0; assert=0; infra=0; missing=0; total=0
+          files=(reports/device/device-results-*/outcome-api-*.txt)
+          for f in "${files[@]}"; do
+            total=$((total + 1))
+            name="$(basename "$f" .txt)"; name="${name#outcome-}"
+            case "$(tr -d '[:space:]' < "$f")" in
+              pass) pass=$((pass + 1)) ;;
+              assert) assert=$((assert + 1)); echo "::error::真实失败：${name}" ;;
+              *) infra=$((infra + 1)); echo "::warning::模拟器/环境失败（非断言）：${name}" ;;
+            esac
+          done
+          if [ "$total" -lt 4 ]; then
+            missing=$((4 - total))
+            echo "::error::设备结论不完整：只有 ${total}/4 个 API 产出结论"
+          fi
+          {
+            echo "### DASH / 播放器设备契约汇总"
+            echo ""
+            echo "| 结论 | API 数 |"
+            echo "|---|---|"
+            echo "| 全部用例执行并通过 | ${pass} |"
+            echo "| 真实失败（断言/崩溃/未执行） | ${assert} |"
+            echo "| 模拟器/环境失败（已自动重试 3 次，不算代码红灯） | ${infra} |"
+            echo "| 结果缺失 | ${missing} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "assert=${assert}"
+            echo "infra=${infra}"
+            echo "missing=${missing}"
+            echo "pass=${pass}"
+          } >> "$GITHUB_OUTPUT"
+      - name: 判定
+        if: always()
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          ASSERT_COUNT: ${{ steps.outcomes.outputs.assert }}
+          INFRA_COUNT: ${{ steps.outcomes.outputs.infra }}
+          MISSING_COUNT: ${{ steps.outcomes.outputs.missing }}
+        run: |
+          set -euo pipefail
+          test "$BUILD_RESULT" = success
+          if [ "${MISSING_COUNT:-0}" -gt 0 ]; then
+            echo "::error::有 ${MISSING_COUNT} 个 API 没有产出结论，按失败处理"
+            exit 1
+          fi
+          if [ "${ASSERT_COUNT:-0}" -gt 0 ]; then
+            echo "::error::有 ${ASSERT_COUNT} 个 API 出现真实失败，按失败处理"
+            exit 1
+          fi
+          if [ "${INFRA_COUNT:-0}" -gt 0 ]; then
+            echo "::warning::有 ${INFRA_COUNT} 个 API 模拟器/环境失败（已重试）：不判代码红灯，也不出示全 API 通过的结论"
+            exit 0
+          fi
+          echo "全部 API 的 DASH/播放器契约用例均已执行并通过"
