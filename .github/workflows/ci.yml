@@ -12,9 +12,10 @@ name: CI 编译与单测自检
 #   Release 冒烟（R8）       unsigned Release 编译，验证 R8 / proguard / keep 链路
 #
 # 触发方式：
-# 1) 向 main 提 PR：上述全部检查项
+# 1) 向 main 提 PR（opened / synchronize / reopened）：上述全部检查项，是最主要的入口
 # 2) push 到 main：同上，防止直接推 main 引入编译不过的提交
-# 3) 手工触发（workflow_dispatch）
+# 3) 每周一 02:00（Asia/Shanghai）定时全量：防止长期不合入的 PR 基线漂移
+# 4) 手工触发（workflow_dispatch）
 #
 # 发版流程（tag -> Release）在 build-release.yml，与本文件互不重叠：本文件不监听 tag。
 # 纯文档变更（*.md / docs/**）只跑静态检查，跳过所有 Gradle job。
@@ -26,15 +27,18 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    # 每周一 02:00（Asia/Shanghai）跑一次完整检查：长期不合入的 PR 也能发现基线漂移
+    - cron: '0 18 * * 0'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# 同一分支的旧运行没有价值，直接取消，省 runner 时间
+# 同一分支的旧运行没有价值，直接取消，省 runner 时间；每周定时运行独立分组，不被 push 取消
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name == 'schedule' && 'weekly' || 'normal' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   # Job 1：不编译就能出结论的快速校验。
@@ -207,7 +211,7 @@ jobs:
       # 挂起来的样子是「编译失败但日志里没有一行 e:」。串行多花的几分钟换一个可信的结论。
       - name: 校验版本号、编译 Debug 包与 AndroidTest 测试包
         run: >-
-          ./gradlew :app:verifyVersionConsistency :app:assembleDebug :app:assembleStandardDebugAndroidTest
+          bash .github/scripts/run-gradle.sh :app:verifyVersionConsistency :app:assembleDebug :app:assembleStandardDebugAndroidTest
           --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
 
       - name: 写入产物摘要
@@ -252,10 +256,11 @@ jobs:
         uses: ./.github/actions/setup-android-build
 
       # 引入 product flavor 后任务名带 flavor：testDebugUnitTest 已不存在。
-      # Gradle 退出码决定 job 成败：测试失败 / 编译失败都会让本 job 红，不伪装通过。
+      # 退出码决定 job 成败：测试失败 / 编译失败都会让本 job 红，不伪装通过；
+      # 只有 Maven/Google 仓库 429、5xx、超时这类外部基础设施失败才由 run-gradle.sh 自动重试。
       - name: 运行单元测试（standard）
         run: >-
-          ./gradlew :app:testStandardDebugUnitTest
+          bash .github/scripts/run-gradle.sh :app:testStandardDebugUnitTest
           --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
 
       # 关键回归用例必须真的跑过且通过，防止被 @Ignore / 改名 / 整类跳过悄悄绕过。
@@ -294,7 +299,7 @@ jobs:
 
       - name: 运行单元测试（coexist）
         run: >-
-          ./gradlew :app:testCoexistDebugUnitTest
+          bash .github/scripts/run-gradle.sh :app:testCoexistDebugUnitTest
           --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
 
       - name: 核对共存版关键回归用例
@@ -333,5 +338,5 @@ jobs:
 
       - name: 编译 Release 包（R8 冒烟）
         run: >-
-          ./gradlew :app:assembleRelease
+          bash .github/scripts/run-gradle.sh :app:assembleRelease
           --no-configuration-cache --no-parallel --max-workers=2 --stacktrace

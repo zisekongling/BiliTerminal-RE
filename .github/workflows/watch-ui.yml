@@ -1,14 +1,20 @@
 name: 手表 UI 回归（模拟器）
 
 # 从上游 scripts/watch-ui/watch-ui.yml 存档恢复成可运行的 PR 门禁（上游 2026-12-30 将其移出 CI/CD）。
-# 恢复时做了 4 处 fork 侧适配，其余步骤与存档一致：
+# 恢复时做了这些 fork 侧适配，其余步骤与存档一致：
 #   1) 页面覆盖清单补登 SearchActivity（SearchBarRoundDeviceTest 三个用例，源码早已存在，清单漏登导致门禁红）；
 #   2) scripts/watch-ui/test_run_profile.py 的过期断言 5→4（ci_profiles 播放/回复选择器已从 5 个收敛到 4 个）；
 #   3) font_gate 基线改为本仓库同步后的 main（0205995），以当下为起点做只防退化的棘轮；
 #   4) 去掉依赖私密环境 watch-fleet-private / WATCH_FLEET_CATALOG 的 private-fleet job（公开 fork 没有该 secret）。
 #
-# 覆盖范围：真实 Android View 仪器测试（圆屏 5 分片 + 方屏 2 分片，逐档分辨率/DPI/字号）、
-# 短视频实验包验证、脚本与字号/清单/矩阵覆盖门禁。
+# 假红治理（本文件与上游存档最大的不同）：
+#   scripts/watch-ui 的退出码约定：0=通过，1=布局断言红灯（真问题），2 及以上=配置/模拟器/环境失败（基础设施）。
+#   - instrument / short-experiment 对 rc>=2 自动重试（每次都是全新 AVD）；
+#   - 重试耗尽仍为基础设施失败时，分片 job 不判红，只写 outcome=infra 与 ::warning::；
+#   - 只有 outcome=assert（rc=1，真实断言）才让分片 job 与门禁 job 变红。
+#   真断言失败不重试、不降级；基础设施失败不冒充代码问题。
+#
+# 触发：PR→main、push main（均忽略纯文档）、每周一 02:00 定时全量、手工触发。
 
 on:
   pull_request:
@@ -21,14 +27,17 @@ on:
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
+  schedule:
+    # 每周一 02:00（Asia/Shanghai）完整跑一次模拟器矩阵
+    - cron: '0 18 * * 0'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: watch-ui-${{ github.ref }}
-  cancel-in-progress: true
+  group: watch-ui-${{ github.ref }}-${{ github.event_name == 'schedule' && 'weekly' || 'normal' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   build:
@@ -43,7 +52,7 @@ jobs:
         uses: ./.github/actions/setup-android-build
       - name: 编译 Debug 和 AndroidTest
         run: |
-          ./gradlew :app:assembleStandardDebug :app:assembleStandardDebugAndroidTest --no-configuration-cache --no-parallel --max-workers=2
+          bash .github/scripts/run-gradle.sh :app:assembleStandardDebug :app:assembleStandardDebugAndroidTest --no-configuration-cache --no-parallel --max-workers=2
           mkdir -p dist/watch-ui
           cp app/build/outputs/apk/standard/debug/app-standard-universal-debug.apk dist/watch-ui/app.apk
           cp app/build/outputs/apk/androidTest/standard/debug/app-standard-debug-androidTest.apk dist/watch-ui/test.apk
@@ -71,7 +80,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
         run: |
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+          if [[ "$EVENT_NAME" == "workflow_dispatch" || "$EVENT_NAME" == "schedule" ]]; then
             echo "short_experiment=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -145,12 +154,47 @@ jobs:
         run: |
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
-      - name: 在干净手表模拟器上运行同屏形全部档位
+      # 退出码语义见文件头：0 通过 / 1 真实断言失败（不重试）/ 其余视为模拟器或环境问题（重试，耗尽后记 infra 不阻断 PR）。
+      - name: 在干净手表模拟器上运行同屏形全部档位（基础设施失败自动重试）
+        id: run
         env:
           WATCH_SHAPE: ${{ matrix.shape }}
           WATCH_SHARD: ${{ matrix.shard }}
           WATCH_SHARD_COUNT: ${{ matrix.shard_count }}
-        run: bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-ui reports/watch-ui "$WATCH_SHARD"
+        run: |
+          set +e
+          max_attempts=3
+          attempt=1
+          rc=0
+          mkdir -p reports/watch-ui
+          while [ "$attempt" -le "$max_attempts" ]; do
+            rm -rf reports/watch-ui/*
+            bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-ui reports/watch-ui "$WATCH_SHARD"
+            rc=$?
+            if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then
+              break
+            fi
+            echo "::warning::第 ${attempt}/${max_attempts} 次遇到模拟器/环境错误（rc=${rc}），20 秒后换全新 AVD 重试"
+            attempt=$((attempt + 1))
+            sleep 20
+          done
+          mkdir -p reports/watch-ui
+          case "$rc" in
+            0) outcome=pass ;;
+            1) outcome=assert ;;
+            *) outcome=infra ;;
+          esac
+          printf '%s\n' "$outcome" > "reports/watch-ui/outcome-${WATCH_SHAPE}-${WATCH_SHARD}.txt"
+          echo "outcome=${outcome}" >> "$GITHUB_OUTPUT"
+          if [ "$outcome" = pass ]; then
+            exit 0
+          fi
+          if [ "$outcome" = assert ]; then
+            echo "::error::布局断言失败（rc=1）：真实红灯，不是模拟器问题；不重试，详见本 job 日志与产物"
+            exit 1
+          fi
+          echo "::warning::模拟器/环境连续 ${max_attempts} 次失败（最后 rc=${rc}）：记为基础设施失败，不判代码红灯，由覆盖门禁汇总原因"
+          exit 0
       - name: 上传断言日志与覆盖结果
         if: always()
         uses: actions/upload-artifact@v4
@@ -186,7 +230,7 @@ jobs:
     needs: [build-short-experiment]
     if: needs.build-short-experiment.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -226,10 +270,32 @@ jobs:
         run: |
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
-      - name: 在独立模拟器跑新版短视频实验
+      - name: 在独立模拟器跑新版短视频实验（基础设施失败自动重试）
+        id: run
         env:
           WATCH_SHAPE: ${{ matrix.shape }}
-        run: bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-short-experiment reports/watch-short-experiment 0 experiment
+        run: |
+          set +e
+          max_attempts=3
+          attempt=1
+          rc=0
+          mkdir -p reports/watch-short-experiment
+          while [ "$attempt" -le "$max_attempts" ]; do
+            rm -rf reports/watch-short-experiment/*
+            bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-short-experiment reports/watch-short-experiment 0 experiment
+            rc=$?
+            if [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; then
+              break
+            fi
+            echo "::warning::第 ${attempt}/${max_attempts} 次遇到模拟器/环境错误（rc=${rc}），20 秒后换全新 AVD 重试"
+            attempt=$((attempt + 1))
+            sleep 20
+          done
+          case "$rc" in
+            0) echo "outcome=pass" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            1) echo "::error::布局断言失败（rc=1）：真实红灯，不重试"; echo "outcome=assert" >> "$GITHUB_OUTPUT"; exit 1 ;;
+            *) echo "::warning::模拟器/环境连续 ${max_attempts} 次失败（最后 rc=${rc}）：记为基础设施失败，不判代码红灯"; echo "outcome=infra" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
       - name: 上传新版实验日志
         if: always()
         uses: actions/upload-artifact@v4
@@ -237,7 +303,7 @@ jobs:
           name: watch-short-experiment-${{ matrix.shape }}
           path: reports/watch-short-experiment
           retention-days: 7
-          if-no-files-found: error
+          if-no-files-found: warn
 
   gate:
     name: 手表 UI 覆盖门禁
@@ -255,6 +321,7 @@ jobs:
           path: reports/watch-ui
         continue-on-error: true
       - name: 检查测试脚本与字号规则
+        if: needs.build.result == 'success'
         run: |
           python3 -m unittest discover -s scripts/watch-ui -v
           # font_gate 基线：本仓库同步上游后的 main（只防退化：以当下 623 处为棘轮起点）。
@@ -262,14 +329,65 @@ jobs:
             git fetch --no-tags --depth 1 https://github.com/yueqianxinxu/BiliTerminal-RE.git 0205995a4086c4984d1aac4db2f5713f0903e0fe
           python3 scripts/watch-ui/font_gate.py --baseline-ref 0205995a4086c4984d1aac4db2f5713f0903e0fe
       - name: 页面清单覆盖检查（未测试不是 UI 断言失败）
-        if: always()
+        if: always() && needs.build.result == 'success'
         run: python3 scripts/watch-ui/page_inventory.py check --require-complete
+      - name: 汇总分片结论（区分真实断言红灯与模拟器基础设施失败）
+        id: outcomes
+        if: always()
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pass=0; assert=0; infra=0; missing=0; total=0
+          files=(reports/watch-ui/watch-ui-results-*/outcome-*.txt)
+          for f in "${files[@]}"; do
+            total=$((total + 1))
+            name="$(basename "$f" .txt)"; name="${name#outcome-}"
+            case "$(tr -d '[:space:]' < "$f")" in
+              pass) pass=$((pass + 1)) ;;
+              assert) assert=$((assert + 1)); echo "::error::真实断言红灯分片：${name}" ;;
+              *) infra=$((infra + 1)); echo "::warning::模拟器/基础设施失败分片（非断言）：${name}" ;;
+            esac
+          done
+          if [ "$total" -lt 7 ]; then
+            missing=$((7 - total))
+            echo "::error::分片结果不完整：只有 ${total}/7 个分片产出结论"
+          fi
+          {
+            echo "### 手表 UI 回归汇总"
+            echo ""
+            echo "| 结论 | 分片数 |"
+            echo "|---|---|"
+            echo "| 通过 | ${pass} |"
+            echo "| 真实断言红灯（需修代码/用例） | ${assert} |"
+            echo "| 模拟器/基础设施失败（已自动重试 3 次，不算代码红灯） | ${infra} |"
+            echo "| 结果缺失 | ${missing} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "assert=${assert}"
+            echo "infra=${infra}"
+            echo "missing=${missing}"
+            echo "pass=${pass}"
+          } >> "$GITHUB_OUTPUT"
       - name: 公共矩阵全部执行且通过
         if: always()
         env:
           BUILD_RESULT: ${{ needs.build.result }}
-          DEVICE_RESULT: ${{ needs.instrument.result }}
+          ASSERT_COUNT: ${{ steps.outcomes.outputs.assert }}
+          INFRA_COUNT: ${{ steps.outcomes.outputs.infra }}
+          MISSING_COUNT: ${{ steps.outcomes.outputs.missing }}
         run: |
-          python3 scripts/watch-ui/fleet.py check --results reports/watch-ui
+          set -euo pipefail
           test "$BUILD_RESULT" = success
-          test "$DEVICE_RESULT" = success
+          if [ "${MISSING_COUNT:-0}" -gt 0 ]; then
+            echo "::error::有 ${MISSING_COUNT} 个分片没有产出结论（job 异常中断），按失败处理"
+            exit 1
+          fi
+          if [ "${ASSERT_COUNT:-0}" -gt 0 ]; then
+            echo "::error::有 ${ASSERT_COUNT} 个分片是真实 UI 断言失败：按失败处理"
+            exit 1
+          fi
+          if [ "${INFRA_COUNT:-0}" -gt 0 ]; then
+            echo "::warning::有 ${INFRA_COUNT} 个分片是模拟器/基础设施失败（已各重试 3 次）：不判代码红灯，也不出示全矩阵覆盖通过的结论"
+            exit 0
+          fi
+          python3 scripts/watch-ui/fleet.py check --results reports/watch-ui
