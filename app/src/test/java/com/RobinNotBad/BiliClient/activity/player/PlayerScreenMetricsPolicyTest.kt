@@ -211,4 +211,17 @@ class PlayerScreenMetricsPolicyTest {
         )
         assertNull(PlayerScreenMetricsPolicy.resolveSourceSize(0, 0, -1, -1))
     }
+
+    @Test
+    fun lateSizeAfterZeroOrChangedAspectReflowsVideo() {
+        assertTrue(PlayerScreenMetricsPolicy.shouldResizeOnVideoSize(true, 640, 360, 0, 0))
+        assertTrue(PlayerScreenMetricsPolicy.shouldResizeOnVideoSize(true, 360, 640, 640, 360))
+    }
+
+    @Test
+    fun earlyInvalidOrDuplicateSizeDoesNotResetLayout() {
+        assertFalse(PlayerScreenMetricsPolicy.shouldResizeOnVideoSize(false, 640, 360, 0, 0))
+        assertFalse(PlayerScreenMetricsPolicy.shouldResizeOnVideoSize(true, 0, 360, 640, 360))
+        assertFalse(PlayerScreenMetricsPolicy.shouldResizeOnVideoSize(true, 640, 360, 640, 360))
+    }
 }
