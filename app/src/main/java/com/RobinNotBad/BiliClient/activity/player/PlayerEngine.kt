@@ -1394,10 +1394,10 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     btn_danmaku.visibility = View.VISIBLE
 
     if (!isLiveMode) {
-        if (loop_enabled) btn_loop.setImageResource(R.mipmap.loopon)
-        else btn_loop.setImageResource(R.mipmap.loopoff)
+        if (loop_enabled) btn_loop.setImageResource(R.drawable.icon_player_loop_on)
+        else btn_loop.setImageResource(R.drawable.icon_player_loop_off)
         btn_loop.setOnClickListener {
-            btn_loop.setImageResource(if (loop_enabled) R.mipmap.loopoff else R.mipmap.loopon)
+            btn_loop.setImageResource(if (loop_enabled) R.drawable.icon_player_loop_off else R.drawable.icon_player_loop_on)
             loop_enabled = !loop_enabled
             // 「播放默认值 → 循环播放 = 沿用上次」的记录位（列表场景记在列表那份，反馈 #417）
             rememberSceneLastUsed(SettingsKeys.PLAYER_LAST_LOOP, SettingsKeys.PLAYER_LAST_LOOP_LIST, loop_enabled)

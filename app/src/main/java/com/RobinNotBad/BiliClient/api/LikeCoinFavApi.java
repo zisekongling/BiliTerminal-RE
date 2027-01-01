@@ -26,10 +26,14 @@ public class LikeCoinFavApi {
      * 避免界面与 LRU 缓存保留未投币/未点赞的旧状态。
      */
     public static int triple(long aid, Stats stats) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/x/web-interface/archive/like/triple";
-        String per = "aid=" + aid + "&csrf=" + NetWorkUtil.currentCsrf();
+        return triple(aid, stats, NetWorkUtil.getAccountGeneration());
+    }
 
-        JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.post(url, per, NetWorkUtil.webHeaders).body()).string());
+    public static int triple(long aid, Stats stats, long generation) throws IOException, JSONException {
+        String url = "https://api.bilibili.com/x/web-interface/archive/like/triple";
+        String per = "aid=" + aid;
+
+        JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.postAccountForm(url, per, generation).body()).string());
         Log.e("debug-三联", result.toString());
         int code = result.getInt("code");
         if (code == 0 && stats != null) {
@@ -59,20 +63,28 @@ public class LikeCoinFavApi {
         return code;
     }
 
-    public static int like(long aid, int likeState) throws IOException, JSONException {  //likeState 1点赞0取消
-        String url = "https://api.bilibili.com/x/web-interface/archive/like";
-        String per = "aid=" + aid + "&like=" + likeState + "&csrf=" + NetWorkUtil.currentCsrf();
+    public static int like(long aid, int likeState) throws IOException, JSONException {
+        return like(aid, likeState, NetWorkUtil.getAccountGeneration());
+    }
 
-        JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.post(url, per, NetWorkUtil.webHeaders).body()).string());
+    public static int like(long aid, int likeState, long generation) throws IOException, JSONException {  //likeState 1点赞0取消
+        String url = "https://api.bilibili.com/x/web-interface/archive/like";
+        String per = "aid=" + aid + "&like=" + likeState;
+
+        JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.postAccountForm(url, per, generation).body()).string());
         Log.e("debug-点赞", result.toString());
         return result.getInt("code");
     }
 
     public static int coin(long aid, int multiply) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/x/web-interface/coin/add";
-        String per = "aid=" + aid + "&multiply=" + multiply + "&csrf=" + NetWorkUtil.currentCsrf();
+        return coin(aid, multiply, NetWorkUtil.getAccountGeneration());
+    }
 
-        JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.post(url, per, NetWorkUtil.webHeaders).body()).string());
+    public static int coin(long aid, int multiply, long generation) throws IOException, JSONException {
+        String url = "https://api.bilibili.com/x/web-interface/coin/add";
+        String per = "aid=" + aid + "&multiply=" + multiply;
+
+        JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.postAccountForm(url, per, generation).body()).string());
         Log.e("debug-投币", result.toString());
         return result.getInt("code");
     }

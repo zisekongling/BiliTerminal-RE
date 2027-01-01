@@ -107,6 +107,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class VideoInfoFragment : BaseFragment() {
 
+    private val detailGeneration = NetWorkUtil.getAccountGeneration()
+    private fun currentDetails() = detailGeneration == NetWorkUtil.getAccountGeneration()
+    private fun refreshIfStale(): Boolean {
+        if (currentDetails()) return false
+        val host = activity
+        if (host is VideoInfoActivity) host.refreshIfStale() else host?.recreate()
+        return true
+    }
+
     private var pendingFavoriteResult: ActivityResult? = null
     private val favLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.data != null && (result.resultCode == AddFavoriteActivity.RESULT_ADDED ||
@@ -118,6 +127,7 @@ class VideoInfoFragment : BaseFragment() {
     }
 
     private fun applyFavoritePickerResult(result: ActivityResult) {
+        if (!currentDetails()) return
         val data = result.data ?: return
         val code = result.resultCode
         val confirmed = code == AddFavoriteActivity.RESULT_ADDED || code == AddFavoriteActivity.RESULT_DELETED
@@ -132,14 +142,14 @@ class VideoInfoFragment : BaseFragment() {
             val outcome = FavoritePickerOutcome(data.getBooleanExtra(AddFavoriteActivity.EXTRA_INITIAL_FAVORITE, false),
                 code == AddFavoriteActivity.RESULT_ADDED)
             outcome.applyTo(info.stats)
-            if (!unconfirmed) TerminalContext.getInstance().refreshCachedVideo(info)
+            if (!unconfirmed) TerminalContext.getInstance().refreshCachedVideo(info, detailGeneration)
             // view 重建时 initView 也会按已更新的 stats 渲染；这里仅操作当前仍存在的控件。
             view?.findViewById<ImageView>(R.id.btn_fav)?.let {
                 ThemeTint.setToggleIcon(it, info.stats.favoured, R.drawable.icon_fav_1, R.drawable.icon_fav_0)
             }
             view?.findViewById<TextView>(R.id.fav_label)?.text = StringUtil.toWan(info.stats.favorite.toLong())
         }
-        if (unconfirmed) TerminalContext.getInstance().invalidateCachedVideo(info.aid, info.bvid)
+        if (unconfirmed) TerminalContext.getInstance().invalidateCachedVideo(info.aid, info.bvid, detailGeneration)
     }
 
     private val writeDynamicLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -412,6 +422,7 @@ class VideoInfoFragment : BaseFragment() {
      * 点空白区或按返回键只会 dismiss，没有任何回调，自然走不到投币接口。
      */
     private fun showCoinAmountDialog() {
+        if (refreshIfStale()) return
         // 请求进行中再点，弹窗没有意义（也防止弹窗期间从别的入口重复进）。
         if (isCoinRequesting) {
             MsgUtil.showMsg(UiText.of("正在处理中…"))
@@ -429,16 +440,16 @@ class VideoInfoFragment : BaseFragment() {
             isCoinRequesting = true
             CenterThreadPool.run {
                 try {
+                    if (!currentDetails()) return@run
                     val statsResult = LikeCoinFavApi.getVideoStats(info)
+                    if (!currentDetails()) return@run
                     isCoinRequesting = false
                     if (statsResult.code == 0) {
                         statsFresh = true
-                        TerminalContext.getInstance().refreshCachedVideo(info)
+                        TerminalContext.getInstance().refreshCachedVideo(info, detailGeneration)
                         runOnUiThread {
-                            if (!isAdded) return@runOnUiThread
-                            if (info.stats.coined > 0) ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
-                            if (info.stats.liked) ThemeTint.setActiveIcon(like, R.drawable.icon_like_1)
-                            if (info.stats.favoured) ThemeTint.setActiveIcon(fav, R.drawable.icon_fav_1)
+                            if (!isAdded || !currentDetails()) return@runOnUiThread
+                            renderRelationIcons(info)
                             openCoinAmountDialog(ctx, info, coinLabel)
                         }
                     } else {
@@ -497,6 +508,7 @@ class VideoInfoFragment : BaseFragment() {
      * 复位统一放 finally，异常也要能继续下一次操作。
      */
     private fun requestCoin(count: Int, coinLabel: TextView) {
+        if (refreshIfStale()) return
         if (isCoinRequesting) {
             MsgUtil.showMsg(UiText.of("正在处理中…"))
             return
@@ -505,7 +517,8 @@ class VideoInfoFragment : BaseFragment() {
         CenterThreadPool.run {
             try {
                 val info = videoInfo ?: return@run
-                val result = LikeCoinFavApi.coin(info.aid, count)
+                val result = LikeCoinFavApi.coin(info.aid, count, detailGeneration)
+                if (!currentDetails()) return@run
                 if (result == 0) {
                     coinAdd += count
                     info.stats.coined += count
@@ -515,9 +528,9 @@ class VideoInfoFragment : BaseFragment() {
                     }
                     info.stats.coin += count
                     statsFresh = true
-                    TerminalContext.getInstance().refreshCachedVideo(info)
+                    TerminalContext.getInstance().refreshCachedVideo(info, detailGeneration)
                     runOnUiThread {
-                        if (!isAdded) return@runOnUiThread
+                        if (!isAdded || !currentDetails()) return@runOnUiThread
                         MsgUtil.showMsg(UiText.of("投币成功"))
                         coinLabel.text = StringUtil.toWan(info.stats.coin.toLong())
                         ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
@@ -528,9 +541,9 @@ class VideoInfoFragment : BaseFragment() {
                         // 34005 说明远端已投满：就地记满本地计数并点亮图标，避免下次再弹投币窗
                         info.stats.coined = if (info.stats.coin_limit > 0) info.stats.coin_limit else CoinAmountPolicy.MAX_COIN
                         statsFresh = true
-                        TerminalContext.getInstance().refreshCachedVideo(info)
+                        TerminalContext.getInstance().refreshCachedVideo(info, detailGeneration)
                         runOnUiThread {
-                            if (!isAdded) return@runOnUiThread
+                            if (!isAdded || !currentDetails()) return@runOnUiThread
                             ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
                             MsgUtil.showMsg(msg)
                         }
@@ -630,6 +643,7 @@ class VideoInfoFragment : BaseFragment() {
 
 
         TerminalContext.getInstance().getVideoInfoByAidOrBvId(aid, bvid).observe(viewLifecycleOwner) { videoInfoResult ->
+            if ((activity as? VideoInfoActivity)?.refreshIfStale() == true || !currentDetails()) return@observe
             videoInfoResult.onSuccess { videoInfo ->
                 if (lifecycle.currentState == Lifecycle.State.DESTROYED) return@onSuccess
                 this.videoInfo = videoInfo
@@ -648,6 +662,12 @@ class VideoInfoFragment : BaseFragment() {
                 initView(rootview)
             }.onFailure { }
         }
+    }
+
+    private fun renderRelationIcons(info: VideoInfo) {
+        ThemeTint.setToggleIcon(coin, info.stats.coined > 0, R.drawable.icon_coin_1, R.drawable.icon_coin_0)
+        ThemeTint.setToggleIcon(like, info.stats.liked, R.drawable.icon_like_1, R.drawable.icon_like_0)
+        ThemeTint.setToggleIcon(fav, info.stats.favoured, R.drawable.icon_fav_1, R.drawable.icon_fav_0)
     }
 
     @SuppressLint("SetTextI18n")
@@ -737,11 +757,7 @@ class VideoInfoFragment : BaseFragment() {
             }
         } else tagsText.visibility = View.GONE
 
-        if (videoInfo!!.stats.coined != 0)
-            ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
-        if (videoInfo!!.stats.liked)
-            ThemeTint.setActiveIcon(like, R.drawable.icon_like_1)
-        ThemeTint.setToggleIcon(fav, videoInfo!!.stats.favoured, R.drawable.icon_fav_1, R.drawable.icon_fav_0)
+        renderRelationIcons(videoInfo!!)
 
         val info = videoInfo ?: return
         playUrlError = null
@@ -848,6 +864,7 @@ class VideoInfoFragment : BaseFragment() {
         }
 
         rootview.findViewById<View>(R.id.layout_like).setOnClickListener {
+            if (refreshIfStale()) return@setOnClickListener
             // 请求进行中时忽略重复点击：点赞接口不幂等，弱网下用户连点会在上一次返回前发出多个请求，
             // 后来的 "65006 已经点赞过了" 分支还会把本地状态位改掉，导致图标与实际状态不一致。
             // 复位必须放在 finally，否则任何一条异常路径都会让按钮永久失效。
@@ -862,16 +879,19 @@ class VideoInfoFragment : BaseFragment() {
                         MsgUtil.showMsg(ApiErrorText.loginRequired())
                         return@run
                     }
-                    val result = LikeCoinFavApi.like(videoInfo!!.aid, if (videoInfo!!.stats.liked) 2 else 1)
+                    val info = videoInfo ?: return@run
+                    val result = LikeCoinFavApi.like(info.aid, if (info.stats.liked) 2 else 1, detailGeneration)
+                    if (!currentDetails()) return@run
                     if (result == 0) {
-                        videoInfo!!.stats.liked = !videoInfo!!.stats.liked
+                        info.stats.liked = !info.stats.liked
                         runOnUiThread {
-                            MsgUtil.showMsg(if (videoInfo!!.stats.liked) UiText.of("点赞成功") else UiText.of("取消成功"))
+                            if (!isAdded || !currentDetails()) return@runOnUiThread
+                            MsgUtil.showMsg(if (info.stats.liked) UiText.of("点赞成功") else UiText.of("取消成功"))
 
-                            if (videoInfo!!.stats.liked)
-                                likeLabel.text = StringUtil.toWan((++videoInfo!!.stats.like).toLong())
-                            else likeLabel.text = StringUtil.toWan((--videoInfo!!.stats.like).toLong())
-                            ThemeTint.setToggleIcon(like, videoInfo!!.stats.liked, R.drawable.icon_like_1, R.drawable.icon_like_0)
+                            if (info.stats.liked)
+                                likeLabel.text = StringUtil.toWan((++info.stats.like).toLong())
+                            else likeLabel.text = StringUtil.toWan((--info.stats.like).toLong())
+                            ThemeTint.setToggleIcon(like, info.stats.liked, R.drawable.icon_like_1, R.drawable.icon_like_0)
                         }
                     } else if (isAdded) {
                         var msg = ApiErrorText.opFailedWithDetail(result)
@@ -879,8 +899,8 @@ class VideoInfoFragment : BaseFragment() {
                             -403 -> msg = UiText.of("当前请求触发B站风控")
                             65006 -> {
                                 msg = UiText.of("已经点赞过了喵~")
-                                videoInfo!!.stats.liked = true
-                                runOnUiThread { ThemeTint.setActiveIcon(like, R.drawable.icon_like_1) }
+                                info.stats.liked = true
+                                runOnUiThread { if (isAdded && currentDetails()) ThemeTint.setActiveIcon(like, R.drawable.icon_like_1) }
                             }
                         }
                         MsgUtil.showMsg(msg)
@@ -898,6 +918,7 @@ class VideoInfoFragment : BaseFragment() {
         }
 
         rootview.findViewById<View>(R.id.layout_fav).setOnClickListener {
+            if (refreshIfStale()) return@setOnClickListener
             if (isTripleInProgress || isTripleRequesting || isCoinRequesting) {
                 MsgUtil.showMsg(UiText.of("正在处理中…"))
                 return@setOnClickListener
@@ -906,6 +927,7 @@ class VideoInfoFragment : BaseFragment() {
             intent.setClass(requireContext(), AddFavoriteActivity::class.java)
             intent.putExtra("aid", videoInfo!!.aid)
             intent.putExtra("bvid", videoInfo!!.bvid)
+            intent.putExtra(AddFavoriteActivity.EXTRA_ACCOUNT_GENERATION, detailGeneration)
             favLauncher.launch(intent)
         }
 
@@ -1044,6 +1066,7 @@ class VideoInfoFragment : BaseFragment() {
         }
 
         rootview.findViewById<View>(R.id.layout_like).setOnLongClickListener {
+            if (refreshIfStale()) return@setOnLongClickListener true
             if (SharedPreferencesUtil.getBoolean("like_one_triple", true) &&
                 SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) != 0L) {
 
@@ -1070,15 +1093,14 @@ class VideoInfoFragment : BaseFragment() {
                         CenterThreadPool.run {
                             try {
                                 val info = videoInfo ?: return@run
-                                val code = LikeCoinFavApi.triple(aid, info.stats)
+                                val code = LikeCoinFavApi.triple(aid, info.stats, detailGeneration)
+                                if (!currentDetails()) return@run
                                 if (code == 0) {
                                     statsFresh = true
-                                    TerminalContext.getInstance().refreshCachedVideo(info)
+                                    TerminalContext.getInstance().refreshCachedVideo(info, detailGeneration)
                                     runOnUiThread {
-                                        if (!isAdded) return@runOnUiThread
-                                        if (info.stats.coined > 0) ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
-                                        if (info.stats.liked) ThemeTint.setActiveIcon(like, R.drawable.icon_like_1)
-                                        if (info.stats.favoured) ThemeTint.setActiveIcon(fav, R.drawable.icon_fav_1)
+                                        if (!isAdded || !currentDetails()) return@runOnUiThread
+                                        renderRelationIcons(info)
                                         likeLabel.text = StringUtil.toWan(info.stats.like.toLong())
                                         coinLabel.text = StringUtil.toWan(info.stats.coin.toLong())
                                         favLabel.text = StringUtil.toWan(info.stats.favorite.toLong())

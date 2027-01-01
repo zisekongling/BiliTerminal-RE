@@ -93,7 +93,7 @@
                 android:textAppearance="@style/TextAppearance.ReBili.SegmentedLabel"
                 android:textColor="?attr/colorPrimary"
                 android:textSize="12sp"
-                app:drawableStartCompat="@drawable/icon_collapse_up"
+                app:drawableStartCompat="@drawable/arrow_up"
                 app:drawableTint="?attr/colorPrimary" />
 
             <TextView
@@ -184,7 +184,7 @@
                 android:textAppearance="@style/TextAppearance.ReBili.SegmentedLabel"
                 android:textColor="?attr/colorPrimary"
                 android:textSize="12sp"
-                app:drawableStartCompat="@drawable/icon_collapse_up"
+                app:drawableStartCompat="@drawable/arrow_up"
                 app:drawableTint="?attr/colorPrimary" />
         </LinearLayout>
 

@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <!-- 亮色模式版本（tools/appearance/gen_light_mode.py 生成）：API 21+ 版：按主题正文色着色（?android:attr/colorForeground）。改图标时 drawable/ 与本目录两份一起改。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:tint="?android:attr/colorForeground"
@@ -7,10 +6,9 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M6.5,4.5H17.5A3.5,3.5 0 0 1 21,8V16A3.5,3.5 0 0 1 17.5,19.5H6.5A3.5,3.5 0 0 1 3,16V8A3.5,3.5 0 0 1 6.5,4.5Z M7,10H13 M7,14H17"
-        android:fillColor="#00000000"
-        android:strokeColor="#FF3A3438"
-        android:strokeWidth="2"
+        android:pathData="M4.8 16.5 3.5 7.6 8.5 11 12 5.2 15.5 11 20.5 7.6 19.2 16.5Z M6.2 19.8H17.8"
+        android:strokeColor="#3A3438"
+        android:strokeWidth="2.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

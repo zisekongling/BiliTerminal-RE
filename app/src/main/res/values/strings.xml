@@ -335,7 +335,7 @@
     <string name="err_cert_time_skew">设备时间不对，网络连不上\n设备时间：%1$s\n实际时间约：%2$s\n请到系统设置里改正</string>
     <string name="msg_clock_behind">设备时间似乎不对（早于本应用的发布日期），网络会连不上\n请到系统设置里改正日期和时间</string>
     <string name="err_json">数据解析错误</string>
-    <string name="err_sql">数据库读写错误\n请清理空间或清除软件数据</string>
+    <string name="err_sql">数据库读写失败\n请先检查剩余空间；若仍失败，请反馈错误日志</string>
     <string name="err_login_first">\n建议登陆后再尝试</string>
     <string name="err_rejected">：被B站风控系统拦截了\n（无法解决）</string>
     <string name="err_generic">错误：</string>

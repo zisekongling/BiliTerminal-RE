@@ -67,7 +67,7 @@ import java.util.WeakHashMap
  * ## 左侧状态图标（26.11.10 用户要求）
  * 文字前加 12dp 矢量小图标，颜色取主题状态色；「1」「15%」这类裸数字/百分比靠图标说明含义
  * （未读 / 下载进度 / 电量）。图标只做「复用现有 + 新画四个」的最小集合：
- * 播放复用 `icon_play_12`，公告/更新复用 `icon_announcement` / `icon_update`，
+ * 播放复用 `icon_play_12`，公告/更新复用 `icon_setting_megaphone` / `icon_setting_update`，
  * 新画下载 / 未读 / 电池 / 闪电四个。
  *
  * ## 不新增 View、不改 49 份手抄布局
@@ -623,9 +623,9 @@ object TopbarIsland {
                 IslandIcon(R.drawable.island_icon_battery, ColorScheme.ERROR)
             }
             IslandState.ANNOUNCEMENT -> if (snapshot.burstIsUpdate) {
-                IslandIcon(R.drawable.icon_update, ColorScheme.PRIMARY)
+                IslandIcon(R.drawable.icon_setting_update, ColorScheme.PRIMARY)
             } else {
-                IslandIcon(R.drawable.icon_announcement, ColorScheme.PRIMARY)
+                IslandIcon(R.drawable.icon_setting_megaphone, ColorScheme.PRIMARY)
             }
         }
     }
@@ -633,7 +633,7 @@ object TopbarIsland {
     /**
      * 12dp 状态图标：包一层现有矢量资源，缩放到统一边长并按状态着色。
      *
-     * 现有图标边长不统一（`icon_play_12` 是 12dp，`icon_announcement` / `icon_update` 是 24dp），
+     * 现有图标边长不统一（`icon_play_12` 是 12dp，`icon_setting_megaphone` / `icon_setting_update` 是 24dp），
      * 直接塞进 compound drawable 会一个高一个矮，所以这里统一成 12dp 再画。
      * 颜色用 SRC_IN 覆盖资源自带的 tint / 写死色，不依赖 XML 里的主题色。
      */

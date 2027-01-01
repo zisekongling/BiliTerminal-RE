@@ -20,6 +20,9 @@
         android:fillColor="#3A3438"
         android:pathData="M14,9.5c0,-0.83 0.67,-1.5 1.5,-1.5S17,8.67 17,9.5 16.33,11 15.5,11 14,10.33 14,9.5z" />
     <path
-        android:fillColor="#3A3438"
-        android:pathData="M12,17c-2.33,0 -4.31,-1.46 -5.11,-3.5h1.5c0.73,1.25 2.04,2 3.61,2s2.88,-0.75 3.61,-2h1.5C16.31,15.54 14.33,17 12,17z" />
+        android:pathData="M8 14.1C9.8 16.9 14.2 16.9 16 14.1"
+        android:strokeColor="#3A3438"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

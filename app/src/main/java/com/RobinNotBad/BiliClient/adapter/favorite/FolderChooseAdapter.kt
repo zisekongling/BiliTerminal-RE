@@ -109,8 +109,7 @@ internal class FolderChooseAdapter(
                 var error: Exception? = null
                 try {
                     if (NetWorkUtil.getAccountGeneration() == generation) {
-                        result = if (operation.add) FavoriteApi.addFavorite(aid, mediaId)
-                            else FavoriteApi.deleteFavorite(aid, mediaId)
+                        result = FavoriteApi.setVideoFavorite(aid, mediaId, operation.add, generation)
                     }
                 } catch (e: Exception) {
                     error = e
@@ -119,7 +118,7 @@ internal class FolderChooseAdapter(
                     val applied = owner.get()?.completeRequest(operation, result, error) == true
                     if (!applied && NetWorkUtil.getAccountGeneration() == generation && (result == 0 || error != null)) {
                         // 返回超时或重建后才收到回包：不操作旧界面，下次进详情靠服务端重新核对。
-                        TerminalContext.getInstance().invalidateCachedVideo(aid, null)
+                        TerminalContext.getInstance().invalidateCachedVideo(aid, null, generation)
                     }
                 }
             }
