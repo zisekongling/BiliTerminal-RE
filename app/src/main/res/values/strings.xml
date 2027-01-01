@@ -3573,6 +3573,7 @@
     <string name="player_dash_choose">DASH · 选择轨道</string>
     <string name="player_dash_empty">未取到可用 DASH 音视频轨道</string>
     <string name="player_dash_proxy_failed">DASH 代理失败，已切回合流</string>
+    <string name="player_video_freeze_giveup">画面长时间未恢复，可手动重试</string>
     <string name="player_quality_panel_hint">转表冠选择 · 点一下确认</string>
     <string name="player_seek_total">共 %1$s</string>
     <string name="player_live_pill">直播</string>

@@ -14,6 +14,7 @@ import com.RobinNotBad.BiliClient.player.LiveRefreshPolicy
 import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import com.RobinNotBad.BiliClient.player.PlayerLineFailoverPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
+import com.RobinNotBad.BiliClient.player.VideoFreezeDetector
 import com.RobinNotBad.BiliClient.player.VodPrepareTimeoutPolicy
 import com.RobinNotBad.BiliClient.player.VodResumeWatchdogAction
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -45,6 +46,7 @@ internal fun PlayerActivity.checkStall() {
     // 未准备/暂停/拖拽/已知错误态都不算停滞：这些都是"用户意图"或"已有处理路径"
     if (!isPrepared || !isPlaying || isSeeking || playerError) {
         firstFrameStartPosition = null
+        videoFreezeDetector.suspend()
         resetStallTracking()
         return
     }
@@ -64,6 +66,37 @@ internal fun PlayerActivity.checkStall() {
             return
         }
     } else firstFrameStartPosition = null
+
+    // 反馈 #889：DASH 双轨 / 兼容清单下视频轨可能先结束或断流，音频时钟仍推着进度条走；
+    // 位置停滞看门狗对此无感，这里单独按「输出帧率」判断画面是否还在更新。
+    val freezePlayer = ijkPlayer
+    val freezeEligible = isInForeground && isPrepared && isPlaying && !isSeeking && !playerError &&
+        !isBuffering && !isLiveMode && !isAudioOnlyMode && !isLocalAudioFile && !surfaceDetached &&
+        !finishWatching && intendedSeekTargetMs < 0 && now >= seekSettleUntilMs &&
+        !vodRouting.demandHandoffPending && freezePlayer != null && freezePlayer.videoWidth > 0
+    val outputFps = if (freezeEligible) freezePlayer?.videoOutputFramesPerSecond ?: 0f else 0f
+    when (videoFreezeDetector.onSample(freezeEligible, video_now, outputFps, now)) {
+        VideoFreezeDetector.Action.REBUILD -> {
+            Logu.w(
+                "画面冻结",
+                "位置 ${video_now}ms 仍在前进但连续无视频输出帧，第 ${videoFreezeDetector.rebuildCount} 次自动恢复" +
+                    "（DASH=${vodRouting.route != null} 兼容=${vodRouting.route?.compat}）"
+            )
+            // DASH 优先走既有降级链：非兼容先试兼容清单，兼容清单直接回合流单文件（不再有音画分轨）。
+            if (vodRouting.route != null) retryDashOrReturnToMuxed("画面冻结")
+            else retryAfterPlayerError(video_now.toLong())
+            return
+        }
+        VideoFreezeDetector.Action.GIVE_UP -> {
+            Logu.w(
+                "画面冻结",
+                "位置 ${video_now}ms 仍在前进但画面未恢复，已连续自动恢复 ${VideoFreezeDetector.MAX_REBUILDS} 次"
+            )
+            MsgUtil.showMsg(UiText.of(getString(R.string.player_video_freeze_giveup)))
+            return
+        }
+        VideoFreezeDetector.Action.NONE -> Unit
+    }
 
     if (video_now != stallLastPosition) {
         stallLastPosition = video_now
