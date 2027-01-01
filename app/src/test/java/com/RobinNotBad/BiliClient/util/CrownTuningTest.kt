@@ -23,10 +23,24 @@ class CrownTuningTest {
     }
 
     @Test
-    fun defaultEnabledRequiresAutoEnableAndHardware() {
-        assertTrue(CrownTuning.defaultEnabled(autoEnable = true, hasHardware = true))
-        assertFalse(CrownTuning.defaultEnabled(autoEnable = true, hasHardware = false))
-        assertFalse(CrownTuning.defaultEnabled(autoEnable = false, hasHardware = true))
+    fun routingDefaultsOnWithoutHardwareEnumerationAndHonorsManualChoice() {
+        val values = mutableMapOf<String, Boolean>()
+        fun enabled() = CrownTuning.resolveEnabled { key, fallback -> values[key] ?: fallback }
+
+        assertTrue(enabled())
+        values[SettingsKeys.UI_ROTATORY_AUTO_ENABLE] = false
+        assertFalse(enabled())
+        values[SettingsKeys.UI_ROTATORY_ENABLE] = true
+        assertTrue(enabled())
+        values[SettingsKeys.UI_ROTATORY_AUTO_ENABLE] = true
+        values[SettingsKeys.UI_ROTATORY_ENABLE] = false
+        assertFalse(enabled())
+    }
+
+    @Test
+    fun manualCompatDoesNotInheritAutomaticSelection() {
+        assertFalse(SettingsKeys.UI_ROTATORY_COMPAT == "ui_rotatory_compat")
+        assertFalse(CrownTuning.DEFAULT_COMPAT)
     }
 
     @Test

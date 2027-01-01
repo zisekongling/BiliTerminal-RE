@@ -916,17 +916,17 @@ object SettingsKeys {
      */
     const val CROWN_SCROLL_SCALE = "crown_scroll_scale"
 
-    /** 表冠适配总开关；未手动写入时由 [UI_ROTATORY_AUTO_ENABLE] 与硬件检测决定默认值。 */
+    /** 表冠适配总开关；未手动写入时由 [UI_ROTATORY_AUTO_ENABLE] 决定默认值。 */
     const val UI_ROTATORY_ENABLE = "ui_rotatory_enable"
 
-    /** 检测到表冠硬件且用户未手动设置总开关时是否默认启用，默认 true。 */
+    /** 用户未手动设置总开关时是否默认启用，默认 true。 */
     const val UI_ROTATORY_AUTO_ENABLE = "ui_rotatory_auto_enable"
 
     /** 旋转表冠滚动生效时是否触发应用震动反馈，默认 true。 */
     const val UI_ROTATORY_HAPTICS = "ui_rotatory_haptics"
 
-    /** 表冠兼容模式（仅手动开关、默认 false，不做自动触发）。 */
-    const val UI_ROTATORY_COMPAT = "ui_rotatory_compat"
+    /** 旧键可能由系统自动判档写入，无法区分手动选择。新键仅由兼容模式开关写入。 */
+    const val UI_ROTATORY_COMPAT = "ui_rotatory_compat_manual"
 
     /** 旧版列表/滚动两档灵敏度键（保留作分场景键的回退读取）。 */
     const val UI_ROTATORY_LIST = "ui_rotatory_recycler"

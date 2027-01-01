@@ -4,8 +4,8 @@
     <string name="crown_rotation_haptics_desc">表冠滚动生效后提供轻震反馈。关闭不影响触屏反馈；手表系统自身的震动不受此项控制。</string>
     <string name="crown_enable_name">启用表冠适配</string>
     <string name="crown_enable_desc">开启后由应用统一接管表冠滚动并应用下方分场景灵敏度（1.0 为系统基准，填 0 关闭该场景）。\n关闭时走系统优先并在未滚够时自动补位。\n改完立即生效，无需重进页面。</string>
-    <string name="crown_auto_enable_name">检测到表冠时自动启用</string>
-    <string name="crown_auto_enable_desc">开启后，尚未手动设置过「启用表冠适配」时，只要系统报告了旋转编码器，或输入设备名里带有表冠特征，就默认启用。\n手动拨过总开关后始终以你的选择为准。</string>
+    <string name="crown_auto_enable_name">自动启用表冠适配</string>
+    <string name="crown_auto_enable_desc">未手动设置过「启用表冠适配」时，按此开关决定是否由应用处理表冠输入。\n手动拨过总开关后始终以你的选择为准。</string>
     <string name="crown_compat_name">表冠兼容模式</string>
     <string name="crown_compat_desc">仅手动开启，默认关闭且不会自动触发。\n开启后回退保守旧口径：滚轮类 ROM 交回系统处理，禁用滚动基准兜底与一屏封顶，仅作问题排查与临时退路。</string>
     <string name="crown_detail">表冠灵敏度（详情）</string>
