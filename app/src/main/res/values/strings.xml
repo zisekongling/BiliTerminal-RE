@@ -78,7 +78,7 @@
     <string name="desc_setting_immersive_fullscreen">隐藏状态栏和导航栏，页面和播放画面铺满整块屏幕（导航栏不再单独占一条黑边）。\n注意：手表底部导航栏是返回的主要手段，全屏后从屏幕边缘滑动可能需要划两次才有反应（第一次是把导航栏唤出来）。觉得别扭就关掉这个开关，恢复原来的样子。</string>
     <string name="setting_topbar_height">顶栏高度</string>
     <string name="setting_topbar_corner_inset">圆角避让</string>
-    <string name="desc_setting_topbar_corner_inset">普通顶栏左右各缩进 0～24 dp，避免屏幕圆角挡住标题和时间。默认 0。开启「顶栏居中」时不缩进，关闭后恢复原值。</string>
+    <string name="desc_setting_topbar_corner_inset">普通页面和播放器顶栏左右各缩进 0～24 dp，避免屏幕圆角挡住标题和时间。默认 0。开启「顶栏居中」时不缩进，关闭后恢复原值。</string>
     <string name="setting_page_segments_title">顶部横滑选择条</string>
     <string name="setting_page_segments_desc">只控制此页顶部选择条的显示，不改变原有手势。</string>
     <string name="setting_page_segments_search">搜索页</string>
@@ -297,6 +297,7 @@
     <string name="desc_player_skip_op_ed">播放番剧/影视时，进度走到片头或片尾会自动跳过去，并在屏幕下方留一个「撤回」按钮，点一下就能回到被跳过的地方。\n跳过只对番剧/影视的片头片尾生效（普通投稿的「视频分段」不算）。</string>
     <string name="desc_subtitle_autoshow">开启后，播放存在字幕的视频时，将会自动弹出字幕选择对话框。</string>
     <string name="desc_subtitle_ai_allowed">打开此选项，如果视频只有一个中文AI字幕，播放时仍然会让你选择。\n可能比较烦人，谨慎开启。</string>
+    <string name="msg_subtitle_ai_only_hint">该视频仅有AI字幕：点字幕按钮可选择显示，或在设置开启「允许仅AI字幕」</string>
     <string name="desc_player_subtitle_size">播放页字幕文字的大小，单位 sp，可填 6~40；超出范围会按边界显示，未设置时用默认值 11</string>
     <string name="desc_no_vip_color">开启此选项后，将不会在评论区为大会员用户显示专属的红色名称</string>
     <string name="desc_no_medal">开启此选项后，将不会在评论区显示用户的粉丝铭牌</string>
@@ -336,7 +337,7 @@
     <string name="err_cert_time_skew">设备时间不对，网络连不上\n设备时间：%1$s\n实际时间约：%2$s\n请到系统设置里改正</string>
     <string name="msg_clock_behind">设备时间似乎不对（早于本应用的发布日期），网络会连不上\n请到系统设置里改正日期和时间</string>
     <string name="err_json">数据解析错误</string>
-    <string name="err_sql">数据库读写错误\n请清理空间或清除软件数据</string>
+    <string name="err_sql">数据库读写失败\n请先检查剩余空间；若仍失败，请反馈错误日志</string>
     <string name="err_login_first">\n建议登陆后再尝试</string>
     <string name="err_rejected">：被B站风控系统拦截了\n（无法解决）</string>
     <string name="err_generic">错误：</string>
@@ -5095,6 +5096,8 @@
     <string name="short_video_play_landscape">横屏播放</string>
     <string name="short_video_play_portrait">竖屏播放</string>
     <string name="short_video_toggle_orientation">切换播放器横竖屏</string>
+    <string name="short_video_double_tap_restore">双击：放大后复原画面，未放大时暂停或继续\n</string>
+    <string name="short_video_double_tap_pause">双击：暂停或继续\n</string>
     <string name="short_video_gesture_help_toggle_orientation">更多 → 横屏/竖屏播放：连同控件切换整个播放器方向\n</string>
     <!-- DASH 双流设置组（26.12.16） -->
     <string name="setting_player_group_dash">DASH 双流</string>
@@ -5252,4 +5255,27 @@
     <!-- 评论分页顶栏操作 -->
     <string name="reply_return_top">回顶</string>
     <string name="reply_return_top_description">回到顶部</string>
+    <string name="watch_later_tools">搜索排序</string>
+    <string name="watch_later_count">筛选·%1$d</string>
+    <string name="watch_later_hint">搜索标题或 UP 主</string>
+    <string name="watch_later_input">留空清除关键词</string>
+    <string name="watch_later_keyword">搜索：%1$s</string>
+    <string name="watch_later_duration">时长：%1$s</string>
+    <string name="watch_later_sort">排序：%1$s</string>
+    <string name="watch_later_reset">重置搜索、时长和排序</string>
+    <string name="watch_later_no_match">没有匹配的视频，点此清除筛选</string>
+    <string name="watch_later_empty">暂无视频，点此刷新</string>
+    <string name="watch_later_retry">加载失败，点此重试</string>
+    <string-array name="watch_later_durations">
+        <item>不限</item>
+        <item>5 分钟以内</item>
+        <item>超过 5 至 20 分钟</item>
+        <item>超过 20 分钟</item>
+    </string-array>
+    <string-array name="watch_later_sorts">
+        <item>默认顺序</item>
+        <item>从短到长</item>
+        <item>从长到短</item>
+        <item>按标题</item>
+    </string-array>
 </resources>

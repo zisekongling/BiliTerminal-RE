@@ -191,10 +191,11 @@ public class NetWorkUtil {
      */
     public static void applyAccountCookies(String cookies) {
         synchronized (NetWorkUtil.class) {
-            accountGeneration++;
             SharedPreferencesUtil.putString(SharedPreferencesUtil.cookies, cookies == null ? "" : cookies);
             cachedCookies = cookies == null ? "" : cookies;
             refreshHeaders();
+            // volatile 代际最后发布；无锁详情读取看到新代际时，新账号请求头也必须已经就位。
+            accountGeneration++;
         }
     }
 
@@ -1099,6 +1100,23 @@ public class NetWorkUtil {
 
     private static Response executePost(String url, List<String> headers, String contentType,
                                         RequestBody body, OkHttpClient client) throws IOException {
+        return executePost(client, buildPostRequest(url, headers, contentType, body));
+    }
+
+    /** 在同一把锁内核对页面代际并固定 Cookie、csrf 和请求标签；网络 I/O 不占账号锁。 */
+    public static Response postAccountForm(String url, String fields, long generation) throws IOException {
+        return executePost(getOkHttpInstance(), accountFormRequest(url, fields, generation));
+    }
+
+    static synchronized Request accountFormRequest(String url, String fields, long generation) throws IOException {
+        if (generation != accountGeneration) throw new IOException("账号已切换");
+        String type = "application/x-www-form-urlencoded";
+        RequestBody body = RequestBody.create(MediaType.parse(type + "; charset=utf-8"),
+                fields + "&csrf=" + currentCsrf());
+        return buildPostRequest(url, webHeaders, type, body);
+    }
+
+    private static Request buildPostRequest(String url, List<String> headers, String contentType, RequestBody body) {
         Request.Builder requestBuilder = newTaggedRequestBuilder().url(url).post(body);
         for (int i = 0; i < headers.size(); i += 2) {
             String key = headers.get(i);
@@ -1106,7 +1124,10 @@ public class NetWorkUtil {
             if (key.equalsIgnoreCase("Content-Type")) val = contentType;
             requestBuilder.addHeader(key, val);
         }
-        Request request = requestBuilder.build();
+        return requestBuilder.build();
+    }
+
+    private static Response executePost(OkHttpClient client, Request request) throws IOException {
         Response response = client.newCall(request).execute();
         // 非 2xx 失败关闭：body 往往是空串或风控 HTML，交给调用方 new JSONObject() 只会退化成
         // 「未知错误」，也可能让调用方把半截内容当成成功数据。口径与响应消费侧一致

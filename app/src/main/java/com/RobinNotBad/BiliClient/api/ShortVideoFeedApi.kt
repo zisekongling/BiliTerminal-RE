@@ -36,7 +36,7 @@ object ShortVideoFeedApi {
      *           以前这里硬编码 16（360P），改设置后短视频页分辨率不变，就是这个原因。
      */
     fun fetchVideoUrl(item: ShortVideoItem, qn: Int = defaultPlayQuality()): Boolean {
-        if (item.videoUrl.isNotEmpty()) {
+        if (canReuseVideoUrl(item)) {
             return true
         }
 
@@ -49,12 +49,12 @@ object ShortVideoFeedApi {
         return try {
             PlayerApi.getVideo(playerData, false)
             item.videoUrlCandidates = playerData.videoUrlCandidates.toList()
-            item.videoUrl = playerData.videoUrl
             item.danmakuUrl = playerData.danmakuUrl
             item.qnStrList = playerData.qnStrList
             item.qnValueList = playerData.qnValueList
             item.currentQuality = playerData.servedMuxedQn.takeIf { it > 0 }
                 ?: StoryFeedQuery.pickQuality(targetQn, playerData.qnValueList)
+            item.videoUrl = playerData.videoUrl
             if (item.currentQuality != targetQn) {
                 Logu.d(TAG, "qn=$targetQn 不可用，实际取到 ${item.currentQuality}")
             }
@@ -78,6 +78,11 @@ object ShortVideoFeedApi {
         return if (context != null) NetworkPlaybackQuality.defaultQn(context)
         else SharedPreferencesUtil.getInt(SettingsKeys.PLAY_QN, NetworkPlaybackQuality.DEFAULT_QN)
     }
+
+    internal fun canReuseVideoUrl(item: ShortVideoItem): Boolean =
+        item.videoUrl.isNotEmpty() && WeakNetworkPolicy.canReuseShortVideoQuality(
+            item.currentQuality, WeakNetworkMonitor.currentQuality(), WeakNetworkMonitor.recentMediaKbps()
+        )
 
     private fun capQualityForWeakNetwork(qn: Int): Int = WeakNetworkPolicy.capShortVideoQuality(
         qn = qn,

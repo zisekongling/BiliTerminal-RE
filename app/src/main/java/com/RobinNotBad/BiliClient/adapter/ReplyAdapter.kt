@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.NonNull
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
@@ -210,6 +211,18 @@ class ReplyAdapter(
     private fun sortLabel(): String =
         if (isDetail) (if (sort == Reply.SORT_TIME) UiText.of("时间排序") else UiText.of("热度排序"))
         else sortNames.getOrElse(sort) { UiText.of("未知排序") }
+
+    /**
+     * 评论条目变化（点赞/点踩/译文/跨页状态同步）一律 `notifyItemChanged` 原地重绑。
+     * 默认 `DefaultItemAnimator` 会另建一个 ViewHolder 做交叉淡入，手表屏小、评论卡片高，
+     * 淡入期间能看到两条相同评论叠在一起；开着「圆屏列表」时本效果又会给旧/新两行写入
+     * 同一套缩放与透明度、行距补偿还会多算一行，叠加成屏幕抽搐（反馈 #928）。
+     * 关掉 change 动画后复用原 holder 直接落新状态，与视频卡/下载列表的处理一致。
+     */
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+    }
 
     @NonNull
     override fun onCreateViewHolder(@NonNull parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {

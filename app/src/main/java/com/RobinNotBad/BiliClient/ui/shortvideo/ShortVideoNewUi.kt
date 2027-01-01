@@ -141,6 +141,7 @@ class ShortVideoNewUi(
     private val idleFill = View(root.context)
     private val idleLine = FrameLayout(root.context)
     private val arcProgress = ShortVideoArcProgressView(root.context)
+    internal val isScrubbing: Boolean get() = progress.isPressed || arcProgress.dragging
     private var rotaryAccumulated = 0f
     private val accent: Int
     private val accentLine: Int
@@ -1535,7 +1536,10 @@ class ShortVideoNewUi(
         panelContent.removeAllViews()
         panelContent.addView(text(UiText.of(
             "单击：进出沉浸（显隐全部常驻层）\n" +
-                "双击：暂停 / 继续\n" +
+                activity.getString(
+                    if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_DOUBLETAP_RESTORE_SCREEN, true))
+                        R.string.short_video_double_tap_restore else R.string.short_video_double_tap_pause
+                ) +
                 "按住：3 倍速，松手还原（放大时不生效）\n" +
                 "上下滑 / 表冠：换条\n" +
                 "双指：缩放；放大后单指 / 双指拖动画面\n" +

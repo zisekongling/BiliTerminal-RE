@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
@@ -30,7 +31,7 @@ import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
  * 26.11.25 起它同时是「菜单」，所以基类从 [RefreshListActivity]（二级列表页）换成
  * [RefreshMainActivity]（一级菜单页，顶栏点击开菜单）；布局改回带筛选条的
  * activity_simple_refresh —— 一级页基类默认用 activity_simple_main_refresh，那边没有
- * filterBar / clearWatched，本页的「全部 / 未看完 / 清除已看完」就没地方放了。
+ * filterBar / clearWatched，本页的「全部 / 未看完 / 搜索排序」就没地方放了。
  * 两个布局空态与翻页提示的 id 相同，滚动自动收回由基类统一提供。
  *
  * 顶栏左上角按**入口**分派（26.11.28 修）：菜单 / 启动页进来时本页是一级页，顶栏＝展开主菜单；
@@ -43,7 +44,7 @@ class WatchLaterActivity : RefreshMainActivity() {
     /** 接口返回的完整列表（不受筛选影响），删除时两张表要同步改 */
     private val allList = ArrayList<VideoCard>()
 
-    /** 当前展示给 adapter 的列表（= allList 或它的「未看完」子集），adapter 持有同一个引用 */
+    /** 当前展示给 adapter 的列表（按当前条件筛选排序），adapter 持有同一个引用 */
     private val shownList = ArrayList<VideoCard>()
 
     private var adapter: VideoCardAdapter? = null
@@ -52,7 +53,30 @@ class WatchLaterActivity : RefreshMainActivity() {
 
     private lateinit var filterAll: TextView
     private lateinit var filterUnfinished: TextView
-    private var clearWatchedEntry: TextView? = null
+    private lateinit var queryEntry: TextView
+    private var query = WatchLaterQuery()
+    private var hasData = false
+    private val owner = NetWorkUtil.getAccountGeneration()
+
+    private fun currentAccount() = owner == NetWorkUtil.getAccountGeneration()
+
+    override fun onResume() {
+        super.onResume()
+        // 旧页的菜单、确认框和查询条件都属于原账号，不复用到新账号。
+        if (!currentAccount()) {
+            listRequests.invalidate()
+            allList.clear()
+            shownList.clear()
+            recyclerView.visibility = View.GONE
+            recreate()
+        }
+    }
+
+    private fun postIfCurrent(action: () -> Unit) {
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed && currentAccount()) action()
+        }
+    }
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,7 +95,17 @@ class WatchLaterActivity : RefreshMainActivity() {
         // 筛选条：默认隐藏的分组，只有本页把它亮出来
         val filterBar = findViewById<ViewGroup>(R.id.filterBar)
         filterBar.visibility = View.VISIBLE
-        // 玻璃轨道把「全部 / 未看完 / 清除已看完」框成一组（设计稿 E 方案）
+        // 共享布局的空态覆盖整个顶栏下方。给筛选条让出触摸区域，否则无结果时无法切档。
+        filterBar.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, _ ->
+            emptyView?.let { tip ->
+                val params = tip.layoutParams as ViewGroup.MarginLayoutParams
+                if (params.topMargin != bottom) {
+                    params.topMargin = bottom
+                    tip.layoutParams = params
+                }
+            }
+        }
+        // 玻璃轨道把「全部 / 未看完 / 搜索排序」框成一组（设计稿 E 方案）
         SegmentedBarStyle.applyTrack(filterBar)
         // 列表一滚动就把这条收回去（手表屏小，收起来多露出一行视频）
         setupAutoHideBars(filterBar)
@@ -91,17 +125,59 @@ class WatchLaterActivity : RefreshMainActivity() {
         }
         updateFilterColors()
 
-        clearWatchedEntry = findViewById(R.id.clearWatched)
-        clearWatchedEntry?.let {
-            it.visibility = View.VISIBLE
-            // 「清除已看完」是动作不是筛选项：永远按未选中格子的样子画（保留按压反馈）
-            SegmentedBarStyle.applyItem(it, false)
-            it.setOnClickListener { confirmClearWatched() }
-        }
-        // 整条可以按住横向拖动切换选项；「清除已看完」是动作，排除在外（拖过去不该弹确认框）
-        SegmentedBarStyle.installDrag(filterBar, clearWatchedEntry)
-
+        // 复用第三格，方屏不再加一行。拖动只在前两个筛选项间切换。
+        queryEntry = findViewById(R.id.clearWatched)
+        queryEntry.visibility = View.VISIBLE
+        queryEntry.setText(R.string.watch_later_tools)
+        SegmentedBarStyle.applyItem(queryEntry, false)
+        queryEntry.setOnClickListener { showQueryMenu() }
+        SegmentedBarStyle.installDrag(filterBar, queryEntry)
+        setOnRefreshListener { loadWatchLater() }
         loadWatchLater()
+    }
+
+    private fun showQueryMenu() {
+        if (!currentAccount()) return
+        val durations = resources.getStringArray(R.array.watch_later_durations).toList()
+        val sorts = resources.getStringArray(R.array.watch_later_sorts).toList()
+        val items = listOf(
+            if (query.keyword.isEmpty()) getString(R.string.watch_later_hint)
+            else getString(R.string.watch_later_keyword, query.keyword),
+            getString(R.string.watch_later_duration, durations[query.duration]),
+            getString(R.string.watch_later_sort, sorts[query.sort]),
+            getString(R.string.watch_later_reset),
+            getString(R.string.text_activitysimplerefresh_04)
+        )
+        TerminalDialog.menu(this, getString(R.string.watch_later_tools), items, danger = setOf(items.lastIndex)) { index ->
+            if (!currentAccount()) return@menu
+            when (index) {
+                0 -> TerminalDialog.input(
+                    this, title = getString(R.string.watch_later_hint),
+                    hint = getString(R.string.watch_later_input), initialText = query.keyword,
+                    confirmText = getString(R.string.fav_port_search_confirm), allowEmpty = true
+                ) { updateQuery(query.copy(keyword = it.trim())) }.show()
+                1, 2 -> {
+                    val duration = index == 1
+                    TerminalDialog.singleChoice(
+                        this, title = items[index], items = if (duration) durations else sorts,
+                        checked = if (duration) query.duration else query.sort
+                    ) { sheet, which ->
+                        sheet.dialog.dismiss()
+                        updateQuery(if (duration) query.copy(duration = which) else query.copy(sort = which))
+                    }.show()
+                }
+                3 -> updateQuery(WatchLaterQuery())
+                4 -> confirmClearWatched()
+            }
+        }.show()
+    }
+
+    private fun updateQuery(next: WatchLaterQuery) {
+        if (!currentAccount()) return
+        query = next
+        applyFilter()
+        if (shownList.isNotEmpty()) recyclerView.scrollToPosition(0)
+        expandAutoHideBars()
     }
 
     /**
@@ -109,7 +185,9 @@ class WatchLaterActivity : RefreshMainActivity() {
      * 只有当前档位的数据（PiliPlus 同样每档一个 controller 各自请求）。
      */
     private fun reloadForFilter() {
-        applyFilter()          // 先更新高亮与「加载中」的空列表观感
+        hasData = false
+        allList.clear()
+        applyFilter()
         // 切档位后列表从第一页重来，用户已经滚不回「上一屏」了，工具条必须回到位，
         // 否则会一直收着，只能靠再滚一下才出来
         expandAutoHideBars()
@@ -118,15 +196,19 @@ class WatchLaterActivity : RefreshMainActivity() {
 
     private fun loadWatchLater() {
         // 筛选值和请求归属均在主线程确定，后台线程不再读取可变筛选状态。
+        if (!currentAccount()) return
+        if (!hasData) hideEmptyView()
         val request = listRequests.begin(currentViewed())
         setRefreshing(true)
         CenterThreadPool.run {
+            if (!currentAccount()) return@run
             try {
                 val list = WatchLaterApi.getWatchLaterList(request.viewed)
-                runOnUiThread {
-                    if (isFinishing || isDestroyed || !listRequests.finish(request)) return@runOnUiThread
+                postIfCurrent {
+                    if (!listRequests.finish(request)) return@postIfCurrent
                     allList.clear()
                     allList.addAll(list)
+                    hasData = true
                     if (adapter == null) {
                         adapter = VideoCardAdapter(this, shownList).also { it.setOnLongClickListener(::onItemLongClick) }
                         setAdapter(adapter!!)
@@ -135,10 +217,16 @@ class WatchLaterActivity : RefreshMainActivity() {
                     setRefreshing(false)
                 }
             } catch (e: Exception) {
-                runOnUiThread {
+                postIfCurrent {
                     // 旧请求的失败同样不能关掉新请求的刷新状态或弹失败提示。
-                    if (isFinishing || isDestroyed || !listRequests.finish(request)) return@runOnUiThread
+                    if (!listRequests.finish(request)) return@postIfCurrent
                     loadFail(e)
+                    if (!hasData) {
+                        emptyView?.setText(R.string.watch_later_retry)
+                        emptyView?.setOnClickListener { loadWatchLater() }
+                        showEmptyView()
+                        expandAutoHideBars()
+                    }
                 }
             }
         }
@@ -163,9 +251,10 @@ class WatchLaterActivity : RefreshMainActivity() {
 
     private fun clearWatched() {
         CenterThreadPool.run {
+            if (!currentAccount()) return@run
             try {
                 val code = WatchLaterApi.clearWatched()
-                runOnUiThread {
+                postIfCurrent {
                     if (code == 0) {
                         MsgUtil.showMsg(UiText.of("已清除所有已看完"))
                         // 清除成功后重新请求，自动作废此前的读请求。
@@ -175,7 +264,7 @@ class WatchLaterActivity : RefreshMainActivity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { MsgUtil.err(e) }
+                postIfCurrent { MsgUtil.err(e) }
             }
         }
     }
@@ -189,12 +278,21 @@ class WatchLaterActivity : RefreshMainActivity() {
      */
     private fun applyFilter() {
         shownList.clear()
-        shownList.addAll(
-            WatchLaterApi.filterUnfinished(allList, showUnfinishedOnly)
-        )
+        shownList.addAll(query.apply(WatchLaterApi.filterUnfinished(allList, showUnfinishedOnly)))
+        queryEntry.text = if (query == WatchLaterQuery() || !hasData) getString(R.string.watch_later_tools)
+            else getString(R.string.watch_later_count, shownList.size)
         updateFilterColors()
         adapter?.notifyDataSetChanged()
-        if (shownList.isEmpty()) showEmptyView() else hideEmptyView()
+        if (!hasData) return
+        if (shownList.isEmpty()) {
+            val filtered = allList.isNotEmpty() && (query.keyword.isNotEmpty() || query.duration != 0)
+            emptyView?.setText(if (filtered) R.string.watch_later_no_match else R.string.watch_later_empty)
+            emptyView?.setOnClickListener {
+                if (filtered) updateQuery(query.copy(keyword = "", duration = 0)) else loadWatchLater()
+            }
+            showEmptyView()
+            expandAutoHideBars()
+        } else hideEmptyView()
     }
 
     private fun updateFilterColors() {
@@ -218,6 +316,7 @@ class WatchLaterActivity : RefreshMainActivity() {
      * 因此「移除」的下标随菜单项增减变化，不能写死。
      */
     private fun onItemLongClick(position: Int) {
+        if (!currentAccount()) return
         val card = shownList.getOrNull(position) ?: return
         val offerCollection = VirtualCollectionPrefs.collectionEnabled()
         val items = ArrayList<String>()
@@ -232,6 +331,7 @@ class WatchLaterActivity : RefreshMainActivity() {
             items = items,
             danger = setOf(removeIndex)
         ) { which ->
+            if (!currentAccount()) return@menu
             when (which) {
                 0 -> TerminalContext.getInstance()
                     .enterVideoDetailPage(this, card.aid, card.bvid, "video")
@@ -261,6 +361,7 @@ class WatchLaterActivity : RefreshMainActivity() {
         val snapshot = ArrayList(shownList)
 
         CenterThreadPool.run {
+            if (!currentAccount()) return@run
             try {
                 val pagenames = ArrayList<String>()
                 val cids = ArrayList<Long>()
@@ -275,7 +376,7 @@ class WatchLaterActivity : RefreshMainActivity() {
                 // 定不下来时明说，不猜第 0 条（见 VirtualCollectionStart）。
                 val startPageIndex = VirtualCollectionStart.resolveOnline(startPosition, startAid, cids)
                 if (startPageIndex < 0) {
-                    runOnUiThread {
+                    postIfCurrent {
                         MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_034))
                     }
                     return@run
@@ -290,7 +391,7 @@ class WatchLaterActivity : RefreshMainActivity() {
                 }
 
                 if (firstCid <= 0) {
-                    runOnUiThread { MsgUtil.showMsg(getString(R.string.uitext_videoquickcache_001)) }
+                    postIfCurrent { MsgUtil.showMsg(getString(R.string.uitext_videoquickcache_001)) }
                     return@run
                 }
 
@@ -314,7 +415,7 @@ class WatchLaterActivity : RefreshMainActivity() {
                 playerData.uploaderMid = videoInfo?.uploaderMid() ?: 0L
 
                 // 在主线程启动播放
-                runOnUiThread {
+                postIfCurrent {
                     try {
                         PlayerApi.startGettingUrl(playerData)
                     } catch (e: Exception) {
@@ -322,7 +423,7 @@ class WatchLaterActivity : RefreshMainActivity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { MsgUtil.err(e) }
+                postIfCurrent { MsgUtil.err(e) }
             }
         }
     }
@@ -337,32 +438,25 @@ class WatchLaterActivity : RefreshMainActivity() {
             confirmIsDanger = true
         ) {
             CenterThreadPool.run {
+                if (!currentAccount()) return@run
                 try {
                     val result = WatchLaterApi.delete(card.aid)
-                    runOnUiThread {
+                    postIfCurrent {
                         if (result == 0) {
                             MsgUtil.showMsg(UiText.of("已移除"))
                             // 已成功删除，旧 GET 即使同筛选档也可能包含此视频。作废它；若还在加载，
                             // 用删除之后发出的 GET 补齐当前档位（不能只取消，否则筛选页可能不完整）。
                             val reload = listRequests.invalidate()
-                            // shownList 是筛选后的视图、allList 是接口全集，两边都要同步删。
-                            // 删的位置要按 aid 重新找：确认框还开着的时候列表可能已经刷新/换过筛选档，
-                            // 用长按那一刻记下的下标会删错行（甚至越界）。找不到就说明这行已经没了，只清接口侧数据。
-                            val index = shownList.indexOfFirst { it.aid == card.aid }
+                            // 确认期间顺序可能已变，按 aid 删除后按最新查询重建。
                             allList.removeAll { it.aid == card.aid }
-                            if (index >= 0) {
-                                shownList.removeAt(index)
-                                adapter?.notifyItemRemoved(index)
-                                adapter?.notifyItemRangeChanged(index, shownList.size - index)
-                            }
-                            if (shownList.isEmpty()) showEmptyView()
+                            applyFilter()
                             if (reload) loadWatchLater()
                         } else {
                             MsgUtil.showMsg(UiText.fmt("移除失败，错误码：%1\$s", result))
                         }
                     }
                 } catch (e: Exception) {
-                    report(e)
+                    postIfCurrent { report(e) }
                 }
             }
         }.show()

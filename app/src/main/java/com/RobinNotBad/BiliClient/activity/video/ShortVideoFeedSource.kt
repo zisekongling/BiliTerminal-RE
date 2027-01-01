@@ -14,6 +14,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.VideoPreloadManager
 import com.RobinNotBad.BiliClient.util.WeakNetworkMonitor
+import com.RobinNotBad.BiliClient.util.WeakNetworkPolicy
 import com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoPreloadGate
 import java.io.IOException
 import java.util.Collections
@@ -257,8 +258,9 @@ class AuthorFeedSource(
     }
 
     private fun preloadNext() {
-        val allowed = VideoPreloadManager.resolveShortVideoPreloadCount(
-            preloadCount, WeakNetworkMonitor.currentQuality(), WeakNetworkMonitor.isCellular()
+        val allowed = WeakNetworkPolicy.shortVideoPreloadCount(
+            preloadCount, WeakNetworkMonitor.currentQuality(), WeakNetworkMonitor.isCellular(),
+            WeakNetworkMonitor.recentMediaKbps()
         )
         for (i in 1..allowed) preloadVideoUrl(currentIndex + i)
     }
@@ -279,7 +281,7 @@ class AuthorFeedSource(
 
     private fun resolveInternal(item: ShortVideoItem, qn: Int, publish: Boolean): ShortVideoItem? {
         if (released) return null
-        if (item.videoUrl.isNotEmpty()) return item
+        if (ShortVideoFeedApi.canReuseVideoUrl(item)) return item
         var playable = item
         if (playable.cid <= 0) {
             val cid = resolveCid(item.aid) ?: return null
@@ -291,11 +293,11 @@ class AuthorFeedSource(
         if (publish && playable !== item) {
             // 可变字段写回原实例：列表里其他引用（预加载、瘦身）看到的也是已取流状态
             item.videoUrlCandidates = playable.videoUrlCandidates
-            item.videoUrl = playable.videoUrl
             item.danmakuUrl = playable.danmakuUrl
             item.qnStrList = playable.qnStrList
             item.qnValueList = playable.qnValueList
             item.currentQuality = playable.currentQuality
+            item.videoUrl = playable.videoUrl
             // 列表槽位换成带 cid 的副本，后续 bind / 弹幕 / 换清晰度都拿到完整条目。
             // 只换引用不动数量，无需 notify；正在播的 holder 由 setupPlayer 直接拿到副本。
             mainHandler.post { replaceSlot(item.aid, playable) }

@@ -30,7 +30,7 @@
     <!-- 播放器下载路径失败提示（播放器与可选批量下载共用） -->
     <string name="fav_port_download_dir_failed">下载目录不可用，已取消</string>
 
-    <!-- 历史记录搜索（客户端过滤已加载记录） -->
+    <!-- 历史记录分页搜索 -->
     <string name="fav_port_history_search_entry">搜索记录</string>
     <string name="fav_port_history_search_active">搜索：%1$s</string>
     <string name="fav_port_history_search_dialog_title">搜索观看记录</string>
@@ -40,5 +40,13 @@
     <string name="fav_port_history_search_clear">清除搜索</string>
     <string name="fav_port_history_search_empty">没有匹配的记录</string>
     <string name="fav_port_history_search_scope">仅在本页已加载的 %1$d 条记录中搜索</string>
+    <string name="history_search_progress">搜索中 · %1$d 条</string>
+    <string name="history_search_done">搜索完成 · %1$d 条</string>
+    <string name="history_search_partial">部分结果 · %1$d 条</string>
+    <string name="history_search_pause">暂停搜索</string>
+    <string name="history_search_resume">继续搜索</string>
+    <string name="history_search_empty_loading">正在搜索更多观看记录…</string>
+    <string name="history_search_empty_partial">尚无匹配，搜索未完成。点击顶部继续搜索。</string>
+    <string name="history_search_cursor_error">历史记录游标未更新，搜索未完成，可稍后继续</string>
 
 </resources>

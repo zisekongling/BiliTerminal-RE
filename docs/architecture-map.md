@@ -318,8 +318,8 @@ Android 13 及以上在页面恢复时按开关启用 AndroidX 返回回调。�
 **表冠入口与分发（12.14 基线 + CN Wear Overlay 实验）**
 
 - `BaseActivity`、独立的 `PlayerActivity` 和 `TerminalDialog` 的弹窗在窗口入口调用 `RotaryOverlay.dispatch`。传统 View 显式使用 CN Wear Overlay 1.3.1 的输入转换：只对库识别的 OPPO 表冠分发编码器副本，副本未消费才回退原事件一次，退出时只回收副本。短视频在基类的 `onBeforeViewMotion` 接收转换后的输入。
-- `RotaryRecyclerView`、`RotaryScrollView`、`RotaryNestedScrollView` 交给 `RotaryEncoderSupport` 处理。默认让框架先滚，按实际位移补差；框架已消费但暂时没有位移时不叠加。`BaseActivity` 只在事件冒泡到 DecorView 后查找当前可见的滚动目标。
-- `RotaryEventPolicy` 负责轴值和位移计算。可选输入参数经 `OptionalFeatures` 读取，无扩展时使用中性值。图片、视频、音量和短视频仍由页面自行判断，独立播放器不继承 `BaseActivity`。
+- `BaseActivity` 先让页面处理专用操作，再由 `CrownScrollController` 路由编码器事件。默认开启，不依赖设备枚举。未消费时继续走控件和 DecorView 兜底。手动关闭适配时系统优先。
+- `CrownTuning` 直接读取表冠设置。兼容模式使用独立的手动开关键，避免旧自动判档绕过控制器。图片、视频、音量和短视频仍由页面自行判断，独立播放器不继承 `BaseActivity`。
 - 输入转换不做二次缩放。库激活时，`RotaryOverlay` 只为表冠跟踪当前目标，按列表实际滚动回调或容器 `scrollY` 的变化确认位移，最多等待 100 ms、每次至多请求一次触感。下一次滚动或触摸按下取消旧观察；不覆盖已有监听，不全局重映射点击触感。
 
 **应用内表冠采集（26.12.30）**

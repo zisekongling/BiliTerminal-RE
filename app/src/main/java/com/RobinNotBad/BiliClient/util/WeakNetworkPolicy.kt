@@ -252,6 +252,28 @@ object WeakNetworkPolicy {
         }
     }
 
+    /** 媒体吞吐尚未采样时先让主播放独占带宽，避免低延迟限速链路被误判为畅通。 */
+    fun shortVideoPreloadCount(defaultCount: Int, quality: NetworkQuality, isCellular: Boolean,
+                               recentMediaKbps: Long): Int =
+        if (recentMediaKbps < SLOW_MEDIA_KBPS) 0
+        else preloadBudget(defaultCount, quality, isCellular).shortVideoCount
+
+    /** 起播只决策一次；降档时整组丢弃旧线路，不与低档响应拼接。 */
+    internal data class ShortVideoStart(val urls: List<String>, val qn: Int)
+
+    internal fun shortVideoStart(urls: List<String>, qn: Int, quality: NetworkQuality,
+                                 recentMediaKbps: Long): ShortVideoStart {
+        val reuse = canReuseShortVideoQuality(qn, quality, recentMediaKbps)
+        val target = if (qn > 0) capShortVideoQuality(qn, quality, recentMediaKbps) else -1
+        return ShortVideoStart(if (reuse) urls else emptyList(), target)
+    }
+
+    /** 预取完成到实际播放之间网络可能变化，弱网时未知画质也需重新取流。 */
+    fun canReuseShortVideoQuality(qn: Int, quality: NetworkQuality, recentMediaKbps: Long): Boolean {
+        if (qn <= 0) return quality == NetworkQuality.GOOD && recentMediaKbps !in 0 until SLOW_MEDIA_KBPS
+        return qn == capShortVideoQuality(qn, quality, recentMediaKbps)
+    }
+
     /**
      * 弱网下短视频清晰度封顶（qn：16=360P，32=480P）。
      *
@@ -266,8 +288,8 @@ object WeakNetworkPolicy {
         if (qn <= 0) return qn
         return when {
             quality == NetworkQuality.OFFLINE -> minOf(qn, 16)
-            quality == NetworkQuality.SLOW && recentMediaKbps in 0..CRITICAL_MEDIA_KBPS -> minOf(qn, 16)
-            quality == NetworkQuality.SLOW -> minOf(qn, 32)
+            recentMediaKbps in 0..CRITICAL_MEDIA_KBPS -> minOf(qn, 16)
+            quality == NetworkQuality.SLOW || recentMediaKbps in 0 until SLOW_MEDIA_KBPS -> minOf(qn, 32)
             else -> qn
         }
     }

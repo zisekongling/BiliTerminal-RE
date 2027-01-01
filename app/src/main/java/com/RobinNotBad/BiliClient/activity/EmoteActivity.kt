@@ -30,12 +30,15 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.bumptech.glide.Glide
+import com.bumptech.glide.request.target.CustomTarget
+import com.bumptech.glide.request.transition.Transition
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayout.OnTabSelectedListener
 import androidx.appcompat.widget.TooltipCompat
 
 class EmoteActivity : BaseActivity() {
+
+    private var iconRequests: EmoteIconRequests<CustomTarget<Drawable>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +66,7 @@ class EmoteActivity : BaseActivity() {
                 // business=im（私信）面板不一定对网页 Cookie 开放：空包/非 0 码时由 API 层回落到 reply
                 val packages = EmoteApi.getEmotesWithFallback(from)
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     loading.visibility = View.GONE
                     if (packages.isEmpty()) {
                         // 面板为空时不要拿 null 去建 adapter（原实现会在这里 NPE）
@@ -94,53 +98,57 @@ class EmoteActivity : BaseActivity() {
                     tabLayout.tabIconTint = null
                     // 表情分类页签：玻璃轨道 + 选中格子的主色胶囊（设计稿 E 方案）
                     SegmentedBarStyle.styleTabs(tabLayout)
-                    val count = tabLayout.tabCount
-
-                    CenterThreadPool.run {
-                        for (i in 0 until count) {
-                            val finalI = i
-
-                            runOnUiThread {
-                                tabLayout.getTabAt(finalI)!!.text = packages[finalI].text
-                                if (finalI != 0)
-                                    tabLayout.getTabAt(finalI)!!.tabLabelVisibility = TabLayout.TAB_LABEL_VISIBILITY_UNLABELED
-                            }
-
-                            try {
-                                // 后台线程同步取图标：不绑 Activity 生命周期，页面销毁也不会抛 destroyed activity
-                                val drawable: Drawable = GlideUtil.with(tabLayout).asDrawable()
-                                    .transition(GlideUtil.getTransitionOptions())
-                                    .load(packages[finalI].url)
-                                    .submit().get()
-                                runOnUiThread {
-                                    val tab = tabLayout.getTabAt(finalI) ?: return@runOnUiThread
-                                    tab.setIcon(drawable)
-                                    if (finalI != tabLayout.selectedTabPosition)
-                                        tab.tabLabelVisibility = TabLayout.TAB_LABEL_VISIBILITY_UNLABELED
-                                }
-                            } catch (e: java.util.concurrent.ExecutionException) {
-                                // 页签文字已就绪，单个图标加载失败时仅记日志降级，不再弹窗打断操作（QQ#49）
-                                Logu.w("EmoteActivity", "加载表情列表图标失败：" + e.message)
-                                restoreTabLabel(tabLayout, finalI)
-                            } catch (e: InterruptedException) {
-                                Thread.currentThread().interrupt()
-                                restoreTabLabel(tabLayout, finalI)
-                            }
-                        }
-                    }
+                    loadTabIcons(tabLayout, packages)
                 }
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
             } catch (e: Exception) {
-                runOnUiThread { MsgUtil.err(e) }
+                runOnUiThread { if (!isFinishing && !isDestroyed) MsgUtil.err(e) }
             }
         }
     }
 
-    /** 图标加载失败或线程被中断时，把仍未拿到图标的页签恢复为显示文字。 */
-    private fun restoreTabLabel(tabLayout: TabLayout, index: Int) {
-        runOnUiThread {
-            val tab = tabLayout.getTabAt(index) ?: return@runOnUiThread
-            if (tab.icon == null) tab.tabLabelVisibility = TabLayout.TAB_LABEL_VISIBILITY_LABELED
+    private fun loadTabIcons(layout: TabLayout, packages: List<EmotePackage>) {
+        // 在主线程取得跟随页面的请求管理器。图标仅用于页签，按栏高限制解码尺寸。
+        val manager = GlideUtil.with(layout)
+        val requests = EmoteIconRequests<CustomTarget<Drawable>> { manager.clear(it) }
+        iconRequests = requests
+        val size = resources.getDimensionPixelSize(R.dimen.segmented_bar_min)
+        packages.forEachIndexed { index, pack ->
+            val tab = layout.getTabAt(index) ?: return@forEachIndexed
+            tab.text = pack.text
+            val target = object : CustomTarget<Drawable>(size, size) {
+                override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
+                    if (requests.closed || isFinishing || isDestroyed || layout.getTabAt(index) !== tab) return
+                    tab.setIcon(resource)
+                    if (index != layout.selectedTabPosition)
+                        tab.tabLabelVisibility = TabLayout.TAB_LABEL_VISIBILITY_UNLABELED
+                }
+
+                override fun onLoadCleared(placeholder: Drawable?) {
+                    // Glide 回收前先解除显示引用，不能让页签继续绘制已回池的位图。
+                    if (layout.getTabAt(index) !== tab) return
+                    tab.setIcon(null)
+                    tab.tabLabelVisibility = TabLayout.TAB_LABEL_VISIBILITY_LABELED
+                }
+
+                override fun onLoadFailed(errorDrawable: Drawable?) {
+                    onLoadCleared(null)
+                    Logu.w("EmoteActivity", "加载表情列表图标失败")
+                }
+            }
+            try {
+                requests.start(target) { manager.asDrawable().load(pack.url).into(it) }
+            } catch (e: RuntimeException) {
+                Logu.w("EmoteActivity", "启动表情列表图标请求失败")
+            }
         }
+    }
+
+    override fun onDestroy() {
+        iconRequests?.close()
+        iconRequests = null
+        super.onDestroy()
     }
 
     class PagerAdapter(

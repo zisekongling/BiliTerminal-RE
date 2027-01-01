@@ -30,6 +30,7 @@ import androidx.annotation.StringRes
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.api.DanmakuApi
+import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoDoubleTapPolicy
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoNewUi
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -198,6 +199,9 @@ class ShortVideoPagerAdapter(
         return activeHolder?.isPlaying() == true
     }
 
+    // 原生缓冲中 isPlaying 可能为假，但切回前台仍应续播。
+    fun wantsPlayback(): Boolean = activeHolder?.wantsPlayback() == true
+
     fun releaseAll() {
         holders.values.forEach { it.releasePlayer() }
         holders.clear()
@@ -310,10 +314,9 @@ class ShortVideoPagerAdapter(
         private var playerReady = false
         /** 弱网停滞看门狗：IJK 在半死连接下既不 onError 也不 onCompletion，必须靠位置推进判定。 */
         private var prepareWatchdogJob: Job? = null
-        private var stallLastPosition = -1
-        private var stallLastAdvanceMs = 0L
-        private var stallAutoRecoveries = 0
-        private var stallRetryMs = 0L
+        private val watchdog = ShortVideoWatchdog()
+        private var stallJob: Job? = null
+        private var paused = false
         /**
          * 反馈 #454：当前这条视频是否已经因硬解起播失败回退过一次软解。
          *
@@ -642,7 +645,15 @@ class ShortVideoPagerAdapter(
                 }
 
                 override fun onDoubleTap(e: MotionEvent): Boolean {
-                    togglePlayPause()
+                    // 反馈 #909：放大后双击先复原缩放；未放大时才暂停/继续。
+                    // 短视频默认优先复原（普通播放器默认不恢复，显式关掉该开关后短视频也暂停/继续）。
+                    val restoreFirst = SharedPreferencesUtil.getBoolean(
+                        SettingsKeys.PLAYER_DOUBLETAP_RESTORE_SCREEN, true
+                    )
+                    when (ShortVideoDoubleTapPolicy.resolve(restoreFirst, currentScale, minScale)) {
+                        ShortVideoDoubleTapPolicy.Action.RESET_ZOOM -> resetZoom()
+                        ShortVideoDoubleTapPolicy.Action.TOGGLE_PLAY_PAUSE -> togglePlayPause()
+                    }
                     return true
                 }
 
@@ -979,7 +990,7 @@ class ShortVideoPagerAdapter(
         internal fun togglePlayPause() {
             if (startFailed) {
                 retryPlaybackManually()
-            } else if (playerBridge.isPlaying) {
+            } else if (playerBridge.state.value.isPlaying) {
                 pause()
             } else {
                 resume()
@@ -991,7 +1002,7 @@ class ShortVideoPagerAdapter(
                 retryPlaybackManually()
                 return
             }
-            if (isPlaying) {
+            if (playerBridge.state.value.isPlaying) {
                 pause()
             } else {
                 if (videoNow >= videoAll - 250) {
@@ -1243,6 +1254,17 @@ class ShortVideoPagerAdapter(
             return sum / event.pointerCount.coerceAtLeast(1)
         }
 
+        /** 只复位缩放与位移并释放翻页锁，保留手动旋转画面角度（反馈 #909）。 */
+        private fun resetZoom() {
+            currentScale = minScale
+            translateX = 0f
+            translateY = 0f
+            panning = false
+            singlePanning = false
+            applyScale()
+            updateSwipeLock()
+        }
+
         /** 画面回到原始比例、居中（holder 复用换条目时调用）。 */
         private fun resetScale() {
             currentScale = minScale
@@ -1422,7 +1444,7 @@ class ShortVideoPagerAdapter(
         }
 
         /** All writes to the active holder are main-thread-owned and generation checked. */
-        private fun resolvePlaybackSource(item: ShortVideoItem, fresh: Boolean) {
+        private fun resolvePlaybackSource(item: ShortVideoItem, fresh: Boolean, initialQn: Int? = null) {
             if (sourceLoading) return
             sourceLoading = true
             sourceRefreshPending = fresh
@@ -1432,7 +1454,7 @@ class ShortVideoPagerAdapter(
             playIcon.visibility = View.GONE
             val generation = feedRelay.generation
             val rawRequestedQn = item.currentQuality.takeIf { it > 0 } ?: -1
-            val requestedQn = if (rawRequestedQn > 0) {
+            val requestedQn = initialQn ?: if (rawRequestedQn > 0) {
                 WeakNetworkPolicy.capShortVideoQuality(
                     qn = rawRequestedQn,
                     quality = WeakNetworkMonitor.currentQuality(),
@@ -1499,35 +1521,62 @@ class ShortVideoPagerAdapter(
             prepareWatchdogJob = null
         }
 
-        /** 重置停滞位置基准（seek、重播、恢复播放时调用），不清空自动恢复预算。 */
-        private fun resetStallBaseline() {
-            stallLastPosition = -1
-            stallLastAdvanceMs = SystemClock.elapsedRealtime()
+        private fun resetStallBaseline() = watchdog.resetBaseline()
+
+        private fun stopMonitoring() {
+            stallJob?.cancel()
+            stallJob = null
+            cancelPrepareWatchdog()
+            resetStallBaseline()
         }
 
-        /** 换条目/释放时清空看门狗预算；自动恢复路径不调它，否则预算永远耗不完。 */
         private fun resetWatchdog() {
-            cancelPrepareWatchdog()
-            stallLastPosition = -1
-            stallLastAdvanceMs = 0L
-            stallAutoRecoveries = 0
-            stallRetryMs = 0L
+            stopMonitoring()
+            watchdog.reset()
+        }
+
+        private fun startMonitoredPlayback() {
+            if (!isActive || paused) return
+            if (stallJob?.isActive == true && playerBridge.state.value.isPlaying) return
+            stallJob?.cancel()
+            playerBridge.start()
+            // 由实际播放器的拆除/暂停取消。仅切画质请求也会推进 relay 代数，
+            // 请求失败、继续使用原播放器时仍需监测。
+            stallJob = playerScope.launch {
+                val pos = watchdog.awaitStall(
+                    now = SystemClock::elapsedRealtime,
+                    position = {
+                        if (!this@PageHolder.isActive || paused || !isPrepared || sourceLoading ||
+                            startFailed || isSeeking || newUi?.isScrubbing == true
+                        ) null else watchdog.samplePosition(playerBridge.state.value)
+                    },
+                    weak = { WeakNetworkMonitor.isWeakOrOffline() }
+                )
+                handleTimeout("stall@${pos}ms")
+            }
+        }
+
+        private fun handleTimeout(reason: String) {
+            if (!isActive || paused || sourceLoading || startFailed) return
+            if (watchdog.reserve(SystemClock.elapsedRealtime())) {
+                recoverPlayback(reason)
+            } else {
+                // 自动恢复已用尽，交还明确的手动重试入口。
+                dropPlaybackForRetry()
+                showRetryableFailure()
+            }
         }
 
         /** 起播准备超时兜底：代理等上游首字节时 IJK 的 timeout 管不到回环，必须这边给上限。 */
         private fun startPrepareWatchdog(generation: Long) {
             cancelPrepareWatchdog()
+            if (paused || !isActive) return
             prepareWatchdogJob = playerScope.launch {
                 delay(prepareTimeoutMs())
-                if (generation != feedRelay.generation || !isActive || isPrepared || startFailed || sourceLoading) {
+                if (generation != feedRelay.generation || !this@PageHolder.isActive || isPrepared || startFailed || sourceLoading) {
                     return@launch
                 }
-                if (stallAutoRecoveries >= MAX_AUTO_RECOVERIES) return@launch
-                stallAutoRecoveries++
-                stallRetryMs = SystemClock.elapsedRealtime()
-                stallLastPosition = -1
-                stallLastAdvanceMs = stallRetryMs
-                recoverPlayback("prepare timeout")
+                handleTimeout("prepare timeout")
             }
         }
 
@@ -1555,6 +1604,8 @@ class ShortVideoPagerAdapter(
             val item = currentItem ?: return
             if (!isActive || sourceLoading || !startFailed) return
             dropPlaybackForRetry()
+            paused = false
+            watchdog.reset()
             startupRecovery.beginManualRefresh()
             codecFallbackTried = false
             refreshPlaybackSource(item)
@@ -1562,7 +1613,7 @@ class ShortVideoPagerAdapter(
 
         /** Retire only the failed native player, not the item, active page or UI settings. */
         private fun dropPlaybackForRetry(nativePrepareFailed: Boolean = false) {
-            cancelPrepareWatchdog()
+            stopMonitoring()
             feedRelay.close()
             sourceLoading = false
             sourceRefreshPending = false
@@ -1607,9 +1658,12 @@ class ShortVideoPagerAdapter(
         fun setupPlayer() {
             val item = currentItem ?: return
             if (sourceLoading || playerReady || startFailed) return
-            val urls = startupRecovery.remaining(candidates(item))
-            if (urls.isNotEmpty()) initPlayer(item, urls)
-            else resolvePlaybackSource(item, fresh = false)
+            val start = WeakNetworkPolicy.shortVideoStart(
+                startupRecovery.remaining(candidates(item)), item.currentQuality,
+                WeakNetworkMonitor.currentQuality(), WeakNetworkMonitor.recentMediaKbps()
+            )
+            if (start.urls.isNotEmpty()) initPlayer(item, start.urls)
+            else resolvePlaybackSource(item, fresh = false, initialQn = start.qn)
         }
 
         /** 当前播放进度（毫秒）；「只看 TA」续播保存位置用。播放器没起来时返回 0。 */
@@ -1689,6 +1743,7 @@ class ShortVideoPagerAdapter(
                 if (newUi == null) applyRoundInsets()
 
                 playerBridge.setOnFirstFrame {
+                    if (!renderedFrame) resetStallBaseline()
                     renderedFrame = true
                     if (isActive && boundPosition >= 0) onPlaybackFirstFrame?.invoke(boundPosition)
                     // 弹幕等首帧之后再过一会儿加载：DFM 建线程、解析分段、建绘制缓存和首屏绘制
@@ -1698,8 +1753,7 @@ class ShortVideoPagerAdapter(
                 playerBridge.setOnPrepared {
                     isPrepared = true
                     cancelPrepareWatchdog()
-                    stallLastPosition = -1
-                    stallLastAdvanceMs = SystemClock.elapsedRealtime()
+                    resetStallBaseline()
                     // prepare 完成时还没有 surface（页面还没上屏，或 surface 已被摘掉）：
                     // 等它真的挂上来时要强制出一帧，否则 mediacodec 没有输出目标，起来就是黑的
                     if (textureSurface == null) needsRepaint = true
@@ -1738,10 +1792,10 @@ class ShortVideoPagerAdapter(
                     }
 
                     // 只有当前页面活跃时才自动播放，防止弱网延迟准备导致两个视频同时播放
-                    if (isActive) {
+                    if (isActive && !paused) {
                         fun startPreparedNow() {
                             reapplyVolumeGain()
-                            playerBridge.start()
+                            startMonitoredPlayback()
                             isPlaying = true
                             buttonVideo?.setImageResource(R.drawable.btn_player_pause)
                             playIcon.visibility = View.GONE
@@ -1750,7 +1804,7 @@ class ShortVideoPagerAdapter(
                             danmakuManager?.resume()
                         }
                         val intercepted = activity.interceptSpeakerWarnIfNeeded(gainToSend()) {
-                            if (isActive && isPrepared) startPreparedNow()
+                            if (isActive && isPrepared && !paused) startPreparedNow()
                         }
                         if (!intercepted) {
                             startPreparedNow()
@@ -1776,6 +1830,7 @@ class ShortVideoPagerAdapter(
                 }
 
                 playerBridge.setOnCompletion {
+                    stopMonitoring()
                     // 不再循环当前条：交给 Activity 决定「切下一条 / 相关推荐续接 / 停下」
                     // （旧实现是 seekTo(0) 无限循环同一条，与手机版行为不一致）
                     isPlaying = false
@@ -1883,6 +1938,7 @@ class ShortVideoPagerAdapter(
             // 起播瞬间的 seek 会清解码器、多等一个关键帧，反而卡一下；直接挂上 surface 起播即可。
             if (target > 0L || renderedFrame) {
                 try {
+                    resetStallBaseline()
                     playerBridge.seekTo(target)
                     danmakuManager?.seekTo(target)
                 } catch (e: Exception) {
@@ -2094,26 +2150,6 @@ class ShortVideoPagerAdapter(
                             }
                         }
                     }
-                    // 弱网停滞看门狗：半死连接下 IJK 既不 onError 也不 onCompletion，
-                    // 只有位置长时间不前进才能识别出「定在首帧/剧烈卡顿」并自动换源。
-                    if (isPrepared && isActive && !startFailed && !sourceLoading && !isSeeking &&
-                        (isPlaying || st.isBuffering)) {
-                        val now = SystemClock.elapsedRealtime()
-                        val pos = st.currentPosition.toInt()
-                        if (stallLastPosition < 0 || pos > stallLastPosition + 200) {
-                            stallLastPosition = pos
-                            stallLastAdvanceMs = now
-                            if (now - stallRetryMs >= STALL_RECOVERED_MS) stallAutoRecoveries = 0
-                        } else if (stallAutoRecoveries < MAX_AUTO_RECOVERIES &&
-                            now - stallLastAdvanceMs >= stallTimeoutMs() &&
-                            now - stallRetryMs >= RECOVERY_COOLDOWN_MS) {
-                            stallAutoRecoveries++
-                            stallRetryMs = now
-                            stallLastPosition = -1
-                            stallLastAdvanceMs = now
-                            recoverPlayback("stall@${pos}ms")
-                        }
-                    }
                     // 尺寸晚到 / 中途变化（旋转信息后到、换分辨率、onPrepared 时为 0）：
                     // 把 state 当唯一数据源，真正变化时重摆画面。这是「画面被拉伸铺满整屏」
                     // 的兜底 —— 以前 state 里的尺寸更新没有任何消费者。
@@ -2236,7 +2272,7 @@ class ShortVideoPagerAdapter(
         }
 
         fun play() {
-            if (activity.speakerWarnPending) return
+            if (activity.speakerWarnPending || paused || !isActive) return
             // 还没 prepare 时 `start()` 是空操作，但以前这里仍把 isPlaying 标成 true：
             // 它是「保持亮屏」的判据，于是取流 / prepare 失败或还没完成时窗口会一直挂着
             // KEEP_SCREEN_ON。真正起播交给 onPrepared 的 isActive 分支。
@@ -2247,7 +2283,7 @@ class ShortVideoPagerAdapter(
             // 起播前把画面通道再确认一次：回滑回来时 surface 可能刚被摘掉或还没挂上，
             // 直接 start() 只会播出声音、画面停在黑帧（反馈 #167）
             ensureSurfaceReady()
-            playerBridge.start()
+            startMonitoredPlayback()
             // 每次真正开始出声都补发一次增益：setVolume 打在没有播放器实例时是空操作（#373）
             reapplyVolumeGain()
             isPlaying = true
@@ -2258,6 +2294,8 @@ class ShortVideoPagerAdapter(
         }
 
         fun pause() {
+            paused = true
+            stopMonitoring()
             try {
                 playerBridge.pause()
             } catch (e: Exception) {
@@ -2279,7 +2317,9 @@ class ShortVideoPagerAdapter(
         }
 
         fun resume() {
-            if (activity.speakerWarnPending) return
+            if (activity.speakerWarnPending || !isActive) return
+            paused = false
+            if (playerReady && !isPrepared && !startFailed) startPrepareWatchdog(feedRelay.generation)
             if (isPrepared) {
                 // 手动点播放 / 回前台续播：surface 可能还没挂回来，先补好通道再 start，
                 // 否则只有声音没有画面（反馈 #167）
@@ -2290,7 +2330,7 @@ class ShortVideoPagerAdapter(
                     danmakuManager?.seekTo(0)
                 }
                 resetStallBaseline()
-                playerBridge.start()
+                startMonitoredPlayback()
                 // 回滑回来 / 回前台续播也补发一次：播放器可能在这期间被重建过，增益会是满格（#373）
                 reapplyVolumeGain()
                 isPlaying = true
@@ -2318,9 +2358,11 @@ class ShortVideoPagerAdapter(
                 }
                 sourceRefreshPending = false
             }
+            if (active && !isActive) paused = false
             isActive = active
             if (!active) cancelBarTimeout()
             if (active && newUi == null) renderBars(activity.isBottomControlVisible)
+            if (active && paused) return
             if (active) {
                 if (playerReady && !isPrepared && !startFailed) startPrepareWatchdog(feedRelay.generation)
                 // 回滑回到这一页：它的 surface 可能已经随页面 detach 被摘掉，
@@ -2328,7 +2370,7 @@ class ShortVideoPagerAdapter(
                 ensureSurfaceReady()
                 if (isPrepared && !isPlaying && !activity.speakerWarnPending) {
                     resetStallBaseline()
-                    playerBridge.start()
+                    startMonitoredPlayback()
                     reapplyVolumeGain()
                     isPlaying = true
                     buttonVideo?.setImageResource(R.drawable.btn_player_pause)
@@ -2336,8 +2378,9 @@ class ShortVideoPagerAdapter(
                     danmakuManager?.resume()
                 }
             } else {
-                cancelPrepareWatchdog()
-                if (isPlaying) {
+                stopMonitoring()
+                isSeeking = false
+                if (isPlaying || playerBridge.state.value.isPlaying) {
                     playerBridge.pause()
                     isPlaying = false
                     buttonVideo?.setImageResource(R.drawable.btn_player_play)
@@ -2348,12 +2391,17 @@ class ShortVideoPagerAdapter(
             newUi?.syncPlayback()
         }
 
+        fun wantsPlayback(): Boolean = isActive && !paused && !startFailed &&
+            (sourceLoading || (playerReady && !isPrepared) || playerBridge.state.value.isPlaying)
+
         fun isPlaying(): Boolean {
             return isPlaying
         }
 
         fun releasePlayer() {
             resetWatchdog()
+            paused = false
+            isSeeking = false
             currentItem = null
             boundItem = null
             sourceLoading = false
@@ -2432,25 +2480,8 @@ class ShortVideoPagerAdapter(
         /** 弱网起播超时：几十 KB/s 下首段与首字节都要等，不能按正常网速掐断慢速下载。 */
         private const val PREPARE_TIMEOUT_WEAK_MS = 35_000L
 
-        /** 播放中位置停滞多久判为卡死：短视频比长视频(30s)更早介入。 */
-        private const val STALL_TIMEOUT_MS = 12_000L
-
-        /** 弱网位置停滞超时：带宽低于码率时位置前进很慢，放宽以免误杀。 */
-        private const val STALL_TIMEOUT_WEAK_MS = 25_000L
-
         private fun prepareTimeoutMs(): Long =
             if (WeakNetworkMonitor.isWeakOrOffline()) PREPARE_TIMEOUT_WEAK_MS else PREPARE_TIMEOUT_MS
 
-        private fun stallTimeoutMs(): Long =
-            if (WeakNetworkMonitor.isWeakOrOffline()) STALL_TIMEOUT_WEAK_MS else STALL_TIMEOUT_MS
-
-        /** 两次自动恢复的最小间隔，避免换源也慢时反复重建播放器。 */
-        private const val RECOVERY_COOLDOWN_MS = 8_000L
-
-        /** 单条视频最多自动恢复几次；真正播起来一段后预算归还。 */
-        private const val MAX_AUTO_RECOVERIES = 2
-
-        /** 位置连续前进超过该时长即认定恢复成功，清零自动恢复预算。 */
-        private const val STALL_RECOVERED_MS = 5_000L
     }
 }

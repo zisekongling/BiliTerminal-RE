@@ -11,9 +11,13 @@ import android.widget.ScrollView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.adapter.ReplyAdapter
+import com.RobinNotBad.BiliClient.api.ReplyApi
+import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.activity.settings.GROUP_ROUND_ADAPT
 import com.RobinNotBad.BiliClient.activity.settings.SettingGroupActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
@@ -146,6 +150,101 @@ class RoundListSwitchDeviceTest {
             scene.onActivity { activity ->
                 val cards = activity.findViewById<ViewGroup>(R.id.settings_container)
                 assertTrue((0 until cards.childCount).any { cards.getChildAt(it).scaleY < 0.99f })
+            }
+        }
+    }
+
+    /**
+     * 反馈 #928：点赞走 `notifyItemChanged`，RecyclerView 默认 change 动画会另建一个
+     * ViewHolder 交叉淡入，圆屏列表再把同位置两行一起写变换并算进行距，于是“抽搐 + 两条评论”。
+     * 开启圆屏列表后参与列表必须关掉 change 动画；关闭时保持默认，不误伤别的页面。
+     */
+    @Test fun listEffectDisablesChangeAnimationsOnParticipatingLists() = withPrefs {
+        for (list in listOf(false, true)) {
+            assertTrue(prefs.edit().putBoolean(roundKey, false).putBoolean(listKey, list).commit())
+            ActivityScenario.launch(TodoListActivity::class.java).use { scene ->
+                val deadline = SystemClock.uptimeMillis() + 5000
+                var ready = false
+                while (!ready && SystemClock.uptimeMillis() < deadline) {
+                    inst.waitForIdleSync()
+                    scene.onActivity { ready = it.findViewById<View>(R.id.scrollView) != null }
+                }
+                assertTrue(ready)
+                scene.onActivity { activity ->
+                    activity.setContentView(R.layout.activity_simple_main_refresh)
+                    val rv = activity.findViewById<RecyclerView>(R.id.recyclerView)
+                    rv.layoutManager = LinearLayoutManager(activity)
+                    rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                        override fun getItemCount() = 60
+                        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
+                        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
+                            object : RecyclerView.ViewHolder(View(activity).apply {
+                                layoutParams = RecyclerView.LayoutParams(-1,
+                                    (32 * activity.resources.displayMetrics.density).toInt().coerceAtLeast(1))
+                            }) {}
+                    }
+                    activity.setRound()
+                }
+                inst.waitForIdleSync()
+                scene.onActivity { activity ->
+                    val rv = activity.findViewById<RecyclerView>(R.id.recyclerView)
+                    val animator = rv.itemAnimator as? SimpleItemAnimator
+                    assertNotNull("列表应保留 ItemAnimator 以承载增删动画", animator)
+                    assertEquals(
+                        "change 动画只应随圆屏列表开启而关闭：list=$list",
+                        !list,
+                        animator!!.supportsChangeAnimations
+                    )
+                    assertTrue("测试列表应有子项", rv.childCount > 0)
+                    val holder = rv.getChildViewHolder(rv.getChildAt(0))
+                    assertEquals(
+                        "单条刷新应复用原 holder（不产生幽灵行）：list=$list",
+                        !list,
+                        animator.canReuseUpdatedViewHolder(holder, emptyList())
+                    )
+                }
+            }
+        }
+    }
+
+    /** 评论适配器自身必须兜底关闭 change 动画，不依赖圆屏列表开关。 */
+    @Test fun replyAdapterAlwaysDisablesChangeAnimations() = withPrefs {
+        for (list in listOf(false, true)) {
+            assertTrue(prefs.edit().putBoolean(roundKey, false).putBoolean(listKey, list).commit())
+            ActivityScenario.launch(TodoListActivity::class.java).use { scene ->
+                val deadline = SystemClock.uptimeMillis() + 5000
+                var ready = false
+                while (!ready && SystemClock.uptimeMillis() < deadline) {
+                    inst.waitForIdleSync()
+                    scene.onActivity { ready = it.findViewById<View>(R.id.scrollView) != null }
+                }
+                assertTrue(ready)
+                scene.onActivity { activity ->
+                    activity.setContentView(R.layout.activity_simple_main_refresh)
+                    val rv = activity.findViewById<RecyclerView>(R.id.recyclerView)
+                    rv.layoutManager = LinearLayoutManager(activity)
+                    rv.adapter = ReplyAdapter(
+                        activity,
+                        ArrayList<Reply>(),
+                        1L,
+                        0L,
+                        0L,
+                        ReplyApi.REPLY_TYPE_VIDEO,
+                        2,
+                        ReplyApi.REPLY_TYPE_VIDEO
+                    )
+                    activity.setRound()
+                }
+                inst.waitForIdleSync()
+                scene.onActivity { activity ->
+                    val rv = activity.findViewById<RecyclerView>(R.id.recyclerView)
+                    val animator = rv.itemAnimator as? SimpleItemAnimator
+                    assertNotNull(animator)
+                    assertFalse(
+                        "ReplyAdapter 不应做 change 交叉淡入：list=$list",
+                        animator!!.supportsChangeAnimations
+                    )
+                }
             }
         }
     }
