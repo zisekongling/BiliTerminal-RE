@@ -38,6 +38,7 @@ internal class PlayerSubtitleController(
     private var selectedIndex = -1
     @Volatile private var timingOffset = 0f
     @Volatile private var userOff = false
+    private var aiOnlyHintShown = false
 
     val isEnabled: Boolean
         get() = timeline.hasTrack && !userOff
@@ -76,24 +77,41 @@ internal class PlayerSubtitleController(
         }
     }
 
+    /** 仅 AI 字幕被自动弹框开关跳过时提示一次，告诉用户还能点字幕按钮手动选。 */
+    private fun notifyAiOnlySubtitleHint(generation: Int) {
+        if (aiOnlyHintShown) return
+        aiOnlyHintShown = true
+        activity.runOnUiThread {
+            if (generation != sourceGeneration || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            MsgUtil.showMsg(activity.getString(R.string.msg_subtitle_ai_only_hint))
+        }
+    }
+
     /** 调用者持 sourceLock。在线状态与请求令牌在排队前捕获。 */
     private fun queueSubtitle(link: SubtitleLink, generation: Int, online: Boolean) {
         val url = link.url
         if (url.isNullOrEmpty() || generation != sourceGeneration || userOff) return
         val token = timeline.beginLoad()
         CenterThreadPool.run {
-            try {
-                val loaded = if (online) PlayerApi.getSubtitle(url) else PlayerApi.getSubtitle(File(url))
-                if (timeline.finishLoad(token, loaded)) {
-                    activity.runOnUiThread {
-                        if (generation == sourceGeneration && isEnabled) {
-                            subtitleButton().setImageResource(R.drawable.icon_player_cc_on)
+            var lastError: Exception? = null
+            // 字幕 JSON 是一次独立 HTTPS 请求，偶发失败很常见；重试一次再报错，避免偶发漏字幕。
+            for (attempt in 1..2) {
+                if (generation != sourceGeneration || userOff) return@run
+                try {
+                    val loaded = if (online) PlayerApi.getSubtitle(url) else PlayerApi.getSubtitle(File(url))
+                    if (timeline.finishLoad(token, loaded)) {
+                        activity.runOnUiThread {
+                            if (generation == sourceGeneration && isEnabled) {
+                                subtitleButton().setImageResource(R.drawable.icon_player_cc_on)
+                            }
                         }
                     }
+                    return@run
+                } catch (e: Exception) {
+                    lastError = e
                 }
-            } catch (e: Exception) {
-                if (generation == sourceGeneration) MsgUtil.err(e)
             }
+            if (generation == sourceGeneration) lastError?.let { MsgUtil.err(it) }
         }
     }
 
@@ -226,7 +244,12 @@ internal class PlayerSubtitleController(
 
             val aiNotOnly = links.size > 2 || (links.size == 2 && !links[0].isAI)
             val aiAllowed = fromBtn || SharedPreferencesUtil.getBoolean("player_subtitle_ai_allowed", false)
-            if (!aiNotOnly && !aiAllowed) return
+            if (!aiNotOnly && !aiAllowed) {
+                // 反馈 #909：自动弹框被「仅AI字幕」抑制时不能静默什么都不做，
+                // 否则只有 AI 字幕的视频看起来就是「有时候不显示字幕」。
+                notifyAiOnlySubtitleHint(generation)
+                return
+            }
             activity.runOnUiThread {
                 val selection = synchronized(sourceLock) {
                     if (generation != sourceGeneration ||

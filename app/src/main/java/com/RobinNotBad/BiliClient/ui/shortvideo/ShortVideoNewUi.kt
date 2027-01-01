@@ -1536,7 +1536,7 @@ class ShortVideoNewUi(
         panelContent.removeAllViews()
         panelContent.addView(text(UiText.of(
             "单击：进出沉浸（显隐全部常驻层）\n" +
-                "双击：暂停 / 继续\n" +
+                "双击：放大后复原画面；未放大时暂停 / 继续\n" +
                 "按住：3 倍速，松手还原（放大时不生效）\n" +
                 "上下滑 / 表冠：换条\n" +
                 "双指：缩放；放大后单指 / 双指拖动画面\n" +
