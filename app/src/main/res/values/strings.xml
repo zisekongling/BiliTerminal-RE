@@ -7,6 +7,7 @@
     <string name="about_dev_qianawa">"很懒，很忙，很累（  "</string>
     <string name="about_dev_kuinone_desc">Kuinone可能是迄今为止唯一一个符合RESTful API规范的苯醌</string>
     <string name="about_dev_steve1623_desc">在成为任何角色之前，先好好成为你自己</string>
+    <string name="about_dev_yueqianxinxu_desc">愿此行，创死烧鸡</string>
     <!-- 测试员：写在开发者卡最末一列（列名 + 各自的小字） -->
     <string name="about_tester">测试员</string>
     <string name="about_tester_xiaofu_desc">平凡之人当有过人之处</string>

@@ -56,6 +56,7 @@ class AboutActivity : BaseActivity() {
             Developer("千awa", "", R.mipmap.avatar_qianawa, 1786791133L, R.string.about_dev_qianawa),
             Developer("Kuinone", "", R.mipmap.avatar_kuinone, 475731079L, R.string.about_dev_kuinone_desc),
             Developer("Steve1623", "", R.mipmap.avatar_steve1623, 3493088974605157L, R.string.about_dev_steve1623_desc),
+            Developer("跃迁信绪", "", R.mipmap.avatar_yueqianxinxu, 3493286641666133L, R.string.about_dev_yueqianxinxu_desc),
         )
 
         /** 主要开发者。 */
