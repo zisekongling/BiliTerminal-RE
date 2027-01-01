@@ -79,7 +79,7 @@ class SearchBarRoundDeviceTest {
     @Test fun changingKeywordImmediatelyDismissesPreviousSuggestions() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("cleanTestDevice") == "yes")
         val round = InstrumentationRegistry.getArguments().getString("watchShape") == "round"
-        withFixture(round, UiStyle.M3) {
+        withFixture(round, UiStyle.M3, glass = false) {
             assertTrue(SharedPreferencesUtil.getSharedPreferences().edit()
                 .putBoolean(SettingsKeys.SEARCH_SUGGESTIONS_ENABLE, true).commit())
             ActivityScenario.launch(SearchActivity::class.java).use { scene ->
@@ -104,7 +104,7 @@ class SearchBarRoundDeviceTest {
     @Test fun savedHistoryStaysVisibleAndCanBeReopened() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("cleanTestDevice") == "yes")
         val round = InstrumentationRegistry.getArguments().getString("watchShape") == "round"
-        withFixture(round, UiStyle.M3) {
+        withFixture(round, UiStyle.M3, glass = false) {
             val prefs = SharedPreferencesUtil.getSharedPreferences()
             val oldEnabled = prefs.all[SettingsKeys.SEARCH_HISTORY_ENABLE] as? Boolean
             val oldHistory = prefs.all[SharedPreferencesUtil.search_history] as? String
