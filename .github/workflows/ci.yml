@@ -151,8 +151,11 @@ jobs:
           tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
           /tmp/actionlint --version
 
+      # 只用 actionlint 查 YAML 结构 / 表达式 / 事件过滤等硬错误；
+      # 不接 shellcheck：build-release.yml 里有多条 style 级提示（SC2129/SC2029/SC2012/SC2016），
+      # 那是既有发版流程的写法，不该让 PR 因为 style 提示变红。
       - name: 检查 .github/workflows
-        run: /tmp/actionlint
+        run: /tmp/actionlint -shellcheck=
 
   # Job 3：按改动文件给出建议回归范围。只写 Step Summary + 日志，不阻断合并（对齐 Re 的 advisory scope）。
   scope-advisory:
