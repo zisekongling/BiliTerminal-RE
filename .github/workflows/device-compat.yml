@@ -66,10 +66,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 19, label: 'Android 4.4 (API 19)', image: 'system-images;android-19;default;x86', abi: x86 }
-          - { api: 21, label: 'Android 5.0 (API 21)', image: 'system-images;android-21;default;x86', abi: x86 }
-          - { api: 28, label: 'Android 9 (API 28)', image: 'system-images;android-28;default;x86', abi: x86 }
-          - { api: 34, label: 'Android 14 (API 34, Wear)', image: 'system-images;android-34;android-wear;x86_64', abi: x86_64 }
+          - { api: 19, label: 'Android 4.4 (API 19)', image: 'system-images;android-19;default;x86', dir: 'system-images/android-19/default/x86', abi: x86 }
+          - { api: 21, label: 'Android 5.0 (API 21)', image: 'system-images;android-21;default;x86', dir: 'system-images/android-21/default/x86', abi: x86 }
+          - { api: 28, label: 'Android 9 (API 28)', image: 'system-images;android-28;default;x86', dir: 'system-images/android-28/default/x86', abi: x86 }
+          - { api: 34, label: 'Android 14 (API 34, Wear)', image: 'system-images;android-34;android-wear;x86_64', dir: 'system-images/android-34/android-wear/x86_64', abi: x86_64 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,7 +83,7 @@ jobs:
         with:
           path: |
             ${{ steps.android-sdk.outputs.path }}/emulator
-            ${{ steps.android-sdk.outputs.path }}/system-images/${{ matrix.image }}
+            ${{ steps.android-sdk.outputs.path }}/${{ matrix.dir }}
           key: android-sysimg-${{ matrix.api }}-${{ matrix.abi }}-${{ runner.os }}-v1
       - uses: android-actions/setup-android@v3
         with:
@@ -95,7 +95,7 @@ jobs:
         with:
           path: |
             ${{ steps.android-sdk.outputs.path }}/emulator
-            ${{ steps.android-sdk.outputs.path }}/system-images/${{ matrix.image }}
+            ${{ steps.android-sdk.outputs.path }}/${{ matrix.dir }}
           key: android-sysimg-${{ matrix.api }}-${{ matrix.abi }}-${{ runner.os }}-v1
       - uses: actions/download-artifact@v4
         with:
