@@ -173,6 +173,7 @@ class PlayerNewUiController(
     private val spec: PlayerNewUiFormSpec.Spec
         get() = if (round) PlayerNewUiFormSpec.WATCH else form
 
+    private val topbarLayout = PlayerTopbarLayout.read(activity)
     private var round = isRound
     private var shown = true
     private var arcDragging = false
@@ -215,7 +216,7 @@ class PlayerNewUiController(
         detach(play)
         detach(seekbar)
         // 圆屏顶栏是「时钟一行 + 标题一行」，36dp 装不下，按设计稿给到 46dp。
-        overlay.addView(top, FrameLayout.LayoutParams(-1, dp(if (round) 46f else spec.topBarHeight), Gravity.TOP))
+        overlay.addView(top, FrameLayout.LayoutParams(-1, dp(if (topbarLayout.centered) 46f else spec.topBarHeight), Gravity.TOP))
         top.setBackgroundColor(Color.TRANSPARENT)
         oldControl.visibility = View.VISIBLE
         arrangeTop()
@@ -628,9 +629,7 @@ class PlayerNewUiController(
     }
 
     /**
-     * 顶栏排布。两稿的顶栏结构完全不同，而老播放器的圆屏重排被开关挡掉了
-     * （[com.RobinNotBad.BiliClient.activity.player.PlayerActivity] 的 initUI 里那条件是
-     * screen_round 且非新版），所以新版在这里自己排。
+     * 顶栏独立于进度条和按钮的屏形。复用「顶栏居中」与「圆角避让」的既有设置。
      *
      * 圆屏（设计稿 rTop）：时钟一行居中、中线 y=16（时间在左、电池在右）；
      * 标题一行居中、中线 y=37（返回箭头贴标题前，整组居中，最宽 150dp）。
@@ -669,10 +668,10 @@ class PlayerNewUiController(
             ?: activity.findViewById<TextView>(R.id.battery_percent)?.also { batteryPercentView = it }
         val title = activity.findViewById<TextView>(R.id.text_title)
 
-        (top as? ViewGroup)?.setPadding(0, 0, 0, 0)
+        top.setPadding(topbarLayout.cornerPx, 0, topbarLayout.cornerPx, 0)
         val statusScale = PlayerStatusStrip.storedScale()
         // 展开时同样按实际尺寸排版；不能只 scaleX/Y，否则圆屏标题会与放大的时钟互相裁切。
-        top.minimumHeight = dp(if (round) 46 else 44)
+        top.minimumHeight = dp(if (topbarLayout.centered) 46 else 44)
         (top.layoutParams as? FrameLayout.LayoutParams)?.let {
             if (it.height != FrameLayout.LayoutParams.WRAP_CONTENT) {
                 it.height = FrameLayout.LayoutParams.WRAP_CONTENT
@@ -683,9 +682,9 @@ class PlayerNewUiController(
         clockLayout.orientation = LinearLayout.HORIZONTAL
         clockLayout.gravity = Gravity.CENTER_VERTICAL
         clock.textSize = 11f * statusScale
-        clockLayout.minimumHeight = dp((if (round) 15f else 16f) * statusScale)
+        clockLayout.minimumHeight = dp((if (topbarLayout.centered) 15f else 16f) * statusScale)
 
-        if (round) {
+        if (topbarLayout.centered) {
             // 时间在左、电池在右
             clockLayout.removeAllViews()
             clockLayout.addView(clock)
@@ -721,8 +720,8 @@ class PlayerNewUiController(
             title.layoutParams = RelativeLayout.LayoutParams(dp(134), dp(18)).apply {
                 leftMargin = dp(44)
                 topMargin = dp(15)
-                if (statusScale > 1f) {
-                    // 窄方屏给放大的时间/电量留位，而不是把两个文本叠在一起。
+                if (statusScale > 1f || topbarLayout.cornerPx > 0) {
+                    // 窄方屏给放大的状态行或额外的圆角边距留位，而不是把两个文本叠在一起。
                     width = RelativeLayout.LayoutParams.MATCH_PARENT
                     addRule(RelativeLayout.ALIGN_PARENT_START)
                     addRule(RelativeLayout.START_OF, R.id.clock_layout)
