@@ -1,11 +1,24 @@
 name: CI 编译与单测自检
 
+# 分层参考 cyq114514/Re-BiliTerminal 的 CI（规范检查 → 编译 → 单测 → 专项门禁），
+# 按本仓库现有的脚本与构建能力裁剪；下面每个 job 在 PR 上都是一个独立检查项：
+#
+#   快速校验与路径分流      文档分流 + CI 脚本自测 + markdownlint
+#   工作流静态检查          actionlint 检查 .github/workflows
+#   变更范围建议（仅提示）   按改动文件给出建议回归范围，不阻断合并
+#   编译自检（Debug）        双 flavor Debug 包 + AndroidTest 测试包 + 版本号一致性
+#   JVM 单测（普通版）       testStandardDebugUnitTest + 关键回归用例核对
+#   JVM 单测（共存版）       testCoexistDebugUnitTest + 关键回归用例核对
+#   Release 冒烟（R8）       unsigned Release 编译，验证 R8 / proguard / keep 链路
+#
 # 触发方式：
-# 1) 向 main 提 PR：编译 + 单测自检（此前任何 PR 都不会被编译，见 docs/review/upstream-fork-audit.md §五 E3）
+# 1) 向 main 提 PR：上述全部检查项
 # 2) push 到 main：同上，防止直接推 main 引入编译不过的提交
 # 3) 手工触发（workflow_dispatch）
 #
 # 发版流程（tag -> Release）在 build-release.yml，与本文件互不重叠：本文件不监听 tag。
+# 纯文档变更（*.md / docs/**）只跑静态检查，跳过所有 Gradle job。
+
 on:
   push:
     branches:
@@ -24,10 +37,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Job 1：不编译就能出结论的快速校验。
   quick-checks:
     name: 快速校验与路径分流
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     outputs:
       run_gradle: ${{ steps.changes.outputs.run_gradle }}
 
@@ -107,23 +121,68 @@ jobs:
             echo "仅变更纯文档（*.md / docs/**），跳过重型 Gradle 构建"
           fi
 
-      - name: 回归建议与报告校验器自测
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          python3 -m unittest discover -s scripts/ci
-          python3 scripts/ci/regression.py --suggest --base "$BASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: CI 回归脚本自测
+        run: python3 -m unittest discover -s scripts/ci -v
 
-      # 「改任何 .md 后跑 markdownlint 要求 0 错误」这条从 26.10.20 写在 AGENTS.md 里，
-      # 却一直只靠改动者自觉——26.11.21 就攒出过 9 条 MD022/031/032 没人发现。
+      # 「改任何 .md 后跑 markdownlint 要求 0 错误」这条写在 AGENTS.md 里，
       # 命令行与范围原样照抄 docs/agents/docs.md，别在这里另立一套口径：
       # bilibili-API/（上游快照）与 docs/archive/（归档正文）不参与。
-      # private/**/*.md：公开 CI 上没有这个目录（gitignored），glob 匹配不到时
-      # markdownlint-cli2 只是 0 命中、退出码 0，不影响本步骤。
       - name: 校验 Markdown 规范（markdownlint）
         run: npx --yes markdownlint-cli2 "*.md" "{docs,.dsh,scripts,ledger}/**/*.md" "private/**/*.md" "!docs/archive/**"
 
-  build-and-test:
+  # Job 2：工作流 YAML 静态检查。固定 actionlint 版本并校验包 SHA256，避免上游更新引入意外。
+  workflow-lint:
+    name: 工作流静态检查（actionlint）
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: 安装 actionlint v1.7.7
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 3 --retry-delay 5 -o /tmp/actionlint.tar.gz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  /tmp/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          /tmp/actionlint --version
+
+      - name: 检查 .github/workflows
+        run: /tmp/actionlint
+
+  # Job 3：按改动文件给出建议回归范围。只写 Step Summary + 日志，不阻断合并（对齐 Re 的 advisory scope）。
+  scope-advisory:
+    name: 变更范围建议（仅提示）
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 生成回归建议
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### 建议回归范围（仅提示，不阻断）"
+            echo ""
+            echo '```'
+            python3 scripts/ci/regression.py --suggest --base "${BASE_SHA:-HEAD^}" || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Job 4：Debug 编译自检。同时验证两个 flavor 的编译、androidTest 测试包可构建、版本号一致。
+  build-debug:
+    name: 编译自检（Debug 双 flavor + androidTest）
     needs: quick-checks
     if: needs.quick-checks.outputs.run_gradle == 'true'
     runs-on: ubuntu-latest
@@ -136,141 +195,140 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: 安装 JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+      - name: 准备 Android 构建环境
+        uses: ./.github/actions/setup-android-build
 
-      - name: 配置 Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # 不能省：sdkmanager 的旧 "tools" 包已被 Google 从 SDK 仓库下架，
-          # 而本 action 的默认 packages 是 "tools platform-tools"，
-          # 于是 sdkmanager 会以 `Warning: Failed to find package 'tools'` + exit 1 直接打死整个 job
-          # （2026-10-02 run 36973006267 就是这样失败的，见 job 日志第 971~992 行）。
-          # 只装 platform-tools：编译要的 platform / build-tools 由 AGP 在授权后按需自动下载
-          # （上一步 sdkmanager --licenses 已全部接受）。
-          packages: 'platform-tools'
+      # 版本号分散在 build.gradle / strings.xml 两处靠人工同步，历史上实际漂移过（见审计 §五 E1），
+      # 放在编译之前先卡住。
+      # `--no-parallel --max-workers=2`：两个 flavor 的 Kotlin 编译并行会挤在同一个 kotlin daemon 里抢内存，
+      # 挂起来的样子是「编译失败但日志里没有一行 e:」。串行多花的几分钟换一个可信的结论。
+      - name: 校验版本号、编译 Debug 包与 AndroidTest 测试包
+        run: >-
+          ./gradlew :app:verifyVersionConsistency :app:assembleDebug :app:assembleStandardDebugAndroidTest
+          --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
 
-      - name: 赋予 gradlew 可执行权限
-        run: chmod +x gradlew
+      - name: 写入产物摘要
+        run: |
+          set -euo pipefail
+          {
+            echo "### Debug 产物"
+            echo ""
+            echo "| 文件 | 大小 | SHA256 |"
+            echo "|---|---|---|"
+            find app/build/outputs/apk -name "*.apk" -print0 | sort -z | while IFS= read -r -d '' f; do
+              echo "| \`${f}\` | $(du -h "$f" | cut -f1) | \`$(sha256sum "$f" | cut -d' ' -f1)\` |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      # wrapper 发行版有 138 MB，而 services.gradle.org 只回 307，实体落在
-      # GitHub Release 资产上（release-assets.githubusercontent.com）。2026-11-08
-      # 那台 runner 读该资产稳定 read timeout，同一个 job 连挂 5 次（run 42468546938），
-      # 每次都是「Downloading … failed: timeout」，卡在第一步就红。
-      # 每个 CI 都现下 138 MB 本来就是纯浪费；key 覆盖所有 *.gradle* / gradle.properties，
-      # 并与 build-release.yml 的缓存前缀隔离（ci 含 build-cache-*，发版链不含以防混用私有/公开产物）。
-      - name: 缓存 Gradle 发行版与依赖缓存
-        uses: actions/cache@v4
+      - name: 上传 Debug APK 与 AndroidTest 测试包
+        uses: actions/upload-artifact@v4
         with:
+          name: debug-apks
           path: |
-            ~/.gradle/wrapper/dists
-            ~/.gradle/caches/modules-2
-            ~/.gradle/caches/jars-*
-            ~/.gradle/caches/transforms-*
-            ~/.gradle/caches/build-cache-*
-          key: gradle-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-ci-${{ runner.os }}-
+            app/build/outputs/apk/*/debug/*.apk
+            app/build/outputs/apk/androidTest/*/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
 
-      # 缓存未命中时仍要真下 138 MB，一次卡顿就整轮红。这里先单独把发行版拉下来，
-      # 失败退避重试 3 次；真正的编译/单测步骤再失败就是代码问题，不含下载噪音。
-      - name: 预热 Gradle 发行版（失败重试）
-        run: |
-          for attempt in 1 2 3; do
-            if ./gradlew --version --no-configuration-cache; then
-              echo "Gradle 发行版就绪（第 $attempt 次尝试）"
-              exit 0
-            fi
-            echo "::warning::第 $attempt 次下载/启动 Gradle 失败，$((attempt * 15)) 秒后重试"
-            sleep $((attempt * 15))
-          done
-          echo "::error::Gradle 发行版连续 3 次下载失败（services.gradle.org 重定向到 GitHub Release 资产），先确认 runner 网络再重跑"
-          exit 1
+  # Job 5：普通版（standard）JVM 单元测试 + 关键回归用例核对。
+  unit-test-standard:
+    name: JVM 单测（普通版 standard）
+    needs: quick-checks
+    if: needs.quick-checks.outputs.run_gradle == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
 
-      # 与 build-release.yml 保持同一套清理逻辑：
-      # gradle.properties 硬编码了本机 Windows JDK 路径与本地代理（Clash），
-      # Linux CI 必须移除，否则会拿不存在的 JDK 路径启动 daemon、并通过本地代理拉依赖失败。
-      # 同时给两个 daemon 定下内存口径：Gradle daemon 压到 2048m 省内存，
-      # Kotlin daemon 反而必须 ≥3072m（两个 flavor 连续编译，见下面注释）。
-      - name: 适配 Linux 构建环境
-        run: |
-          # 注释形式的本机配置同样要删：本仓库 gradle.properties 里的代理就是
-          # `#systemProp.http.proxyHost=127.0.0.1` 这种注释行，原正则只匹配行首的
-          # `systemProp.`，删不掉它们；而下面的守卫 grep 又会命中注释行，
-          # 于是这步在改任何代码之前就自我判失败（2026-10-02 run 36973234644）。
-          sed -i -E '/^[[:space:]]*#?[[:space:]]*org\.gradle\.java\.home=/d' gradle.properties
-          sed -i -E '/^[[:space:]]*#?[[:space:]]*systemProp\.(http|https)\.(proxyHost|proxyPort)=/d' gradle.properties
-          # 堆内存必须整行替换：原先写死 `-Xmx4096m`，而本仓库实际是 `-Xmx8192m`，
-          # 替换 0 命中、后面又挂了 `|| true`，于是「防 runner OOM」从未生效（调研清单第 3 条）。
-          sed -i -E 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx2048m -Xms1024m -Dfile.encoding=UTF-8/' gradle.properties
-          # Kotlin daemon 给到 3 G：`assembleDebug` 一次要编两个 flavor，并行时两个编译会话挤在同一个
-          # daemon 里，2 G 会稳定吃到 `OutOfMemoryError: GC overhead limit exceeded`（26.11.22 实测，
-          # compileStandardDebugKotlin / compileCoexistDebugKotlin 都命中过）。3 G 是 `--no-parallel`
-          # 之外的余量，不指望靠它兜并行。
-          # 补充证据：2026-11-21 run 44916623006 与 11-22 run 44977455350 在加串行化之前，
-          # 都死在 compileCoexistDebugKotlin 的「Not enough memory to run compilation」。
-          sed -i -E 's/^kotlin\.daemon\.jvmargs=.*/kotlin.daemon.jvmargs=-Xmx3072m -XX:+UseG1GC/' gradle.properties
-          # 替换成功与否必须硬校验：否则下次 gradle.properties 再改一次值，这里又会静默空转。
-          if ! grep -qE '^org\.gradle\.jvmargs=-Xmx2048m' gradle.properties; then
-            echo "::error::org.gradle.jvmargs 未被替换成 -Xmx2048m，Gradle daemon 堆内存设置没生效"
-            exit 1
-          fi
-          if ! grep -qE '^kotlin\.daemon\.jvmargs=-Xmx3072m' gradle.properties; then
-            echo "::error::kotlin.daemon.jvmargs 未被替换成 -Xmx3072m，两个 flavor 连续编译会 OOM"
-            exit 1
-          fi
-          echo "CI 实际生效的 JVM 参数："
-          grep -nE '^(org\.gradle\.jvmargs|kotlin\.daemon\.jvmargs)=' gradle.properties
-          # 守卫只针对“生效行”：注释行不影响 Gradle 行为，不该让 CI 红。
-          if grep -nE '^[[:space:]]*(org\.gradle\.java\.home|systemProp\.(http|https)\.(proxyHost|proxyPort))=' gradle.properties; then
-            echo "::error::gradle.properties 仍残留生效中的本机配置，请检查"
-            exit 1
-          fi
-          echo "gradle.properties 已清理"
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
-      # 显式关掉配置缓存：CI 只跑一次构建，缓存收益为负，而且配置缓存会把
-      # 上一次构建的输入快照写进 build/ 目录，出问题时排查成本高于收益。
-      # 合并 verifyVersionConsistency + assembleDebug + testStandardDebugUnitTest 减少重复配置开销：
-      # 1) 版本号分散在 build.gradle / strings.xml 两处靠人工同步，历史上已实际漂移过（审计 §五 E1）。
-      # 2) `--no-parallel --max-workers=2`：两个 flavor 的 Kotlin 编译并行会挤在同一个 kotlin daemon 里抢内存，
-      #    挂起来的样子是「编译失败但日志里没有一行 `e:`」（见 docs/agents/build.md 26.11.14 那条）。
-      # 3) 引入 product flavor 后任务名带 flavor：testDebugUnitTest 已不存在。
-      #    两个 flavor 共用同一份 app/src/test，CI 只跑 standard 单测以消除重复执行；
-      #    coexist 的编译 / 资源 / 清单 / R8 仍由双 flavor 的 assembleDebug 与 assembleRelease 覆盖。
-      - name: 校验版本号、编译 Debug 包并运行单元测试（standard）
-        run: ./gradlew :app:verifyVersionConsistency :app:assembleDebug :app:testStandardDebugUnitTest --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
+      - name: 准备 Android 构建环境
+        uses: ./.github/actions/setup-android-build
 
+      # 引入 product flavor 后任务名带 flavor：testDebugUnitTest 已不存在。
+      # Gradle 退出码决定 job 成败：测试失败 / 编译失败都会让本 job 红，不伪装通过。
+      - name: 运行单元测试（standard）
+        run: >-
+          ./gradlew :app:testStandardDebugUnitTest
+          --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
+
+      # 关键回归用例必须真的跑过且通过，防止被 @Ignore / 改名 / 整类跳过悄悄绕过。
       - name: 核对普通版关键回归用例
         run: python3 scripts/ci/regression.py app/build/test-results/testStandardDebugUnitTest
 
-      # R8 / shrinkResources / proguard / private keep.pro 这条链路此前只在打 tag 发版时
-      # 第一次被验证，keep 漏一条就是运行期崩溃，而那是发现代价最高的时刻（调研清单第 6 条）。
-      # 这里用 unsigned release 包做冒烟：CI 不写签名材料，没有签名配置时 AGP 产出 unsigned APK 是正常的。
-      # 独立一步以便 Debug / 单测 / 关键回归用例失败时快速失败，不浪费 R8 构建时间（同 job 复用已预热的 Gradle daemon）。
-      - name: 编译 Release 包（R8 冒烟）
-        run: ./gradlew :app:assembleRelease --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
-
-      # 单测失败时也要把报告传上来，否则只能看到一行 FAILED
-      - name: 上传单测报告
+      - name: 上传单测报告（standard）
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: unit-test-report
+          name: unit-test-report-standard
           path: |
-            app/build/reports/tests/
+            app/build/reports/tests/testStandardDebugUnitTest/
             app/build/test-results/testStandardDebugUnitTest/TEST-*.xml
           if-no-files-found: warn
           retention-days: 7
 
-      - name: 上传 Debug APK
+  # Job 6：共存版（coexist）JVM 单元测试 + 关键回归用例核对。
+  # 与普通版共用 app/src/test，但 applicationId / 清单 / 资源不同，单独跑一遍防 flavor 专属回归。
+  unit-test-coexist:
+    name: JVM 单测（共存版 coexist）
+    needs: quick-checks
+    if: needs.quick-checks.outputs.run_gradle == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 准备 Android 构建环境
+        uses: ./.github/actions/setup-android-build
+
+      - name: 运行单元测试（coexist）
+        run: >-
+          ./gradlew :app:testCoexistDebugUnitTest
+          --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
+
+      - name: 核对共存版关键回归用例
+        run: python3 scripts/ci/regression.py app/build/test-results/testCoexistDebugUnitTest
+
+      - name: 上传单测报告（coexist）
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: debug-apks
-          # flavor 化后产物在 outputs/apk/<flavor>/debug/ 下（standard/coexist 各一份），
-          # 旧的 outputs/apk/debug/ 路径已不存在，if-no-files-found: error 会让每次 CI 必红。
-          path: app/build/outputs/apk/*/debug/*.apk
-          if-no-files-found: error
+          name: unit-test-report-coexist
+          path: |
+            app/build/reports/tests/testCoexistDebugUnitTest/
+            app/build/test-results/testCoexistDebugUnitTest/TEST-*.xml
+          if-no-files-found: warn
           retention-days: 7
+
+  # Job 7：R8 / shrinkResources / proguard / keep 链路冒烟。
+  # 这条链路平时只在打 tag 发版时第一次被验证，keep 漏一条就是运行期崩溃。
+  # CI 不写签名材料，没有签名配置时 AGP 产出 unsigned APK 是正常的。
+  release-smoke:
+    name: Release 冒烟（R8，unsigned）
+    needs: quick-checks
+    if: needs.quick-checks.outputs.run_gradle == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 准备 Android 构建环境
+        uses: ./.github/actions/setup-android-build
+
+      - name: 编译 Release 包（R8 冒烟）
+        run: >-
+          ./gradlew :app:assembleRelease
+          --no-configuration-cache --no-parallel --max-workers=2 --stacktrace
