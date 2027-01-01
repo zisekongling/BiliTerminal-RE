@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.RobinNotBad.BiliClient.api.ReplySectionMode
@@ -39,12 +40,28 @@ import java.util.concurrent.TimeUnit
 class VideoInfoActivity : BaseActivity() {
     override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
-    private val detailGeneration = NetWorkUtil.getAccountGeneration()
+    private val detailPage = DetailPageGeneration(NetWorkUtil.getAccountGeneration())
+    private val isMediaPage get() = intent.getStringExtra("type") == "media"
+
+    internal fun refreshIfStale(resuming: Boolean = false): Boolean {
+        if (isMediaPage) return false
+        val active = resuming || lifecycle.currentState == Lifecycle.State.RESUMED
+        return detailPage.rejectStale(NetWorkUtil.getAccountGeneration(),
+            active && !isFinishing && !isDestroyed) { recreate() }
+    }
 
     override fun onResume() {
         super.onResume()
-        // 从账号页返回时丢弃整页旧模型（含子页、待显示对话框和互动监听器）。
-        if (intent.getStringExtra("type") != "media" && detailGeneration != NetWorkUtil.getAccountGeneration()) recreate()
+        refreshIfStale(resuming = true)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!isMediaPage) outState.putLong(STATE_DETAIL_GENERATION, detailPage.initial)
+    }
+
+    private companion object {
+        const val STATE_DETAIL_GENERATION = "video_info.detail_generation"
     }
 
     private var aid: Long = 0
@@ -69,7 +86,10 @@ class VideoInfoActivity : BaseActivity() {
 
     @SuppressLint("InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // 跨代不恢复旧 Fragment，否则评论管理与时间戳回调会绑在未显示的新实例上。
+        val saved = savedInstanceState?.takeIf { it.containsKey(STATE_DETAIL_GENERATION) }
+            ?.getLong(STATE_DETAIL_GENERATION)
+        super.onCreate(savedInstanceState.takeIf { isMediaPage || detailPage.canRestore(saved) })
 
         setContentView(R.layout.activity_simple_viewpager)
 
@@ -134,7 +154,7 @@ class VideoInfoActivity : BaseActivity() {
         // 视频详情页的教程与翻页提示都由 BaseActivity 按 Tutorials 注册表集中触发，这里不再手动调用
         setPageName(UiText.of("视频详情"))
         TerminalContext.getInstance().getVideoInfoByAidOrBvId(aid, bvid).observe(this) { result ->
-            if (detailGeneration != NetWorkUtil.getAccountGeneration()) return@observe
+            if (refreshIfStale()) return@observe
             result.onSuccess { videoInfo ->
                 aid = videoInfo.aid
                 bvid = videoInfo.bvid

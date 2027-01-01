@@ -111,7 +111,8 @@ class VideoInfoFragment : BaseFragment() {
     private fun currentDetails() = detailGeneration == NetWorkUtil.getAccountGeneration()
     private fun refreshIfStale(): Boolean {
         if (currentDetails()) return false
-        activity?.recreate()
+        val host = activity
+        if (host is VideoInfoActivity) host.refreshIfStale() else host?.recreate()
         return true
     }
 
@@ -642,7 +643,7 @@ class VideoInfoFragment : BaseFragment() {
 
 
         TerminalContext.getInstance().getVideoInfoByAidOrBvId(aid, bvid).observe(viewLifecycleOwner) { videoInfoResult ->
-            if (!currentDetails()) return@observe
+            if ((activity as? VideoInfoActivity)?.refreshIfStale() == true || !currentDetails()) return@observe
             videoInfoResult.onSuccess { videoInfo ->
                 if (lifecycle.currentState == Lifecycle.State.DESTROYED) return@onSuccess
                 this.videoInfo = videoInfo
