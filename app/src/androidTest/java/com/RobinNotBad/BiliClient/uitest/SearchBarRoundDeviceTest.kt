@@ -6,6 +6,9 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View
 import android.widget.EditText
+import android.widget.TextView
+import androidx.lifecycle.Lifecycle
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.viewpager.widget.ViewPager
@@ -16,6 +19,7 @@ import com.RobinNotBad.BiliClient.activity.user.info.UserInfoActivity
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
+import org.json.JSONArray
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
@@ -61,6 +65,90 @@ class SearchBarRoundDeviceTest {
                     await(scene, R.id.sortButton)
                     scene.onActivity { a -> verify(a, R.id.sortButton, R.id.searchButton, round) }
                 }
+            }
+        }
+    }
+
+    @Test fun changingKeywordImmediatelyDismissesPreviousSuggestions() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cleanTestDevice") == "yes")
+        val round = InstrumentationRegistry.getArguments().getString("watchShape") == "round"
+        withFixture(round, UiStyle.M3) {
+            assertTrue(SharedPreferencesUtil.getSharedPreferences().edit()
+                .putBoolean(SettingsKeys.SEARCH_SUGGESTIONS_ENABLE, true).commit())
+            ActivityScenario.launch(SearchActivity::class.java).use { scene ->
+                scene.onActivity { a ->
+                    a.keywordInput.setText("旧词")
+                    a.searchSuggestions.add("旧词建议")
+                    val panel = a.findViewById<View>(R.id.suggestions_panel)
+                    val scrim = a.findViewById<View>(R.id.dropdown_scrim)
+                    panel.visibility = View.VISIBLE
+                    scrim.visibility = View.VISIBLE
+                    // 同一帧内改词，模拟新请求尚未返回或失败。
+                    a.keywordInput.setText("新词")
+                    assertTrue(a.searchSuggestions.isEmpty())
+                    assertEquals(View.GONE, panel.visibility)
+                    assertEquals(View.GONE, scrim.visibility)
+                    a.keywordInput.setText("")
+                }
+            }
+        }
+    }
+
+    @Test fun savedHistoryStaysVisibleAndCanBeReopened() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cleanTestDevice") == "yes")
+        val round = InstrumentationRegistry.getArguments().getString("watchShape") == "round"
+        withFixture(round, UiStyle.M3) {
+            val prefs = SharedPreferencesUtil.getSharedPreferences()
+            val oldEnabled = prefs.all[SettingsKeys.SEARCH_HISTORY_ENABLE] as? Boolean
+            val oldHistory = prefs.all[SharedPreferencesUtil.search_history] as? String
+            val saved = listOf("&lt;literal&gt;", "旧搜索词")
+            try {
+                assertTrue(prefs.edit().putBoolean(SettingsKeys.SEARCH_HISTORY_ENABLE, true)
+                    .putString(SharedPreferencesUtil.search_history, JSONArray(saved).toString()).commit())
+                ActivityScenario.launch(SearchActivity::class.java).use { scene ->
+                    // 等到初次 ViewPager 布局与自动补焦都发生后再检查真实列表，而不是字段本身。
+                    await(scene, R.id.history_recyclerview)
+                    scene.onActivity { activity ->
+                        val rv = activity.findViewById<RecyclerView>(R.id.history_recyclerview)
+                        assertTrue(rv.isShown)
+                        assertEquals(saved.size, rv.adapter?.itemCount)
+                        val text = rv.findViewHolderForAdapterPosition(0)?.itemView
+                            ?.findViewById<TextView>(R.id.text)?.text?.toString()
+                        assertEquals(saved.first(), text)
+                        // 方向键/表冠相关的交焦不应让历史面板消失。
+                        activity.keywordInput.requestFocus()
+                        assertTrue(rv.requestFocus())
+                    }
+                    inst.waitForIdleSync()
+                    scene.onActivity { activity ->
+                        assertTrue(activity.findViewById<View>(R.id.history_panel).isShown)
+                        activity.findViewById<View>(R.id.history_collapse_button).performClick()
+                        assertFalse(activity.findViewById<View>(R.id.history_panel).isShown)
+                        activity.keywordInput.performClick()
+                    }
+                    await(scene, R.id.history_recyclerview)
+
+                    // 在同一个页面实例上模拟从设置返回，开关只管显示而不能删除旧记录。
+                    scene.moveToState(Lifecycle.State.STARTED)
+                    assertTrue(prefs.edit().putBoolean(SettingsKeys.SEARCH_HISTORY_ENABLE, false).commit())
+                    scene.moveToState(Lifecycle.State.RESUMED)
+                    scene.onActivity { activity ->
+                        assertFalse(activity.findViewById<View>(R.id.history_panel).isShown)
+                        assertEquals(saved, activity.searchHistory)
+                    }
+                    scene.moveToState(Lifecycle.State.STARTED)
+                    assertTrue(prefs.edit().putBoolean(SettingsKeys.SEARCH_HISTORY_ENABLE, true).commit())
+                    scene.moveToState(Lifecycle.State.RESUMED)
+                    await(scene, R.id.history_recyclerview)
+                    scene.onActivity { activity -> assertEquals(saved, activity.searchHistory) }
+                }
+            } finally {
+                assertTrue(prefs.edit().apply {
+                    if (oldEnabled == null) remove(SettingsKeys.SEARCH_HISTORY_ENABLE)
+                    else putBoolean(SettingsKeys.SEARCH_HISTORY_ENABLE, oldEnabled)
+                    if (oldHistory == null) remove(SharedPreferencesUtil.search_history)
+                    else putString(SharedPreferencesUtil.search_history, oldHistory)
+                }.commit())
             }
         }
     }

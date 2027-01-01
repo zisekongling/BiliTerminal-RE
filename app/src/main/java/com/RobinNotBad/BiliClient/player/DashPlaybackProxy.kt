@@ -915,6 +915,8 @@ class DashPlaybackProxy(
         var current = first
         var pos = start
         val tried = mutableSetOf<String>()
+        var failures = 0
+        var retryAfterNs: Long? = null
         try {
             while (!server.isClosed) {
                 tried.add(current.candidate.host())
@@ -930,15 +932,16 @@ class DashPlaybackProxy(
                 }
                 val body = current.response.body()?.byteStream() ?: return finished(pos)
                 try { skipFully(body, pos - current.bodyStart) } catch (_: IOException) { return finished(pos) }
-                val result = pump(out, track, body, pos, last, current.url, alternatives.isNotEmpty(), seam, current)
+                val result = pump(out, track, body, pos, last, current.url, alternatives.isNotEmpty() && failures < 3, seam, current)
                 pos = result.first
                 if (!result.second || server.isClosed) return finished(pos)
 
                 val currentKbps = result.third
-                if (lastCdnSwitchNs?.let { System.nanoTime() - it < TimeUnit.SECONDS.toNanos(3) } == true) {
-                    Logu.w("ijk-proxy", "$track 换线冷却中，保留当前连接继续出数据")
-                    return finished(pump(out, track, body, pos, last, current.url, false, seam, current).first)
-                }
+                // 返回测速窗口时原响应已经读到 pos。继续同一流时不可再次跳过已交付字节。
+                current.bodyStart = pos
+                val now = System.nanoTime()
+                if (lastCdnSwitchNs?.let { now - it < TimeUnit.SECONDS.toNanos(3) } == true ||
+                    retryAfterNs?.let { now - it < 0 } == true) continue
                 val thresholdKbps = DashSettings.switchKbps().toLong()
                 // 几十 KB/s 下不要求绝对达到 200KB/s，否则永远换不到更快的备线；
                 // 下限取 min(配置阈值, max(60KB/s, 当前*2))，且备线至少比当前快 50%。
@@ -946,11 +949,19 @@ class DashPlaybackProxy(
                     thresholdKbps,
                     maxOf(WeakNetworkPolicy.CRITICAL_MEDIA_KBPS, currentKbps * 2)
                 )
-                val next = boundedProbe(track, alternatives, tried, pos, end, total, minAcceptableKbps, currentKbps, seam)
+                // 每轮独立去重，静默节点耗尽预算后下一轮先试其他节点。
+                val offset = failures % alternatives.size
+                val ordered = alternatives.drop(offset) + alternatives.take(offset)
+                val next = boundedProbe(track, ordered, tried.toMutableSet(), pos, end, total, minAcceptableKbps, currentKbps, seam)
                 if (next == null) {
                     Logu.w("ijk-proxy", "$track 备线均不更快，保留当前连接继续出数据")
-                    return finished(pump(out, track, body, pos, last, current.url, false, seam, current).first)
+                    // 每条连接最多三轮，间隔至少 2s、4s，期间仍向播放器交付原流。
+                    failures++
+                    retryAfterNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(1L shl failures)
+                    continue
                 }
+                failures = 0
+                retryAfterNs = null
                 val old = current
                 current = next.result
                 // 先接管新响应的关闭责任，消费者恰好退出也不能泄漏已打开的备线。
@@ -993,7 +1004,9 @@ class DashPlaybackProxy(
     private fun boundedProbe(track: Track, alternatives: List<Pair<Int, HttpUrl>>, tried: MutableSet<String>,
                              pos: Long, end: Long, total: Long, floorKbps: Long, currentKbps: Long, seam: StreamSeam): SpeedProbe? {
         val deadline = ProbeDeadline()
-        deadline.timeout(450, TimeUnit.MILLISECONDS)
+        // 极慢主线给高延迟备线留出首响和采样时间；全轮上限 900ms，普通链路仍为 450ms。
+        val budgetMs = if (currentKbps <= WeakNetworkPolicy.CRITICAL_MEDIA_KBPS) 900L else 450L
+        deadline.timeout(budgetMs, TimeUnit.MILLISECONDS)
         deadline.enter()
         var chosen: SpeedProbe? = null
         try {

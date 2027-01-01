@@ -141,6 +141,7 @@ class ShortVideoNewUi(
     private val idleFill = View(root.context)
     private val idleLine = FrameLayout(root.context)
     private val arcProgress = ShortVideoArcProgressView(root.context)
+    internal val isScrubbing: Boolean get() = progress.isPressed || arcProgress.dragging
     private var rotaryAccumulated = 0f
     private val accent: Int
     private val accentLine: Int

@@ -111,6 +111,7 @@ class SearchActivity : InstanceActivity() {
     // 为什么需要：removeCallbacks 只能取消还没开始跑的延时任务，已经派发进 Thread 的请求取消不掉，
     // 慢响应返回时会覆盖新响应（建议乱序）；用令牌可以在回调落地时把过期结果整包丢掉。
     private var suggestionGeneration = 0
+    private var suggestionsKeyword: String? = null
     private var suggestionsEnabled: Boolean = false
 
     /**
@@ -210,7 +211,18 @@ class SearchActivity : InstanceActivity() {
                 if (SearchDropdownPolicy.shouldShowDropdownOnFocus(b, suppressFocusDropdown)) {
                     showAppropriateDropdownForCurrentInput()
                 } else if (!b) {
-                    hideDropdowns()
+                    // 输入框交焦时目标可能尚未获得焦点，等本轮事件结束再判断。
+                    // 首屏历史和获得焦点的历史/建议行不应因输入框失焦而瞬间消失。
+                    keywordInput.post {
+                        if (isFinishing || isDestroyed || suppressFocusDropdown) return@post
+                        if (SearchDropdownPolicy.shouldHideOnInputFocusLoss(
+                                keywordInput.hasFocus(),
+                                historyPanel.hasFocus() || suggestionsPanel.hasFocus(),
+                                hasSearched,
+                                historyPanel.visibility == View.VISIBLE
+                            )
+                        ) hideDropdowns()
+                    }
                 }
             }
             // 动态适配器：根据用户设置决定显示的搜索类别和顺序
@@ -236,6 +248,7 @@ class SearchActivity : InstanceActivity() {
 
             viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
                 private var lastPosition = -1
+                private var selectedPosition = viewPager.currentItem
 
                 override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
                     if (position != 0 && position != lastPosition) {
@@ -250,10 +263,13 @@ class SearchActivity : InstanceActivity() {
 
                 override fun onPageSelected(position: Int) {
                     super.onPageSelected(position)
-                    // 切分类页时收起浮层（修法 A），避免跨 Tab 仍被历史盖住
-                    if (isAnyDropdownVisible()) {
-                        collapseSearchPanel()
-                    }
+                    // 首次布局/重新绑定也会收到 onPageSelected，不能误当成切分类。
+                    // 未搜索时历史在任何分类都可用；结果态实际切页才收起旧浮层。
+                    val shouldCollapse = SearchDropdownPolicy.shouldCollapseOnCategorySelection(
+                        selectedPosition, position, hasSearched, historyPanel.visibility == View.VISIBLE
+                    )
+                    selectedPosition = position
+                    if (isAnyDropdownVisible() && shouldCollapse) collapseSearchPanel()
                     updatePageName(position)
                     categoryStrip.render(position)
                     val fragmentCurr = findCategoryFragment(position)
@@ -324,9 +340,6 @@ class SearchActivity : InstanceActivity() {
             searchHistoryAdapter.setOnDeleteClickListener { deleteHistoryItem(it) }
             historyRecyclerview.layoutManager = CustomLinearManager(this)
             historyRecyclerview.adapter = searchHistoryAdapter
-            // 首次进入（未搜索）立即显示历史浮层，保证历史记录不会消失
-            showHistoryDropdown()
-
             searchSuggestions = ArrayList()
             searchSuggestionsAdapter = SearchSuggestionsAdapter(this, searchSuggestions)
             searchSuggestionsAdapter.setOnClickListener { position ->
@@ -341,6 +354,8 @@ class SearchActivity : InstanceActivity() {
             }
             suggestionsRecyclerview.layoutManager = CustomLinearManager(this)
             suggestionsRecyclerview.adapter = searchSuggestionsAdapter
+            // 两组列表都就绪再显示历史，避免初始焦点回调访问尚未创建的列表。
+            showHistoryDropdown()
 
             // 清空按钮显隐不依赖「搜索建议」开关，因此 TextWatcher 无条件注册
             keywordInput.addTextChangedListener(object : TextWatcher {
@@ -358,11 +373,16 @@ class SearchActivity : InstanceActivity() {
                         handler.removeCallbacks(suggestionRunnable!!)
                     }
 
-                    if (keyword.isEmpty()) {
-                        // 清空文字后立刻作废在途建议，避免旧请求返回后把建议卡片重新盖上来
-                        suggestionGeneration++
+                    // 换词就作废旧请求和已显示的建议，不能等新请求成功才清掉旧词。
+                    suggestionGeneration++
+                    suggestionsKeyword = null
+                    if (searchSuggestions.isNotEmpty()) {
                         searchSuggestions.clear()
                         searchSuggestionsAdapter.notifyDataSetChanged()
+                    }
+                    if (suggestionsPanel.visibility == View.VISIBLE) hideDropdowns()
+
+                    if (keyword.isEmpty()) {
                         val skipEmptyHistory = suppressEmptyHistory
                         suppressEmptyHistory = false
                         runOnUiThread {
@@ -378,8 +398,6 @@ class SearchActivity : InstanceActivity() {
                     } else {
                         suppressEmptyHistory = false
                         if (!suggestionsEnabled) return
-                        // 每次输入自增代际令牌，回调只认自己那一代
-                        suggestionGeneration++
                         val gen = suggestionGeneration
                         suggestionRunnable = Runnable {
                             Thread {
@@ -396,6 +414,7 @@ class SearchActivity : InstanceActivity() {
                                             )
                                         ) return@runOnUiThread
                                         searchSuggestions.clear()
+                                        suggestionsKeyword = keyword
                                         searchSuggestions.addAll(suggestions)
                                         searchSuggestionsAdapter.notifyDataSetChanged()
 
@@ -563,8 +582,27 @@ class SearchActivity : InstanceActivity() {
         }
     }
 
+    @SuppressLint("NotifyDataSetChanged")
     override fun onResume() {
         super.onResume()
+        // 从设置返回时应用历史开关，不使用页面创建时的陈旧值；保留开关只控制显示的语义。
+        if (::searchHistoryAdapter.isInitialized) {
+            val oldHistoryEnabled = historyEnabled
+            historyEnabled = SearchHistoryStore.isEnabled()
+            val latestHistory = SearchHistoryStore.read()
+            if (searchHistory != latestHistory) {
+                searchHistory.clear()
+                searchHistory.addAll(latestHistory)
+                searchHistoryAdapter.notifyDataSetChanged()
+            }
+            if (!historyEnabled && historyPanel.visibility == View.VISIBLE) {
+                hideDropdowns()
+            } else if (historyEnabled && !oldHistoryEnabled && !hasSearched) {
+                showHistoryDropdown()
+            } else {
+                refreshHistoryClearButton()
+            }
+        }
         // 从设置页返回后，重新加载分类列表以应用最新设置
         if (::categoryList.isInitialized && ::viewPager.isInitialized) {
             val previous = categoryList.toList()
@@ -830,6 +868,7 @@ class SearchActivity : InstanceActivity() {
         suggestionGeneration++
         suggestionRunnable?.let { handler.removeCallbacks(it) }
         searchSuggestions.clear()
+        suggestionsKeyword = null
         searchSuggestionsAdapter.notifyDataSetChanged()
 
         val suppressHistory = SearchDropdownPolicy.shouldSuppressHistoryAfterClear(hasSearched)
@@ -891,11 +930,16 @@ class SearchActivity : InstanceActivity() {
 
     /** 按当前输入内容决定打开建议还是历史（只有有内容且确实拿到建议才显示建议）。 */
     private fun showAppropriateDropdownForCurrentInput() {
+        if (!::searchHistoryAdapter.isInitialized || !::searchSuggestionsAdapter.isInitialized) return
         val keyword = keywordInput.text.toString()
-        if (keyword.isEmpty() || !suggestionsEnabled || searchSuggestions.isEmpty()) {
-            showHistoryDropdown()
-        } else {
+        if (SearchDropdownPolicy.shouldUseSuggestions(
+                keyword, suggestionsEnabled, searchSuggestions.isNotEmpty(), suggestionsKeyword,
+                if (hasSearched) lastKeyword else null
+            )
+        ) {
             showSuggestionsDropdown()
+        } else {
+            showHistoryDropdown()
         }
     }
 
@@ -937,7 +981,7 @@ class SearchActivity : InstanceActivity() {
     private fun showHistoryDropdown() {
         if (!::historyPanel.isInitialized || !::suggestionsPanel.isInitialized) return
         // 开关关掉只是历史区不显示，记录仍在本地（26.11.23 起「关闭」= 隐藏，不再清空）
-        if (!historyEnabled) {
+        if (!historyEnabled || !::searchHistory.isInitialized || (searchHistory.isEmpty() && !hasSearched)) {
             hideDropdowns()
             return
         }

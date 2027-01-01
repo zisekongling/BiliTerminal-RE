@@ -5246,4 +5246,27 @@
     <!-- 评论分页顶栏操作 -->
     <string name="reply_return_top">回顶</string>
     <string name="reply_return_top_description">回到顶部</string>
+    <string name="watch_later_tools">搜索排序</string>
+    <string name="watch_later_count">筛选·%1$d</string>
+    <string name="watch_later_hint">搜索标题或 UP 主</string>
+    <string name="watch_later_input">留空清除关键词</string>
+    <string name="watch_later_keyword">搜索：%1$s</string>
+    <string name="watch_later_duration">时长：%1$s</string>
+    <string name="watch_later_sort">排序：%1$s</string>
+    <string name="watch_later_reset">重置搜索、时长和排序</string>
+    <string name="watch_later_no_match">没有匹配的视频，点此清除筛选</string>
+    <string name="watch_later_empty">暂无视频，点此刷新</string>
+    <string name="watch_later_retry">加载失败，点此重试</string>
+    <string-array name="watch_later_durations">
+        <item>不限</item>
+        <item>5 分钟以内</item>
+        <item>超过 5 至 20 分钟</item>
+        <item>超过 20 分钟</item>
+    </string-array>
+    <string-array name="watch_later_sorts">
+        <item>默认顺序</item>
+        <item>从短到长</item>
+        <item>从长到短</item>
+        <item>按标题</item>
+    </string-array>
 </resources>

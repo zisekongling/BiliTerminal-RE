@@ -16,11 +16,11 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.video.HistoryVideoCardAdapter
 import com.RobinNotBad.BiliClient.api.HistoryApi
-import com.RobinNotBad.BiliClient.model.ApiResult
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FavoriteSearchPolicy
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.YearFilter
 import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
@@ -38,27 +38,25 @@ import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
  */
 class HistoryActivity : RefreshListActivity() {
 
-    private var lastResult = ApiResult()
     private var videoList: ArrayList<VideoCard> = ArrayList()
     private var videoCardAdapter: HistoryVideoCardAdapter? = null
 
-    /**
-     * 已从服务端加载的全部记录；[videoList] 只是它的「搜索结果视图」。
-     *
-     * <p>历史接口（`x/web-interface/history/cursor`）的参数只有 max/business/view_at/type/ps，
-     * **没有 keyword/q**（见 `bilibili-API/docs/historytoview/history.md:17-23`），
-     * 所以搜索只能在已加载记录里做客户端过滤，界面上要如实说明搜索范围。
-     */
-    private val allHistory: ArrayList<VideoCard> = ArrayList()
-    private var historyKeyword: String = ""
+    // 只用既有公开历史游标接口。搜索逐页读取当前账号服务端可提供的记录。
+    private val allHistory = ArrayList<VideoCard>()
+    private val historyKeys = HashSet<String>()
+    private val deletedAids = HashSet<Long>()
+    private val paging = HistoryPageRequests()
+    private var accountGeneration = NetWorkUtil.getAccountGeneration()
+    private var historyKeyword = ""
     private var historySearchBar: TextView? = null
-    private var selectedYear: Int = YearFilter.ALL_YEARS
+    private var selectedYear = YearFilter.ALL_YEARS
     private var historyYearChip: TextView? = null
-    private var yearFilterGeneration: Int = 0
-    private var isAutoPagingYear: Boolean = false
+    private var autoPaused = false
+    private var pagingFailed = false
+    private var yearPages = 0
+    private var historyScreenVisible = false
 
     companion object {
-        /** 历史年份续翻上限：防止历史记录极长时无限请求。 */
         private const val MAX_AUTO_YEAR_PAGES = 20
     }
 
@@ -74,80 +72,175 @@ class HistoryActivity : RefreshListActivity() {
         videoList = ArrayList()
         setupSearchBar()
         setupMultiEntryBar()
+        emptyView?.setOnClickListener {
+            if (pagingFailed || autoPaused) {
+                if (historyKeyword.isNotEmpty()) resumeAutomaticSearch() else loadFirstPage()
+            }
+        }
 
         setOnRefreshListener { loadFirstPage() }
         loadFirstPage()
     }
 
-    /**
-     * 拉第一页（首屏与下拉刷新共用）。
-     *
-     * <p>失败时也要收掉转圈：业务码非 0 时此前只弹一条提示，转圈会一直转、页面一片空白，
-     * 用户除了退出去重进没有别的办法——下拉刷新就是那个重试入口。
-     * 已经加载过内容时不清空列表（已经看到的内容比空白页有用），此时也不再显示空态。
-     */
+    override fun onStart() {
+        super.onStart()
+        historyScreenVisible = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (accountGeneration != NetWorkUtil.getAccountGeneration()) resetForAccount()
+    }
+
+    override fun onStop() {
+        historyScreenVisible = false
+        // 不在手表后台无休止地扫描历史；返回后可从当前游标继续。
+        if (historyKeyword.isNotEmpty() && !scopeComplete()) {
+            autoPaused = true
+            setRefreshing(false)
+            applyHistoryFilter()
+        }
+        super.onStop()
+    }
+
+    private fun resetForAccount() {
+        accountGeneration = NetWorkUtil.getAccountGeneration()
+        paging.reset()
+        deletedAids.clear()
+        historyKeys.clear()
+        allHistory.clear()
+        bottom = false
+        selectedYear = YearFilter.ALL_YEARS
+        updateYearChip()
+        applyHistoryFilter()
+        loadFirstPage()
+    }
+
     private fun loadFirstPage() {
+        autoPaused = false
+        pagingFailed = false
+        yearPages = 0
+        loadHistoryPage(refresh = true)
+    }
+
+    private fun continueLoading(@Suppress("UNUSED_PARAMETER") page: Int) {
+        if (historyKeyword.isNotEmpty()) {
+            // 手动滚动不与全量搜索抢同一游标；暂停时留给明确的继续操作。
+            if (pagingFailed || autoPaused || scopeComplete()) setRefreshing(false)
+            else if (!paging.busy) loadHistoryPage()
+            return
+        }
+        if (!paging.busy) loadHistoryPage()
+    }
+
+    /** 所有请求、游标、列表更新都在主线程串联；旧刷新/切号回包不能覆盖新页面。 */
+    private fun loadHistoryPage(refresh: Boolean = false) {
+        if (isFinishing || isDestroyed) return
+        val request = paging.begin(refresh) ?: return
+        val owner = accountGeneration
         setRefreshing(true)
+        updateSearchBar()
         CenterThreadPool.run {
             try {
-                val list: ArrayList<VideoCard> = ArrayList()
-                // 下拉刷新要从第一页重拉：游标必须归零，否则拿旧游标请求回来的是「下一页」
-                val result = HistoryApi.getHistory(ApiResult(), list)
-                if (result.code == 0) {
-                    lastResult = result
-                    runOnUiThread {
-                        allHistory.clear()
-                        allHistory.addAll(list)
-                        // 适配器在 UI 线程创建：它要绑的 videoList 刚被过滤视图填过
-                        applyHistoryFilter()
-                        if (videoCardAdapter == null) {
-                            videoCardAdapter = HistoryVideoCardAdapter(this, videoList)
-                            videoCardAdapter!!.setOnLongClickListener { position ->
-                                showRecordMenu(position)
-                            }
-                            setOnLoadMoreListener { page -> continueLoading(page) }
-                            setAdapter(videoCardAdapter!!)
+                if (NetWorkUtil.getAccountGeneration() != owner) {
+                    runOnUiThread { discardAccountResponse(request) }
+                    return@run
+                }
+                val list = ArrayList<VideoCard>()
+                val result = HistoryApi.getHistory(request.cursor, list)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (owner != NetWorkUtil.getAccountGeneration()) {
+                        discardAccountResponse(request)
+                        return@runOnUiThread
+                    }
+                    when (paging.finish(request, result)) {
+                        HistoryPageRequests.Outcome.STALE -> return@runOnUiThread
+                        HistoryPageRequests.Outcome.ERROR -> {
+                            finishPageFailure(result.message)
+                            return@runOnUiThread
                         }
-                        // 刷新后必须按新结果复位 bottom，否则到底过一次就再也翻不动
-                        bottom = result.isBottom
+                        HistoryPageRequests.Outcome.REPEATED_CURSOR -> {
+                            finishPageFailure(getString(R.string.history_search_cursor_error))
+                            return@runOnUiThread
+                        }
+                        HistoryPageRequests.Outcome.ACCEPTED -> Unit
+                    }
+                    if (request.refresh) {
+                        allHistory.clear()
+                        historyKeys.clear()
+                    }
+                    for (card in list) {
+                        if (card.aid in deletedAids) continue
+                        val key = HistoryPageRequests.recordKey(card)
+                        if (historyKeys.add(key)) allHistory.add(card)
+                    }
+                    bottom = paging.bottom
+                    pagingFailed = false
+                    if (videoCardAdapter == null) {
+                        videoCardAdapter = HistoryVideoCardAdapter(this, videoList).also { adapter ->
+                            adapter.setOnLongClickListener { position -> showRecordMenu(position) }
+                            setAdapter(adapter)
+                        }
+                        setOnLoadMoreListener { page -> continueLoading(page) }
+                    }
+                    if (selectedYear > YearFilter.ALL_YEARS && historyKeyword.isEmpty()) yearPages++
+                    applyHistoryFilter()
+                    if (shouldAutoPage()) {
+                        // 串行请求并让主线程有机会显示逐步找到的结果。
+                        recyclerView.postDelayed({
+                            if (!isFinishing && !isDestroyed && !paging.busy && shouldAutoPage()) {
+                                loadHistoryPage()
+                            }
+                        }, 250L)
+                    } else {
                         setRefreshing(false)
+                        onLoadComplete()
+                        updateSearchBar()
                     }
-                } else {
-                    // 失败不覆盖 lastResult：失败的返回不带游标，刷新失败后再翻页会从第一页重拉、列表重复
-                    setRefreshing(false)
-                    if (allHistory.isEmpty()) showEmptyView()
-                    MsgUtil.showMsg(result.message)
                 }
-
             } catch (e: Exception) {
-                loadFail(e)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (owner != NetWorkUtil.getAccountGeneration()) {
+                        discardAccountResponse(request)
+                        return@runOnUiThread
+                    }
+                    if (paging.fail(request)) {
+                        finishPageFailure(getString(R.string.text_load_failed))
+                    }
+                }
             }
         }
     }
 
-    private fun continueLoading(page: Int) {
-        CenterThreadPool.run {
-            try {
-                val list: MutableList<VideoCard> = ArrayList()
-                lastResult = HistoryApi.getHistory(lastResult, list)
-                if (lastResult.code == 0) {
-                    runOnUiThread {
-                        allHistory.addAll(list)
-                        applyHistoryFilter()
-                    }
-                    if (lastResult.isBottom) {
-                        bottom = true
-                    }
-                }
-                setRefreshing(false)
-                onLoadComplete()
-            } catch (e: Exception) {
-                loadFail(e)
-            }
-        }
+    private fun discardAccountResponse(request: HistoryPageRequests.Request) {
+        if (paging.fail(request) && historyScreenVisible && !isFinishing && !isDestroyed) resetForAccount()
     }
 
-    // ==================== 历史记录搜索（客户端过滤已加载记录） ====================
+    private fun finishPageFailure(message: String?) {
+        pagingFailed = true
+        setRefreshing(false)
+        onLoadComplete()
+        MsgUtil.showMsg(message ?: getString(R.string.text_load_failed))
+        applyHistoryFilter()
+    }
+
+    private fun scopeComplete(): Boolean =
+        paging.bottom || (paging.hasPage && YearFilter.beyondYear(paging.lastTimestamp, selectedYear))
+
+    private fun shouldAutoPage(): Boolean =
+        historyScreenVisible && !pagingFailed && !autoPaused && paging.hasPage && !scopeComplete() &&
+            (historyKeyword.isNotEmpty() ||
+                (selectedYear > YearFilter.ALL_YEARS && yearPages < MAX_AUTO_YEAR_PAGES))
+
+    private fun resumeAutomaticSearch() {
+        autoPaused = false
+        pagingFailed = false
+        yearPages = 0
+        applyHistoryFilter()
+        if (!paging.busy && !scopeComplete()) loadHistoryPage(refresh = !paging.hasPage)
+    }
 
     /**
      * 搜索入口：复用公共布局的 `filterBar`（隐藏它自带的三项「稍后再看」筛选）。
@@ -204,9 +297,12 @@ class HistoryActivity : RefreshListActivity() {
 
     private fun updateSearchBar() {
         val bar = historySearchBar ?: return
-        bar.text =
-            if (historyKeyword.isEmpty()) getString(R.string.fav_port_history_search_entry)
-            else getString(R.string.fav_port_history_search_active, historyKeyword)
+        bar.text = when {
+            historyKeyword.isEmpty() -> getString(R.string.fav_port_history_search_entry)
+            scopeComplete() -> getString(R.string.history_search_done, videoList.size)
+            pagingFailed || autoPaused -> getString(R.string.history_search_partial, videoList.size)
+            else -> getString(R.string.history_search_progress, allHistory.size)
+        }
     }
 
     private fun promptSearch() {
@@ -224,17 +320,29 @@ class HistoryActivity : RefreshListActivity() {
         ) { keyword -> applyKeyword(keyword) }.show()
     }
 
-    /** 已有关键词时的菜单：修改 / 清除（输入框留空不会回调，清除必须走这里）。 */
+    /** 修改、清除、暂停/继续全量搜索；暂停不丢弃已读取的游标和结果。 */
     private fun showSearchMenu() {
+        val items = mutableListOf(
+            getString(R.string.fav_port_history_search_edit),
+            getString(R.string.fav_port_history_search_clear)
+        )
+        if (!scopeComplete()) items.add(getString(
+            if (autoPaused || pagingFailed) R.string.history_search_resume else R.string.history_search_pause
+        ))
         TerminalDialog.menu(
             context = this,
             title = getString(R.string.fav_port_history_search_current, historyKeyword),
-            items = listOf(
-                getString(R.string.fav_port_history_search_edit),
-                getString(R.string.fav_port_history_search_clear)
-            )
+            items = items
         ) { which ->
-            if (which == 0) showSearchInput() else applyKeyword("")
+            when (which) {
+                0 -> showSearchInput()
+                1 -> applyKeyword("")
+                2 -> if (autoPaused || pagingFailed) resumeAutomaticSearch() else {
+                    autoPaused = true
+                    setRefreshing(false)
+                    applyHistoryFilter()
+                }
+            }
         }.show()
     }
 
@@ -242,12 +350,16 @@ class HistoryActivity : RefreshListActivity() {
         val normalized = keyword.trim()
         if (normalized == historyKeyword) return
         historyKeyword = normalized
-        updateSearchBar()
-        // 历史搜索没有服务端接口，过滤范围就是「已加载的这么多条」，说清楚免得用户以为搜了全部
-        if (historyKeyword.isNotEmpty()) {
-            MsgUtil.showMsg(getString(R.string.fav_port_history_search_scope, allHistory.size))
-        }
+        autoPaused = false
+        pagingFailed = false
+        yearPages = 0
         applyHistoryFilter()
+        if (normalized.isNotEmpty() && !scopeComplete()) {
+            resumeAutomaticSearch()
+        } else if (!paging.busy) {
+            setRefreshing(false)
+            if (shouldAutoPage()) loadHistoryPage()
+        }
     }
 
     private fun updateYearChip() {
@@ -280,71 +392,15 @@ class HistoryActivity : RefreshListActivity() {
     private fun applyYear(year: Int) {
         if (year == selectedYear) return
         selectedYear = year
-        yearFilterGeneration++
-        isAutoPagingYear = false
+        autoPaused = false
+        pagingFailed = false
+        yearPages = 0
         updateYearChip()
         applyHistoryFilter()
-        if (selectedYear > YearFilter.ALL_YEARS) {
-            ensureHistoryYearLoaded()
-        }
-    }
-
-    /** 选定年份后自动续翻，直到最后一条观看年份严格小于目标年、到底或达到页数上限。 */
-    private fun ensureHistoryYearLoaded() {
-        val targetYear = selectedYear
-        if (targetYear <= YearFilter.ALL_YEARS || bottom || lastResult.isBottom || isAutoPagingYear) return
-        val lastViewAt = allHistory.lastOrNull()?.viewAt ?: 0L
-        if (allHistory.isNotEmpty() && YearFilter.beyondYear(lastViewAt, targetYear)) return
-
-        isAutoPagingYear = true
-        setRefreshing(true)
-        MsgUtil.showMsg(getString(R.string.text_year_loading_more, targetYear))
-        loadNextHistoryForYear(yearFilterGeneration, targetYear, 0)
-    }
-
-    private fun loadNextHistoryForYear(generation: Int, targetYear: Int, pagesFetched: Int) {
-        if (pagesFetched >= MAX_AUTO_YEAR_PAGES) {
-            isAutoPagingYear = false
+        if ((year > YearFilter.ALL_YEARS || historyKeyword.isNotEmpty()) && !scopeComplete()) {
+            resumeAutomaticSearch()
+        } else if (!paging.busy) {
             setRefreshing(false)
-            onLoadComplete()
-            return
-        }
-        CenterThreadPool.run {
-            try {
-                val list: MutableList<VideoCard> = ArrayList()
-                val result = HistoryApi.getHistory(lastResult, list)
-                runOnUiThread {
-                    if (generation != yearFilterGeneration || selectedYear != targetYear) {
-                        isAutoPagingYear = false
-                        return@runOnUiThread
-                    }
-                    lastResult = result
-                    if (result.code == 0) {
-                        allHistory.addAll(list)
-                        if (result.isBottom) bottom = true
-                        applyHistoryFilter()
-                        val lastViewAt = allHistory.lastOrNull()?.viewAt ?: 0L
-                        val shouldContinue = !bottom &&
-                            !result.isBottom &&
-                            list.isNotEmpty() &&
-                            !YearFilter.beyondYear(lastViewAt, targetYear)
-                        if (shouldContinue) {
-                            loadNextHistoryForYear(generation, targetYear, pagesFetched + 1)
-                            return@runOnUiThread
-                        }
-                    }
-                    isAutoPagingYear = false
-                    setRefreshing(false)
-                    onLoadComplete()
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    if (generation == yearFilterGeneration) {
-                        isAutoPagingYear = false
-                        loadFail(e)
-                    }
-                }
-            }
         }
     }
 
@@ -356,11 +412,19 @@ class HistoryActivity : RefreshListActivity() {
         } else {
             byKeyword.filter { YearFilter.matchesYear(it.viewAt, selectedYear) }
         }
-        videoList.clear()
-        videoList.addAll(filtered)
-        videoCardAdapter?.updateList(videoList)
+        if (videoList != filtered) {
+            videoList.clear()
+            videoList.addAll(filtered)
+            videoCardAdapter?.updateList(videoList)
+        }
         if (videoList.isEmpty()) {
+            emptyView?.isClickable = pagingFailed || autoPaused
             emptyView?.text = when {
+                historyKeyword.isNotEmpty() && !scopeComplete() && (pagingFailed || autoPaused) ->
+                    getString(R.string.history_search_empty_partial)
+                historyKeyword.isNotEmpty() && !scopeComplete() ->
+                    getString(R.string.history_search_empty_loading)
+                pagingFailed -> getString(R.string.text_list_empty_retry)
                 selectedYear > YearFilter.ALL_YEARS && historyKeyword.isNotEmpty() ->
                     getString(R.string.fav_port_history_search_empty) + "\n" + getString(R.string.text_history_year_empty)
                 selectedYear > YearFilter.ALL_YEARS ->
@@ -374,6 +438,7 @@ class HistoryActivity : RefreshListActivity() {
         } else {
             hideEmptyView()
         }
+        updateSearchBar()
         updateMultiEntryBar()
     }
 
@@ -422,6 +487,7 @@ class HistoryActivity : RefreshListActivity() {
 
     /** 删除单条：先确认（记录删除不可恢复），成功后直接本地移除，不整页重拉。 */
     private fun confirmDeleteSingle(card: VideoCard) {
+        val owner = accountGeneration
         TerminalDialog.confirm(
             context = this,
             title = getString(R.string.social_history_delete_title),
@@ -431,8 +497,10 @@ class HistoryActivity : RefreshListActivity() {
         ) {
             CenterThreadPool.run {
                 try {
+                    if (owner != NetWorkUtil.getAccountGeneration()) return@run
                     val code = HistoryApi.deleteHistory(card.aid, card.bvid ?: "")
                     runOnUiThread {
+                        if (owner != NetWorkUtil.getAccountGeneration()) return@runOnUiThread
                         if (code == 0) {
                             MsgUtil.showMsg(getString(R.string.social_history_deleted_ok, 1))
                             removeDeletedFromList(listOf(card.aid))
@@ -492,6 +560,7 @@ class HistoryActivity : RefreshListActivity() {
     }
 
     private fun confirmDeleteBatch(aids: List<Long>) {
+        val owner = accountGeneration
         if (HistoryApi.exceedsBatchLimit(aids.size)) {
             MsgUtil.showMsg(getString(R.string.social_history_batch_limit, HistoryApi.MAX_BATCH_DELETE))
             return
@@ -504,10 +573,12 @@ class HistoryActivity : RefreshListActivity() {
             cancelText = getString(R.string.btn_cancel)
         ) {
             CenterThreadPool.run {
+                if (owner != NetWorkUtil.getAccountGeneration()) return@run
                 val succeeded = HistoryApi.deleteHistoryBatch(aids)
                 val okCount = succeeded.size
                 val failCount = aids.size - okCount
                 runOnUiThread {
+                    if (owner != NetWorkUtil.getAccountGeneration()) return@runOnUiThread
                     val msg = when {
                         okCount == 0 -> getString(R.string.social_history_deleted_none)
                         failCount == 0 -> getString(R.string.social_history_deleted_ok, okCount)
@@ -524,6 +595,7 @@ class HistoryActivity : RefreshListActivity() {
     private fun removeDeletedFromList(deletedAids: List<Long>) {
         if (deletedAids.isEmpty()) return
         val deleted = HashSet(deletedAids)
+        this.deletedAids.addAll(deleted)
         // 全量列表同步移除：否则清掉搜索词后，已删除的记录会「复活」
         allHistory.removeAll { deleted.contains(it.aid) }
         applyHistoryFilter()
