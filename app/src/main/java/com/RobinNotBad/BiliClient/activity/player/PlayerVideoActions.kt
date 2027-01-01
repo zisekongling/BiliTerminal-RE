@@ -197,7 +197,7 @@ internal fun PlayerActivity.cancelSleepTimer() {
 private fun PlayerActivity.refreshSleepTimerIcon() {
     if (!hasBound_btn_sleep_timer) return
     btn_sleep_timer.setImageResource(
-        if (sleepTimerMinutes > 0) R.drawable.icon_player_clock_fading else R.drawable.icon_time
+        if (sleepTimerMinutes > 0) R.drawable.icon_player_clock_fading else R.drawable.ic_player_more_moon
     )
 }
 

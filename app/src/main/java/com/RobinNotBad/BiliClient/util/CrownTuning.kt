@@ -3,11 +3,8 @@ package com.RobinNotBad.BiliClient.util
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.hardware.input.InputManager
-import android.view.InputDevice
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
-import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.article.OpusInfoActivity
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicInfoActivity
@@ -15,17 +12,16 @@ import com.RobinNotBad.BiliClient.activity.reply.ReplyInfoActivity
 import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
 import com.RobinNotBad.BiliClient.adapter.ReplyAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
-import com.RobinNotBad.BiliClient.ui.widget.CrownInputPolicy
 import kotlin.math.abs
 import kotlin.math.max
 
 /**
  * 表冠功能的公有配置与纯调参层（不再经 `OptionalFeatures` 反射转发）。
  *
- * 覆盖：总开关与硬件自动启用、震动反馈开关、手动兼容模式开关（默认关、不自动触发）、
+ * 覆盖：总开关与自动启用、震动反馈开关、手动兼容模式开关（默认关、不自动触发）、
  * 详情/评论/通用分场景灵敏度、异常滚动基准下限与大轴值封顶、图片/视频表冠缩放与方向。
  *
- * 偏好键名沿用旧版字符串，升级后保留用户既有设置；未写过场景键或旧灵敏度键时，
+ * 除兼容模式外沿用旧版偏好键，升级后保留用户既有设置；未写过场景键或旧灵敏度键时，
  * 回落到旧版公共倍率 [CrownSpeedPrefs.scale]。
  */
 object CrownTuning {
@@ -80,9 +76,6 @@ object CrownTuning {
     )
 
     // ==================== 纯计算规则（可直接进 JVM 单测） ====================
-
-    internal fun defaultEnabled(autoEnable: Boolean, hasHardware: Boolean): Boolean =
-        autoEnable && hasHardware
 
     internal fun scene(comment: Boolean, detail: Boolean): Scene = when {
         comment -> Scene.COMMENT
@@ -143,36 +136,11 @@ object CrownTuning {
 
     // ==================== 偏好读写 ====================
 
-    fun enabled(): Boolean {
-        if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROTATORY_ENABLE)) {
-            return SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROTATORY_ENABLE, false)
-        }
-        return runCatching { defaultEnabled(BiliTerminal.context) }.getOrDefault(false)
-    }
+    // 部分系统只在事件到达时提供编码器来源，设备列表里查不到。来源由分发层判断。
+    fun enabled(): Boolean = resolveEnabled(SharedPreferencesUtil::getBoolean)
 
-    internal fun defaultEnabled(context: Context?): Boolean =
-        defaultEnabled(autoEnable(), hasRotaryHardware(context))
-
-    internal fun autoEnable(): Boolean =
-        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROTATORY_AUTO_ENABLE, DEFAULT_AUTO_ENABLE)
-
-    /** 同时识别标准 `SOURCE_ROTARY_ENCODER` 与设备名含表冠关键词的输入设备。 */
-    internal fun hasRotaryHardware(context: Context?): Boolean {
-        if (context == null) return false
-        return try {
-            val manager = context.getSystemService(Context.INPUT_SERVICE) as? InputManager
-                ?: return false
-            val ids = manager.inputDeviceIds ?: return false
-            for (id in ids) {
-                val device = manager.getInputDevice(id) ?: continue
-                if ((device.sources and InputDevice.SOURCE_ROTARY_ENCODER) != 0) return true
-                if (CrownInputPolicy.isCrownDeviceName(device.name)) return true
-            }
-            false
-        } catch (_: Throwable) {
-            false
-        }
-    }
+    internal fun resolveEnabled(read: (String, Boolean) -> Boolean): Boolean =
+        read(SettingsKeys.UI_ROTATORY_ENABLE, read(SettingsKeys.UI_ROTATORY_AUTO_ENABLE, DEFAULT_AUTO_ENABLE))
 
     fun rotationHapticsEnabled(): Boolean =
         SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROTATORY_HAPTICS, DEFAULT_ROTATION_HAPTICS)
@@ -265,7 +233,7 @@ object CrownTuning {
             "switch", context.getString(R.string.crown_enable_name),
             SettingsKeys.UI_ROTATORY_ENABLE,
             context.getString(R.string.crown_enable_desc),
-            defaultEnabled(context).toString()
+            enabled().toString()
         )
         sections += SettingSection(
             "switch", context.getString(R.string.crown_auto_enable_name),
@@ -325,7 +293,7 @@ object CrownTuning {
         SearchItem("enable", R.string.crown_enable_name, R.string.crown_enable_desc,
             "表冠 适配 总开关", SettingsKeys.UI_ROTATORY_ENABLE),
         SearchItem("auto_enable", R.string.crown_auto_enable_name, R.string.crown_auto_enable_desc,
-            "表冠 自动启用 硬件", SettingsKeys.UI_ROTATORY_AUTO_ENABLE),
+            "表冠 自动启用 默认", SettingsKeys.UI_ROTATORY_AUTO_ENABLE),
         SearchItem("compat", R.string.crown_compat_name, R.string.crown_compat_desc,
             "表冠 兼容 模式", SettingsKeys.UI_ROTATORY_COMPAT),
         SearchItem("detail", R.string.crown_detail, R.string.crown_sensitivity_desc,

@@ -624,13 +624,16 @@ public class FavoriteApi {
      * {@code medialist/gateway/coll/resource/batch/del}（老「取消收藏」）。
      */
     private static int dealFavorites(long mediaId, String resources, String addIds, String delIds) throws IOException, JSONException {
+        return dealFavorites(mediaId, resources, addIds, delIds, NetWorkUtil.getAccountGeneration());
+    }
+
+    private static int dealFavorites(long mediaId, String resources, String addIds, String delIds, long generation) throws IOException, JSONException {
         if (mediaId <= 0 || resources == null || resources.isEmpty()) return -400;
         NetWorkUtil.FormData formData = new NetWorkUtil.FormData()
                 .put("resources", resources)
                 .put("add_media_ids", addIds == null ? "" : addIds)
-                .put("del_media_ids", delIds == null ? "" : delIds)
-                .put("csrf", NetWorkUtil.currentCsrf());
-        JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.post(URL_RESOURCE_BATCH_DEAL, formData.toString(), NetWorkUtil.webHeaders).body()).string());
+                .put("del_media_ids", delIds == null ? "" : delIds);
+        JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.postAccountForm(URL_RESOURCE_BATCH_DEAL, formData.toString(), generation).body()).string());
         Log.e("debug-收藏操作", result.toString());
         return result.getInt("code");
     }
@@ -643,6 +646,13 @@ public class FavoriteApi {
     public static int addFavorite(long aid, long mediaId) throws IOException, JSONException {
         if (aid <= 0) return -400;
         return dealFavorites(mediaId, aid + ":2", String.valueOf(mediaId), "");
+    }
+
+    /** 详情页选择器：不能让旧页面排队的写请求改动新账号。 */
+    public static int setVideoFavorite(long aid, long mediaId, boolean add, long generation) throws IOException, JSONException {
+        if (aid <= 0) return -400;
+        String id = String.valueOf(mediaId);
+        return dealFavorites(mediaId, aid + ":2", add ? id : "", add ? "" : id, generation);
     }
 
     /**
