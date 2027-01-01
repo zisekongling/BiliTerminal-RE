@@ -17,7 +17,6 @@ import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.widget.ImageViewCompat
 
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.ui.widget.RoundSearchBar
@@ -29,7 +28,6 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.YearFilter
-import kotlin.math.roundToInt
 
 /** 空间投稿的一个排序档位：[labelRes] 是弹窗里的文案，[order] 直接就是接口参数值。 */
 private data class SpaceVideoSortOption(@StringRes val labelRes: Int, val order: String)
@@ -55,7 +53,6 @@ class UserVideoFragment : RefreshListFragment() {
     private var keywordInput: EditText? = null
     private var sortButton: AppCompatImageButton? = null
     private var yearChip: TextView? = null
-    private var appBar: View? = null
 
     /** 当前关键词（已 trim）：空串 = 不过滤，等于「全部投稿」 */
     private var keyword = ""
@@ -130,8 +127,8 @@ class UserVideoFragment : RefreshListFragment() {
 
         allLoadedVideos.clear()
         videoList = ArrayList()
-        appBar = view.findViewById(R.id.videoSearchAppBar)
-        initSearchBar(view)
+        val appBar = view.findViewById<View>(R.id.videoSearchAppBar)
+        initSearchBar(view, appBar)
         setupAutoHideBars(appBar)
         setOnLoadMoreListener { page -> continueLoading(page) }
         // 注册下拉刷新：基类默认禁用且此前未注册，失败后只能退出重进；空态/失败态靠它重试
@@ -174,20 +171,10 @@ class UserVideoFragment : RefreshListFragment() {
 
     // ==================== 搜索栏与排序入口 ====================
 
-    private fun initSearchBar(view: View) {
-        keywordInput = view.findViewById(R.id.keywordInput)
-        keywordInput?.let { input ->
-            // Strict M3 restyles the input's padding. The XML start padding reserves
-            // the overlaid sort button; don't let the text move underneath it.
-            val sortSlot = input.paddingStart
-            WearShapes.search(input)
-            if (input.paddingStart < sortSlot) {
-                input.setPaddingRelative(sortSlot, input.paddingTop, input.paddingEnd, input.paddingBottom)
-            }
-        }
-        (activity as? BaseActivity)?.let { host ->
-            RoundSearchBar.install(host, view.findViewById(R.id.videoSearchbar)) {
-                appBar?.translationY?.roundToInt() ?: 0
+    private fun initSearchBar(view: View, bar: View) {
+        keywordInput = view.findViewById<EditText>(R.id.keywordInput).also { input ->
+            (activity as? BaseActivity)?.let { host ->
+                RoundSearchBar.installSpaceSearch(host, view.findViewById(R.id.videoSearchbar), bar, input)
             }
         }
         sortButton = view.findViewById(R.id.sortButton)

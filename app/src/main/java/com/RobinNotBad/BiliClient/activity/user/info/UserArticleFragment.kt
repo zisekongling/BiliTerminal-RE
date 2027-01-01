@@ -15,11 +15,13 @@ import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.widget.ImageViewCompat
 
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.adapter.article.ArticleCardAdapter
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.model.ArticleCard
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.widget.RoundSearchBar
 import com.RobinNotBad.BiliClient.util.ArticleSearchScanner
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.SpaceArticlePager
@@ -93,8 +95,9 @@ class UserArticleFragment : RefreshListFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         articleList = ArrayList()
-        initSearchBar(view)
-        setupAutoHideBars(view.findViewById(R.id.articleSearchAppBar))
+        val bar = view.findViewById<View>(R.id.articleSearchAppBar)
+        initSearchBar(view, bar)
+        setupAutoHideBars(bar)
         setOnLoadMoreListener { continueLoading() }
         // 注册下拉刷新：基类默认禁用且此前未注册，失败后只能退出重进；失败空态靠它重试
         setOnRefreshListener { loadFirstPage() }
@@ -123,11 +126,15 @@ class UserArticleFragment : RefreshListFragment() {
 
     // ==================== 搜索栏 ====================
 
-    private fun initSearchBar(view: View) {
+    private fun initSearchBar(view: View, bar: View) {
         sortButton = view.findViewById(R.id.sortButton)
         sortButton?.setOnClickListener { showSortDialog() }
         updateSortButton()
-        keywordInput = view.findViewById(R.id.keywordInput)
+        keywordInput = view.findViewById<EditText>(R.id.keywordInput).also { input ->
+            (activity as? BaseActivity)?.let { host ->
+                RoundSearchBar.installSpaceSearch(host, view.findViewById(R.id.articleSearchbar), bar, input)
+            }
+        }
         keywordInput?.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
                 submitSearch()

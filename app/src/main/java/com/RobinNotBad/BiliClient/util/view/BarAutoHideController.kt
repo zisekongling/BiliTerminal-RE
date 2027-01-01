@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
+import com.RobinNotBad.BiliClient.ui.widget.RoundRecyclerView
 
 /**
  * 顶部工具条的「滚动自动收回」（方案 A + 方案 B）。
@@ -50,6 +51,7 @@ class BarAutoHideController(private val recyclerView: RecyclerView) {
 
     /** 当宿主本身已是 FrameLayout 浮层时，直接对该 View 做平移与高度监听。 */
     private var overlayDirectBar: View? = null
+    private var searchFadeList: RoundRecyclerView? = null
 
     /** 与 [overlayBarStack] 配对的下拉刷新容器（用于同步转圈偏移）。 */
     private var swipeRefresh: SwipeRefreshLayout? = null
@@ -205,7 +207,14 @@ class BarAutoHideController(private val recyclerView: RecyclerView) {
             swipeRefresh = swipe
             RoundChoiceListOverlay.markFloatingTopOverlay(recyclerView)
             recyclerView.clipToPadding = false
-            if (single.background == null) single.background = buildTopScrim()
+            if (single.background == null) {
+                // 空间搜索栏下方有壁纸或玻璃时只渐隐列表，避免给空态也盖一条主题色。
+                if (recyclerView is RoundRecyclerView && ColorScheme.hasWindowBackdrop()) {
+                    searchFadeList = recyclerView
+                } else {
+                    single.background = buildTopScrim()
+                }
+            }
             overlayDirectBar = single
             single.addOnLayoutChangeListener(stackLayoutListener)
             single.post { syncTopInset() }
@@ -324,6 +333,7 @@ class BarAutoHideController(private val recyclerView: RecyclerView) {
     private fun syncTopInset() {
         val host = overlayBarStack ?: overlayDirectBar ?: return
         val inset = if (hasActiveBar()) host.height.coerceAtLeast(0) else 0
+        searchFadeList?.searchFadeHeight = (inset + host.translationY).toInt().coerceAtLeast(0)
         if (inset > 0) cachedHeight = inset
         if (inset == currentTopInset) return
         currentTopInset = inset
@@ -389,6 +399,7 @@ class BarAutoHideController(private val recyclerView: RecyclerView) {
             if (stack != null) {
                 stack.translationY = shiftY
                 stack.alpha = alpha
+                searchFadeList?.searchFadeHeight = (distance + shiftY).toInt().coerceAtLeast(0)
             } else {
                 targets.forEach { bar ->
                     bar.translationY = shiftY

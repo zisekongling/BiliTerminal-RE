@@ -30,11 +30,15 @@ import org.junit.Test
 class SearchBarRoundDeviceTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
 
-    @Test fun searchAndUserVideoKeepActionsInsideScreen() {
+    @Test fun searchAndUserVideoKeepActionsInsideScreen() = checkSearchBars(false)
+
+    @Test fun spaceSearchWithGlassKeepsWallpaperClear() = checkSearchBars(true)
+
+    private fun checkSearchBars(glass: Boolean) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("cleanTestDevice") == "yes")
         val round = InstrumentationRegistry.getArguments().getString("watchShape") == "round"
         for (style in listOf(UiStyle.M3, UiStyle.STRICT)) {
-            withFixture(round, style) {
+            withFixture(round, style, glass) {
                 ActivityScenario.launch(SearchActivity::class.java).use { scene ->
                     await(scene, R.id.searchbar)
                     // Only seed the post-search state; no real query or account is needed.
@@ -51,15 +55,18 @@ class SearchBarRoundDeviceTest {
                 val input = Intent(inst.targetContext, UserInfoActivity::class.java).putExtra("mid", 123L)
                 ActivityScenario.launch<UserInfoActivity>(input).use { scene ->
                     await(scene, R.id.viewPager)
-                    scene.onActivity { it.findViewById<ViewPager>(R.id.viewPager).setCurrentItem(1, false) }
-                    await(scene, R.id.sortButton)
-                    scene.onActivity { a -> verify(a, R.id.sortButton, R.id.searchButton, round) }
-                    // Offscreen page may already have been created. Revisit without changing settings.
-                    scene.onActivity { it.findViewById<ViewPager>(R.id.viewPager).setCurrentItem(0, false) }
-                    inst.waitForIdleSync()
-                    scene.onActivity { it.findViewById<ViewPager>(R.id.viewPager).setCurrentItem(1, false) }
-                    await(scene, R.id.sortButton)
-                    scene.onActivity { a -> verify(a, R.id.sortButton, R.id.searchButton, round) }
+                    // 两页预加载后有同名控件，必须从当前页的搜索栏开始查找。
+                    for (page in listOf(1, 2, 1, 2)) {
+                        val barId = if (page == 1) R.id.videoSearchAppBar else R.id.articleSearchAppBar
+                        scene.onActivity { it.findViewById<ViewPager>(R.id.viewPager).setCurrentItem(page, false) }
+                        await(scene, barId)
+                        scene.onActivity { a ->
+                            val bar = a.findViewById<View>(barId)
+                            assertTrue(bar.getGlobalVisibleRect(Rect()))
+                            if (glass) assertNull("玻璃搜索栏不应再叠加整行渐变", bar.background)
+                            verify(a, R.id.sortButton, R.id.searchButton, round, bar)
+                        }
+                    }
                 }
             }
         }
@@ -82,10 +89,10 @@ class SearchBarRoundDeviceTest {
         fail("Search fixture not ready: $id")
     }
 
-    private fun verify(a: BaseActivity, sortId: Int, searchId: Int, round: Boolean) {
-        val field = a.findViewById<EditText>(R.id.keywordInput)
-        val sort = a.findViewById<View>(sortId)
-        val search = a.findViewById<View>(searchId)
+    private fun verify(a: BaseActivity, sortId: Int, searchId: Int, round: Boolean, root: View = a.window.decorView) {
+        val field = root.findViewById<EditText>(R.id.keywordInput)
+        val sort = root.findViewById<View>(sortId)
+        val search = root.findViewById<View>(searchId)
         fun bounds(v: View): Rect {
             val pos = IntArray(2)
             v.getLocationOnScreen(pos)
@@ -109,12 +116,13 @@ class SearchBarRoundDeviceTest {
         }
     }
 
-    private fun withFixture(round: Boolean, style: String, test: () -> Unit) {
+    private fun withFixture(round: Boolean, style: String, glass: Boolean, test: () -> Unit) {
         val prefs = SharedPreferencesUtil.getSharedPreferences()
         val flags = mapOf(
             SettingsKeys.UI_ROUND to round,
             SettingsKeys.UI_ROUND_TOPBAR to round,
-            SettingsKeys.UI_ROUND_LIST_EFFECT to false,
+            SettingsKeys.UI_ROUND_LIST_EFFECT to glass,
+            SettingsKeys.UI_LIQUID_GLASS to glass,
             SettingsKeys.TOPBAR_ISLAND to false,
             SettingsKeys.SEARCH_SUGGESTIONS_ENABLE to false,
             SharedPreferencesUtil.SEARCH_DEFAULT_CONTENT_ENABLE to false,

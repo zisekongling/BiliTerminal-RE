@@ -44,6 +44,14 @@ open class RoundRecyclerView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.recyclerview.R.attr.recyclerViewStyle
 ) : RecyclerView(context, attrs, defStyleAttr), RoundEdgeHost {
+    /** 悬浮搜索栏实际覆盖的高度，独立于列表为展开态预留的固定内边距。 */
+    internal var searchFadeHeight = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     override var roundEdges: RoundEdges? = null
         set(value) {
             field = value
@@ -75,7 +83,8 @@ class RoundEdges internal constructor(view: View, private val listEffect: Boolea
         val bottom: Int
         if (!fullPage) {
             val length = minOf(view.height / 8, (16f * view.resources.displayMetrics.density + .5f).toInt())
-            top = if (view.canScrollVertically(-1)) length else 0
+            val covered = (view as? RoundRecyclerView)?.searchFadeHeight ?: 0
+            top = if (view.canScrollVertically(-1)) maxOf(length, covered) else 0
             bottom = if (view.canScrollVertically(1)) length else 0
         } else {
             top = topFade

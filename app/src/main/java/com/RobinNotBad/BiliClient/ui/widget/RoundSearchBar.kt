@@ -1,14 +1,32 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewTreeObserver
+import android.widget.EditText
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import kotlin.math.roundToInt
 
 /** Only the expanded search row, not the page or result list, needs to fit the round display. */
 internal object RoundSearchBar {
+    /** 空间视频和专栏共用。排序按钮覆盖在输入框起始侧，换肤后仍要留出按钮宽度。 */
+    fun installSpaceSearch(activity: BaseActivity, row: View, bar: View, input: EditText) {
+        val sortSlot = input.paddingStart
+        WearShapes.search(input)
+        if (UiStyle.isLiquid()) {
+            // 非严格样式仍使用 XML 底图，让边框与玻璃面板的半圆端点重合。
+            (input.background?.mutate() as? GradientDrawable)?.cornerRadius = Float.MAX_VALUE
+        }
+        if (input.paddingStart < sortSlot) {
+            input.setPaddingRelative(sortSlot, input.paddingTop, input.paddingEnd, input.paddingBottom)
+        }
+        install(activity, row) { bar.translationY.roundToInt() }
+    }
+
     fun install(
         activity: BaseActivity,
         row: View,
