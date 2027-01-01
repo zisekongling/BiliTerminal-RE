@@ -405,7 +405,7 @@ class SettingMainActivity : InstanceActivity() {
 
     private fun buildAboutGroup() {
         addGroup(
-            R.drawable.icon_setting_about,
+            R.drawable.icon_info,
             getString(R.string.reorganize_about),
             getString(R.string.reorganize_about_desc),
             "about"

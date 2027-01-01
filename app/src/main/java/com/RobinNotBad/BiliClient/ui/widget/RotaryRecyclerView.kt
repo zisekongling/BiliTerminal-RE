@@ -121,7 +121,6 @@ class RotaryRecyclerView @JvmOverloads constructor(
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
         // 自己是 ViewPager 离屏页里的控件时不接这一格（反馈 #228）。焦点会留在切走的那一页上，
         // 编码器事件顺着旧焦点路径先落到这里；拦不住的话下面的 `super`（RecyclerView 本身就认
         // 表冠源）照样会滚，用户看到的是「当前页纹丝不动、看不见的那页在后台滚」。让路之后
@@ -130,7 +129,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
         if (RotaryEncoderSupport.isSystemFirstMode()) {
             return RotaryEncoderSupport.handleSystemFirst(
                 this, event,
-                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
+                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.CrownTuning.KIND_LIST, this),
                 // 横竖两个方向都算「框架动过」：横向列表（直播、播放器分组条等）在框架路径里
                 // 走的是 canScrollHorizontally 分支，只看竖直偏移会把「已经滚过」误判成「没动」。
                 // 这个带符号差值是框架实际滚了多少像素，26.11.09 起还要拿来抵扣补位距离
@@ -141,7 +140,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
         }
         if (RotaryEncoderSupport.handle(
                 this, event,
-                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
+                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.CrownTuning.KIND_LIST, this),
                 requestFocus = true
             ) { smoothScrollBy(0, it) }
         ) return true

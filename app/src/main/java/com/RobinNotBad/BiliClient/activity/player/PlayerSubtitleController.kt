@@ -57,7 +57,7 @@ internal class PlayerSubtitleController(
         }
         // 换分支时立刻隐藏上一段的字幕；新轨加载成功后再显示。
         subtitleText().visibility = View.GONE
-        subtitleButton().setImageResource(R.mipmap.subtitle_off)
+        subtitleButton().setImageResource(R.drawable.icon_player_cc_off)
     }
 
     fun hideWhenNoTrack() {
@@ -87,7 +87,7 @@ internal class PlayerSubtitleController(
                 if (timeline.finishLoad(token, loaded)) {
                     activity.runOnUiThread {
                         if (generation == sourceGeneration && isEnabled) {
-                            subtitleButton().setImageResource(R.mipmap.subtitle_on)
+                            subtitleButton().setImageResource(R.drawable.icon_player_cc_on)
                         }
                     }
                 }
@@ -158,7 +158,7 @@ internal class PlayerSubtitleController(
         activity.runOnUiThread {
             if (generation == sourceGeneration && userOff) {
                 subtitleText().visibility = View.GONE
-                subtitleButton().setImageResource(R.mipmap.subtitle_off)
+                subtitleButton().setImageResource(R.drawable.icon_player_cc_off)
             }
         }
     }

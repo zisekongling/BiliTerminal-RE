@@ -311,7 +311,7 @@ internal fun PlayerActivity.setDanmakuVisibility(visible: Boolean) {
     isDanmakuVisible = visible
     refreshDanmakuDrawing()
     if (hasBound_btn_danmaku) {
-        btn_danmaku.setImageResource(if (visible) R.mipmap.danmakuon else R.mipmap.danmakuoff)
+        btn_danmaku.setImageResource(if (visible) R.drawable.icon_player_danmaku_on else R.drawable.icon_player_danmaku_off)
     }
 }
 

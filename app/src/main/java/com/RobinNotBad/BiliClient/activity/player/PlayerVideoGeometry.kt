@@ -378,8 +378,8 @@ internal fun PlayerActivity.clampVideoOffset() {
  */
 internal fun PlayerActivity.rotaryZoom(event: MotionEvent): Boolean {
     // 开关关着：完全不改变现状（一次判断之外什么都不做，等价于没有这段代码）
-    if (!com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomEnabled(
-            com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_VIDEO
+    if (!com.RobinNotBad.BiliClient.util.CrownTuning.zoomEnabled(
+            com.RobinNotBad.BiliClient.util.CrownTuning.KIND_VIDEO
         )
     ) {
         return false
@@ -403,9 +403,9 @@ internal fun PlayerActivity.rotaryZoom(event: MotionEvent): Boolean {
     )
     // 这一格没有滚动量（表冠转到头时有的机型报 0）：不消费
     if (rawAxis == 0f) return false
-    val axis = com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomAxis(rawAxis)
-    val step = com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomStep(
-        com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_VIDEO
+    val axis = com.RobinNotBad.BiliClient.util.CrownTuning.zoomAxis(rawAxis)
+    val step = com.RobinNotBad.BiliClient.util.CrownTuning.zoomStep(
+        com.RobinNotBad.BiliClient.util.CrownTuning.KIND_VIDEO
     )
     // clampScale 先把「别的路径写进来的 NaN/越界值」收回区间，再按格步进
     val current = PlayerZoomPolicy.clampScale(layout_video.scaleX)

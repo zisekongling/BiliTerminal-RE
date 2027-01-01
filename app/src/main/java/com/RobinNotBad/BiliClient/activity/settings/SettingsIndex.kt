@@ -244,28 +244,20 @@ object SettingsIndex {
             page("replies", R.string.pagename_settingrepliesactivity_001, R.string.settingtext_settinggroupactivity_045,
                 "content", SettingRepliesActivity::class.java)
             val labels = OptionalFeatures.inputSettingsSearchLabels(context).filter { it.isNotBlank() }
-            // 公共构建没有私有灵敏度注入时，分组里有一行公共的表冠滚动倍率。
-            val publicCrownSpeed = !OptionalFeatures.inputSensitivityInjected()
             for ((id, title) in NonPlayerSettings.groups) {
                 when {
                     id == "watch" -> continue
-                    id == "watch_input" && labels.isEmpty() && !CrownCapture.AVAILABLE && !publicCrownSpeed -> continue
                     id.startsWith("watch_") -> group(id, title, parent = "watch")
                     id == "updates" -> group(id, title, parent = "about")
                     else -> group(id, title, parent = "content")
                 }
             }
+            for (item in com.RobinNotBad.BiliClient.util.CrownTuning.searchItems()) {
+                item("watch_input", "crown_${item.id}", item.titleRes, item.descRes, item.highlightId, item.keywords)
+            }
             if (CrownCapture.AVAILABLE) {
                 item("watch_input", "crown_capture", CrownCapture.title, CrownCapture.description,
                     SettingsKeys.CROWN_CAPTURE_ENABLED)
-            }
-            if (publicCrownSpeed) {
-                val name = text(R.string.setting_crown_speed_name)
-                entries += Entry(name, text(R.string.setting_crown_speed_desc), "表冠 滚动 速度 灵敏度 倍率",
-                    targetId = "public.input.crown_speed",
-                    path = paths.getValue("watch_input"), legacyGroup = "pref") {
-                    openGroup(it, "watch_input", titles.getValue("watch_input"), name)
-                }
             }
             for (label in labels) {
                 entries += Entry(label, targetId = "optional.input.$label",

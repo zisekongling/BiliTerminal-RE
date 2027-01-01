@@ -3,9 +3,12 @@
     android:tint="?android:attr/colorForeground"
     android:width="18dp"
     android:height="18dp"
-    android:viewportWidth="960"
-    android:viewportHeight="960">
+    android:viewportWidth="24"
+    android:viewportHeight="24">
     <path
-        android:fillColor="#3A3438"
-        android:pathData="M760,760v-160q0,-50 -35,-85t-85,-35L273,480l144,144 -57,56 -240,-240 240,-240 57,56 -144,144h367q83,0 141.5,58.5T840,600v160h-80Z" />
+        android:pathData="M9 6.2 4.2 11 9 15.8M4.5 11H15.5Q20 11 20 15.5V18"
+        android:strokeColor="#3A3438"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

@@ -1610,8 +1610,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
         RotaryOverlay.dispatch(window.decorView, event) { input ->
-            com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, input, this) ||
-                rotaryZoom(input) || super.dispatchGenericMotionEvent(input)
+            rotaryZoom(input) || super.dispatchGenericMotionEvent(input)
         }
 
     /**

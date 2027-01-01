@@ -4,14 +4,10 @@ import android.content.Context
 import com.RobinNotBad.BiliClient.R
 
 /**
- * 表冠每格滚动距离的公共可调项（公共构建没有私有灵敏度注入时生效）。
+ * 旧版表冠每格滚动距离倍率（百分数字符串，"50" = 0.5×）。
  *
- * 换算口径：位移 = 轴值 × 系统滚动基准（`config_verticalScrollFactor`，正常机 64dp × density）× 倍率，
- * 因此倍率直接线性改变每格滚动的像素数：1.0× 即系统基准量（手表上约 64dp）。
- * 用户在「设置 → 手表操作 → 表冠与输入 → 表冠滚动倍率」里调整，存百分数字符串（"50" = 0.5×）。
- *
- * 私有构建由 `FeatureHolder` 提供按控件分档的灵敏度（见 [OptionalFeatures.inputSensitivity]），
- * 它优先于这里的倍率，所以私有包不受本项影响。
+ * 现已迁入分场景灵敏度（[CrownTuning]）；当用户尚未写过场景键与旧浮点数键时，
+ * 这里仍作为默认回退值读取，避免升级后老用户的倍率设置丢失。
  */
 object CrownSpeedPrefs {
 

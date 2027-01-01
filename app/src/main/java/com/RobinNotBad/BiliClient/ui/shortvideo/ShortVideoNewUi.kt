@@ -1336,7 +1336,7 @@ class ShortVideoNewUi(
     )
 
     private fun moreEntries(): List<MoreEntry> = listOf(
-        MoreEntry(R.drawable.ic_sv_dm, null, UiText.of("弹幕"), activity.isDanmakuVisible) {
+        MoreEntry(R.drawable.ic_player_v2_danmaku, null, UiText.of("弹幕"), activity.isDanmakuVisible) {
             host.toggleDanmaku(); true
         },
         MoreEntry(0, fmtSpeed(host.currentSpeed()), UiText.of("倍速"), host.currentSpeed() != 1f) {
@@ -1345,16 +1345,16 @@ class ShortVideoNewUi(
         MoreEntry(0, currentQualityLabel(), UiText.of("清晰度"), false) {
             showQuality(); true
         },
-        MoreEntry(R.drawable.ic_sv_vm, null, UiText.of("音量 -"), false) {
+        MoreEntry(R.drawable.ic_player_v2_voldown, null, UiText.of("音量 -"), false) {
             host.changeVolume(false); false
         },
-        MoreEntry(R.drawable.ic_sv_vp, null, UiText.of("音量 +"), false) {
+        MoreEntry(R.drawable.ic_player_v2_volup, null, UiText.of("音量 +"), false) {
             host.changeVolume(true); false
         },
-        MoreEntry(R.drawable.ic_sv_later, null, UiText.of("稍后再看"), false) {
+        MoreEntry(R.drawable.ic_player_more_clock, null, UiText.of("稍后再看"), false) {
             addWatchLater(); false
         },
-        MoreEntry(R.drawable.ic_sv_dl, null, activity.getString(R.string.btn_download), false) {
+        MoreEntry(R.drawable.ic_player_more_download, null, activity.getString(R.string.btn_download), false) {
             download(); false
         },
         MoreEntry(R.drawable.ic_sv_ext, null, UiText.of("完整详情"), false) {
@@ -1595,7 +1595,7 @@ class ShortVideoNewUi(
         // 兼容模式 = 整体回退最后一个正式版的口径，不在这条新路上接管。
         if (RotaryEncoderSupport.isCompatMode()) return false
         // 总开关关闭或灵敏度填 0 时 multipleOf 返回 0：尊重用户关闭，交回原链路。
-        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
+        val multiple = RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.CrownTuning.KIND_SCROLL)
         if (multiple <= 0f) return false
         // 「更多」是一页放完的整屏弹层，没有可滚内容：吞掉，免得背后的信息流被滚走。
         if (moreLayer.visibility == View.VISIBLE) return true

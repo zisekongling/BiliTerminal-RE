@@ -93,7 +93,7 @@
                 android:contentDescription="@null"
                 android:importantForAccessibility="no"
                 android:padding="8dp"
-                app:srcCompat="@drawable/ic_sv_back" />
+                app:srcCompat="@drawable/ic_player_v2_back" />
 
             <TextView
                 android:id="@+id/shortNewClock"
@@ -137,7 +137,7 @@
                     android:layout_height="20dp"
                     android:contentDescription="@null"
                     android:importantForAccessibility="no"
-                    app:srcCompat="@drawable/ic_sv_info" />
+                    app:srcCompat="@drawable/ic_player_more_info" />
 
                 <TextView
                     android:id="@+id/shortNewDescriptionCount"
@@ -189,7 +189,7 @@
                     android:layout_height="20dp"
                     android:contentDescription="@null"
                     android:importantForAccessibility="no"
-                    app:srcCompat="@drawable/ic_sv_star" />
+                    app:srcCompat="@drawable/ic_player_more_star" />
 
                 <TextView
                     android:id="@+id/shortNewFavouriteCount"

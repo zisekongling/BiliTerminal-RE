@@ -848,7 +848,7 @@ class ShortVideoPagerAdapter(
                 controlVideo()
             }
 
-            buttonDanmaku?.setImageResource(if (isDanmakuVisible) R.mipmap.danmakuon else R.mipmap.danmakuoff)
+            buttonDanmaku?.setImageResource(if (isDanmakuVisible) R.drawable.icon_player_danmaku_on else R.drawable.icon_player_danmaku_off)
             buttonDanmaku?.setOnClickListener {
                 toggleDanmaku()
             }
@@ -967,10 +967,10 @@ class ShortVideoPagerAdapter(
             isDanmakuVisible = !isDanmakuVisible
             if (isDanmakuVisible) {
                 danmakuManager?.show()
-                buttonDanmaku?.setImageResource(R.mipmap.danmakuon)
+                buttonDanmaku?.setImageResource(R.drawable.icon_player_danmaku_on)
             } else {
                 danmakuManager?.hide()
-                buttonDanmaku?.setImageResource(R.mipmap.danmakuoff)
+                buttonDanmaku?.setImageResource(R.drawable.icon_player_danmaku_off)
             }
             // 「播放默认值 → 弹幕 = 沿用上次」的记录位，与长视频共用
             SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, isDanmakuVisible)
@@ -1684,7 +1684,7 @@ class ShortVideoPagerAdapter(
                 // prepare 前的 hide() 只记状态，真正隐藏由 DanmakuManager.prepared() 补上
                 if (!isDanmakuVisible) danmakuManager?.hide()
                 // 相邻页可能在用户切换开关之前就 bind 过，图标以开播这一刻为准
-                buttonDanmaku?.setImageResource(if (isDanmakuVisible) R.mipmap.danmakuon else R.mipmap.danmakuoff)
+                buttonDanmaku?.setImageResource(if (isDanmakuVisible) R.drawable.icon_player_danmaku_on else R.drawable.icon_player_danmaku_off)
                 // 弹幕 View 是 initPlayer 里才取到的，此时补一次圆屏留白（bind 时它还可能是 null）
                 if (newUi == null) applyRoundInsets()
 
@@ -2014,7 +2014,7 @@ class ShortVideoPagerAdapter(
             mainHandler.post {
                 if (activity.isFinishing || activity.isDestroyed) return@post
                 danmakuManager?.hide()
-                buttonDanmaku?.setImageResource(R.mipmap.danmakuoff)
+                buttonDanmaku?.setImageResource(R.drawable.icon_player_danmaku_off)
                 // 弹幕开关本来就关着的用户没打算看弹幕，别拿「点按钮可强制加载」去打扰他（26.12.10 拍板）；
                 // 上面把本页视图与按钮同步成「关」照旧要做
                 if (!isDanmakuVisible) return@post
@@ -2036,7 +2036,7 @@ class ShortVideoPagerAdapter(
             activity.danmakuGuardHintShown = true
             isDanmakuVisible = true
             danmakuManager?.show()
-            buttonDanmaku?.setImageResource(R.mipmap.danmakuon)
+            buttonDanmaku?.setImageResource(R.drawable.icon_player_danmaku_on)
             SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, true)
             MsgUtil.showMsg(activity.getString(R.string.player_port_danmaku_force_loading))
             loadDanmaku(item)

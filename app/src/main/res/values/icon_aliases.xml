@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 旧入口仍可按原资源名取图，主题变体随目标资源选择。 -->
+    <item type="drawable" name="icon_bangumi">@drawable/icon_menu_movie</item>
+    <item type="drawable" name="icon_update">@drawable/icon_setting_update</item>
+</resources>

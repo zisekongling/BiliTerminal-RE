@@ -55,7 +55,7 @@ import com.RobinNotBad.BiliClient.util.AudioNotificationPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
-import com.RobinNotBad.BiliClient.util.CrownSpeedPrefs
+import com.RobinNotBad.BiliClient.util.CrownTuning
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
 import com.RobinNotBad.BiliClient.util.FileUtil
@@ -340,18 +340,8 @@ class SettingGroupActivity : RefreshListActivity() {
             "browse_images",
             "updates" -> buildNonPlayerGroup(groupType)
             "watch_input" -> {
+                sections.addAll(CrownTuning.settingsSections(this))
                 sections.addAll(OptionalFeatures.inputSettingsSections(this))
-                if (!OptionalFeatures.inputSensitivityInjected()) {
-                    // 公共构建没有私有灵敏度档位：给一个统一倍率项，线性改变每格滚动距离。
-                    listChoose(
-                        getString(R.string.setting_crown_speed_name),
-                        getString(R.string.setting_crown_speed_desc),
-                        SettingsKeys.CROWN_SCROLL_SCALE,
-                        CrownSpeedPrefs.DEFAULT_VALUE,
-                        CrownSpeedPrefs.labels(this),
-                        CrownSpeedPrefs.VALUES
-                    )
-                }
                 if (CrownCapture.AVAILABLE) {
                     switch(getString(CrownCapture.title), getString(CrownCapture.description),
                         SettingsKeys.CROWN_CAPTURE_ENABLED, true) { CrownCapture.applySetting(this, it) }
@@ -585,7 +575,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         // 26.11.29（P3）：本地审计日志。只记「什么动作、哪个账号、什么时候」，不记任何凭据
         nav(
-            R.drawable.icon_setting_history,
+            R.drawable.icon_history,
             getString(R.string.settingtext_settinggroupactivity_095),
             getString(R.string.settingtext_settinggroupactivity_096)
         ) {
@@ -1448,10 +1438,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         subGroup("watch_long", R.drawable.icon_setting_sliders)
         subGroup("watch_perf", R.drawable.icon_setting_lab)
-        if (CrownCapture.AVAILABLE || OptionalFeatures.inputSettingsSections(this).isNotEmpty() ||
-            !OptionalFeatures.inputSensitivityInjected()) {
-            subGroup("watch_input", R.drawable.icon_setting_sliders)
-        }
+        subGroup("watch_input", R.drawable.icon_setting_sliders)
     }
 
     /** 渲染 [NonPlayerSettings] 声明的新分组，保留各行的原存档键、默认值和回调。 */
@@ -2085,7 +2072,7 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun buildAboutGroup() {
         nav(
-            R.drawable.icon_setting_about,
+            R.drawable.icon_info,
             "关于",
             "版本号、开发团队、联系方式、开源信息",
             onClick = { startActivity(Intent(this, AboutActivity::class.java)) },

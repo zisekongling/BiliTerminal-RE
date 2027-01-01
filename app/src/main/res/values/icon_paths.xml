@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 24 × 24 网格。外圆和“币”字反向绕行，默认填充规则即可镂空，兼容旧版播放器。 -->
+    <string name="path_coin_cutout" translatable="false">
+        M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2Z
+        M8.15 5.75A0.8 0.8 0 0 0 8.15 7.35H11.2V8.99
+        C8.36 9.25 6.45 11.05 6.45 14.35V14.75
+        A0.8 0.8 0 0 0 8.05 14.75V14.35
+        C8.05 12 9.28 10.82 11.2 10.59V17.8
+        A0.8 0.8 0 0 0 12.8 17.8V10.59
+        C14.72 10.82 15.95 12 15.95 14.35V14.75
+        A0.8 0.8 0 0 0 17.55 14.75V14.35
+        C17.55 11.05 15.64 9.25 12.8 8.99V7.35H15.85
+        A0.8 0.8 0 0 0 15.85 5.75Z
+    </string>
+    <!-- 播放器、消息和评论共用手型。点踩围绕 24 × 24 画布中心旋转。 -->
+    <string name="path_thumb_up" translatable="false">M7,10.5 V20 M14.6,5.8 L13.8,10 H19.2 A2,2 0 0 1 21.1,12.5 L19.1,19.1 A2,2 0 0 1 17.2,20.5 H5 A1,1 0 0 1 4,19.5 V11.5 A1,1 0 0 1 5,10.5 H7.6 A2,2 0 0 0 9.4,9.4 L12,3.5 A2.7,2.7 0 0 1 14.6,5.8 Z</string>
+    <string name="path_player_audio" translatable="false">M3.5,18 V12 A8.5,8.5 0 0 1 20.5,12 V18 M20.5,19 A2,2 0 0 1 18.5,21 H17.5 V15 H20.5 Z M3.5,19 A2,2 0 0 0 5.5,21 H6.5 V15 H3.5 Z</string>
+    <string name="path_player_autonext" translatable="false">M4,12 H15 M11,7 L16,12 L11,17 M20,5 V19</string>
+    <string name="path_player_loop" translatable="false">M17,2.5 L20.5,6 L17,9.5 M3.5,11 V9.5 A3.5,3.5 0 0 1 7,6 H20.5 M7,21.5 L3.5,18 L7,14.5 M20.5,13 V14.5 A3.5,3.5 0 0 1 17,18 H3.5</string>
+    <string name="path_player_cc" translatable="false">M6,5 H18 A3,3 0 0 1 21,8 V16 A3,3 0 0 1 18,19 H6 A3,3 0 0 1 3,16 V8 A3,3 0 0 1 6,5 Z M10.5,10.2 a2.2,2.2 0 1 0 0,3.6 M17,10.2 a2.2,2.2 0 1 0 0,3.6</string>
+    <string name="path_danmaku_frame" translatable="false">M21,12.5 V7 A2.5,2.5 0 0 0 18.5,4.5 H5.5 A2.5,2.5 0 0 0 3,7 V15.5 A2.5,2.5 0 0 0 5.5,18 H6 V21 L10,18 H13</string>
+    <string name="path_danmaku_lines" translatable="false">M7,9 H12 M7,13 H15.5</string>
+</resources>
