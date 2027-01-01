@@ -87,6 +87,12 @@ def main():
     # AVD 名带随机后缀：同一 job 内重试不会撞名，每次都是全新 AVD。
     avd = f"compat-api{args.api}-{os.urandom(4).hex()}"
     log_path = args.out / f"emulator-api{args.api}.log"
+    # avdmanager 与 emulator 必须用同一套 env（同一 AVD 目录、同一 SDK 根），否则一边建、一边找不到。
+    avd_home = pathlib.Path(tempfile.mkdtemp(prefix="device-avd-", dir=os.environ["RUNNER_TEMP"]))
+    env = dict(os.environ)
+    env["ANDROID_HOME"] = str(sdk)
+    env["ANDROID_SDK_ROOT"] = str(sdk)
+    env["ANDROID_AVD_HOME"] = str(avd_home)
 
     adb = shutil.which("adb") or str(sdk / "platform-tools" / "adb")
     avdmanager = shutil.which("avdmanager")
@@ -104,7 +110,7 @@ def main():
         return 2
 
     create = subprocess.run([avdmanager, "create", "avd", "--name", avd, "--package", args.image],
-                            input="no\n", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                            input="no\n", env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if create.returncode != 0:
         print(create.stdout, file=sys.stderr)
         (args.out / f"avd-create.log").write_text(create.stdout, encoding="utf-8")
@@ -117,7 +123,7 @@ def main():
             [str(sdk / "emulator" / "emulator"), "-avd", avd, "-port", "5554", "-no-window", "-no-audio",
              "-no-boot-anim", "-no-snapshot", "-gpu", "swiftshader_indirect", "-accel", "on",
              "-no-snapshot-save"],
-            stdout=log, stderr=subprocess.STDOUT, text=True)
+            stdout=log, stderr=subprocess.STDOUT, env=env, text=True)
         booted = False
         for _ in range(72):
             if emulator.poll() is not None:
@@ -225,10 +231,11 @@ def main():
                 except Exception:
                     pass
         try:
-            subprocess.run([avdmanager, "delete", "avd", "--name", avd], stdout=subprocess.DEVNULL,
+            subprocess.run([avdmanager, "delete", "avd", "--name", avd], env=env, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=60)
         except Exception:
             pass
+        shutil.rmtree(avd_home, ignore_errors=True)
 
 
 if __name__ == "__main__":
