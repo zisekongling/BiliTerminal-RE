@@ -33,8 +33,8 @@ class WatchProfilesTest(unittest.TestCase):
         with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             folder = Path(tmp)
             self.assertTrue(check_playback_and_reply(instrument, folder))
-            self.assertEqual(5, len(seen_classes))
-            self.assertEqual(5, len(set(seen_classes)))
+            self.assertEqual(4, len(seen_classes))
+            self.assertEqual(4, len(set(seen_classes)))
             log = (folder / "playback-reply.log").read_text()
             for selector in seen_classes:
                 self.assertIn(f"=== {selector} ===", log)
@@ -67,7 +67,7 @@ class WatchProfilesTest(unittest.TestCase):
                 return event(selector, 0) + FINAL
 
             self.assertFalse(check_playback_and_reply(flaky_instrument, folder))
-            self.assertEqual(5, len(ran))
+            self.assertEqual(4, len(ran))
             self.assertEqual(2, len(stopped))
             partial_log = (folder / "playback-reply.log").read_text()
             self.assertIn("TimeoutExpired", partial_log)

@@ -1,0 +1,275 @@
+name: 手表 UI 回归（模拟器）
+
+# 从上游 scripts/watch-ui/watch-ui.yml 存档恢复成可运行的 PR 门禁（上游 2026-12-30 将其移出 CI/CD）。
+# 恢复时做了 4 处 fork 侧适配，其余步骤与存档一致：
+#   1) 页面覆盖清单补登 SearchActivity（SearchBarRoundDeviceTest 三个用例，源码早已存在，清单漏登导致门禁红）；
+#   2) scripts/watch-ui/test_run_profile.py 的过期断言 5→4（ci_profiles 播放/回复选择器已从 5 个收敛到 4 个）；
+#   3) font_gate 基线改为本仓库同步后的 main（0205995），以当下为起点做只防退化的棘轮；
+#   4) 去掉依赖私密环境 watch-fleet-private / WATCH_FLEET_CATALOG 的 private-fleet job（公开 fork 没有该 secret）。
+#
+# 覆盖范围：真实 Android View 仪器测试（圆屏 5 分片 + 方屏 2 分片，逐档分辨率/DPI/字号）、
+# 短视频实验包验证、脚本与字号/清单/矩阵覆盖门禁。
+
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 构建手表 UI 测试包
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 准备 Android 构建环境
+        uses: ./.github/actions/setup-android-build
+      - name: 编译 Debug 和 AndroidTest
+        run: |
+          ./gradlew :app:assembleStandardDebug :app:assembleStandardDebugAndroidTest --no-configuration-cache --no-parallel --max-workers=2
+          mkdir -p dist/watch-ui
+          cp app/build/outputs/apk/standard/debug/app-standard-universal-debug.apk dist/watch-ui/app.apk
+          cp app/build/outputs/apk/androidTest/standard/debug/app-standard-debug-androidTest.apk dist/watch-ui/test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-ui-test-apks
+          path: dist/watch-ui
+          retention-days: 3
+          if-no-files-found: error
+
+  changes:
+    name: 检测实验包触发范围
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      short_experiment: ${{ steps.filter.outputs.short_experiment }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "short_experiment=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=""
+          if [[ "$EVENT_NAME" == "pull_request" ]] && git rev-parse --verify --quiet HEAD^1 >/dev/null; then
+            changed="$(git diff --name-only HEAD^1 HEAD)"
+          elif [[ "$EVENT_NAME" == "push" && -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            if git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE_SHA" 2>/dev/null; then
+              changed="$(git diff --name-only "$BEFORE_SHA" HEAD)"
+            fi
+          fi
+          if [[ -z "$changed" ]]; then
+            # 无法获取可靠基准或差异为空时保守放行，避免漏跑实验回归。
+            echo "short_experiment=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if printf '%s\n' "$changed" | grep -Eq '(^|/)(player|shortvideo)/|ShortVideo|short_video|short_experiment|PlayerUiSwitch|^scripts/watch-ui/|^\.github/workflows/watch-ui\.yml$'; then
+            echo "short_experiment=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "short_experiment=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  instrument:
+    name: 实际 View 测试 (${{ matrix.shape }} / ${{ matrix.shard }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shape: round, shard: 0, shard_count: 5 }
+          - { shape: round, shard: 1, shard_count: 5 }
+          - { shape: round, shard: 2, shard_count: 5 }
+          - { shape: round, shard: 3, shard_count: 5 }
+          - { shape: round, shard: 4, shard_count: 5 }
+          - { shape: square, shard: 0, shard_count: 2 }
+          - { shape: square, shard: 1, shard_count: 2 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 获取 Android SDK 路径
+        id: android-sdk
+        run: echo "path=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_OUTPUT"
+      - name: 恢复 Android 模拟器和 Wear 系统镜像缓存
+        id: android-image-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/android-34/android-wear/x86_64
+          key: android-wear-sysimg-34-x86_64-${{ runner.os }}-v1
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ${{ steps.android-image-cache.outputs.cache-hit == 'true' && 'platform-tools' || 'platform-tools emulator system-images;android-34;android-wear;x86_64' }}
+      - name: 保存 Android 模拟器和 Wear 系统镜像缓存
+        if: steps.android-image-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/android-34/android-wear/x86_64
+          key: android-wear-sysimg-34-x86_64-${{ runner.os }}-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: watch-ui-test-apks
+          path: dist/watch-ui
+      - name: 启用 KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: 在干净手表模拟器上运行同屏形全部档位
+        env:
+          WATCH_SHAPE: ${{ matrix.shape }}
+          WATCH_SHARD: ${{ matrix.shard }}
+          WATCH_SHARD_COUNT: ${{ matrix.shard_count }}
+        run: bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-ui reports/watch-ui "$WATCH_SHARD"
+      - name: 上传断言日志与覆盖结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-ui-results-${{ matrix.shape }}-${{ matrix.shard }}
+          path: reports/watch-ui
+          retention-days: 7
+          if-no-files-found: error
+
+  build-short-experiment:
+    name: 构建新版短视频实验测试包
+    needs: changes
+    if: needs.changes.outputs.short_experiment == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 准备 Android 构建环境
+        uses: ./.github/actions/setup-android-build
+      - name: 只在临时工作树启用实验总闸并构建测试包
+        run: bash scripts/watch-ui/build_short_experiment.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-short-experiment-apks
+          path: dist/watch-short-experiment
+          retention-days: 3
+          if-no-files-found: error
+
+  short-experiment:
+    name: 新版短视频实验验证 (${{ matrix.shape }})
+    needs: [build-short-experiment]
+    if: needs.build-short-experiment.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: [round, square]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 获取 Android SDK 路径
+        id: android-sdk
+        run: echo "path=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_OUTPUT"
+      - name: 恢复 Android 模拟器和 Wear 系统镜像缓存
+        id: android-image-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/android-34/android-wear/x86_64
+          key: android-wear-sysimg-34-x86_64-${{ runner.os }}-v1
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ${{ steps.android-image-cache.outputs.cache-hit == 'true' && 'platform-tools' || 'platform-tools emulator system-images;android-34;android-wear;x86_64' }}
+      - name: 保存 Android 模拟器和 Wear 系统镜像缓存
+        if: steps.android-image-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.android-sdk.outputs.path }}/emulator
+            ${{ steps.android-sdk.outputs.path }}/system-images/android-34/android-wear/x86_64
+          key: android-wear-sysimg-34-x86_64-${{ runner.os }}-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: watch-short-experiment-apks
+          path: dist/watch-short-experiment
+      - name: 启用 KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: 在独立模拟器跑新版短视频实验
+        env:
+          WATCH_SHAPE: ${{ matrix.shape }}
+        run: bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-short-experiment reports/watch-short-experiment 0 experiment
+      - name: 上传新版实验日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-short-experiment-${{ matrix.shape }}
+          path: reports/watch-short-experiment
+          retention-days: 7
+          if-no-files-found: error
+
+  gate:
+    name: 手表 UI 覆盖门禁
+    needs: [build, instrument]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: watch-ui-results-*
+          path: reports/watch-ui
+        continue-on-error: true
+      - name: 检查测试脚本与字号规则
+        run: |
+          python3 -m unittest discover -s scripts/watch-ui -v
+          # font_gate 基线：本仓库同步上游后的 main（只防退化：以当下 623 处为棘轮起点）。
+          git fetch --no-tags --depth 1 origin 0205995a4086c4984d1aac4db2f5713f0903e0fe || \
+            git fetch --no-tags --depth 1 https://github.com/yueqianxinxu/BiliTerminal-RE.git 0205995a4086c4984d1aac4db2f5713f0903e0fe
+          python3 scripts/watch-ui/font_gate.py --baseline-ref 0205995a4086c4984d1aac4db2f5713f0903e0fe
+      - name: 页面清单覆盖检查（未测试不是 UI 断言失败）
+        if: always()
+        run: python3 scripts/watch-ui/page_inventory.py check --require-complete
+      - name: 公共矩阵全部执行且通过
+        if: always()
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEVICE_RESULT: ${{ needs.instrument.result }}
+        run: |
+          python3 scripts/watch-ui/fleet.py check --results reports/watch-ui
+          test "$BUILD_RESULT" = success
+          test "$DEVICE_RESULT" = success
