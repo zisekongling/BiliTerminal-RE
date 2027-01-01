@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.service
 
 import com.RobinNotBad.BiliClient.util.UiText
 
+import com.RobinNotBad.BiliClient.util.PlaybackNotificationPolicy
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -49,8 +50,7 @@ import java.util.TimerTask
  * 因此 [start] 改成普通 `startService()`：**不产生这条义务**，服务照样在 `onCreate` 里
  * `startForeground()`（行为不变，仍是前台服务、不再被后台回收），只是不再有"5 秒内不进前台就崩"。
  * 调用点只有 [PlayerActivity.onPause]，那一刻应用仍有可见界面，`startService` 合法；
- * 万一某机型把它判成后台启动（`IllegalStateException`），[start] 退回 `startForegroundService`
- * ——此时义务重新出现，靠下面的 `onCreate` 立刻兑现。
+ * 系统拒绝普通启动时交给播放页暂停，避免快速切回前台时触发限时进场义务。
  *
  * ── 历史："5 秒义务"（26.10.11 修线上崩溃时补充，保留作背景）────────────
  * `Context.startForegroundService()` 一旦调用，系统就给这次启动记一笔账：
@@ -143,39 +143,28 @@ class PlaybackService : Service() {
          * 服务还没轮到 `onCreate` 就超时崩进程（崩溃 #354 / #212 / #365）。改用普通启动后
          * 这条义务根本不存在——服务晚一点进前台只是晚一点，不会崩。前台通知由 [onCreate]
          * 里的 `enterForeground()` 照旧挂上，熄屏保活行为不变。
-         * 被判成后台启动（`IllegalStateException`）时退回 `startForegroundService`，
-         * 那种情形下义务重新出现，交给 `onCreate` 立刻兑现。
+         * 返回普通服务启动是否获受理，拒绝时由播放页按后台暂停策略处理。
          */
         @JvmStatic
-        fun start(context: Context, activity: PlayerActivity) {
+        fun start(context: Context, activity: PlayerActivity): Boolean {
             playerRef = WeakReference(activity)
             // 新一轮启动作废上一次"进场前收到的 stop"：否则这一轮刚进场就会被自己人 stopSelf 掉
             stopPending = false
             val intent = Intent(context, PlaybackService::class.java)
             val startedAt = SystemClock.uptimeMillis()
             lastStartElapsed = startedAt
-            try {
-                try {
-                    context.startService(intent)
-                } catch (e: IllegalStateException) {
-                    Logu.w(
-                        "PlaybackService.start",
-                        "startService 被拒（判成后台启动），退回 startForegroundService：" + (e.message ?: "")
-                    )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        context.startForegroundService(intent)
-                    } else {
-                        throw e
-                    }
-                }
+            val accepted = PlaybackNotificationPolicy.tryStartService(
+                request = { context.startService(intent) != null },
+                onRejected = { Logu.e("PlaybackService.start", it.message ?: "启动后台播放服务失败") }
+            )
+            if (accepted) {
                 armStartWatchdog(startedAt)
-            } catch (e: Exception) {
+            } else {
                 lastStartElapsed = 0L
-                // Android 12+ 的 ForegroundServiceStartNotAllowedException、厂商省电策略等
                 playerRef = null
-                Logu.e("PlaybackService.start", e.message ?: "启动后台播放服务失败")
                 CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("后台播放启动失败")) }
             }
+            return accepted
         }
 
         /**
