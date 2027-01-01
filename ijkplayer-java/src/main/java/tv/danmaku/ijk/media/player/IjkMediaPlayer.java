@@ -1241,7 +1241,19 @@ public final class IjkMediaPlayer extends AbstractMediaPlayer {
         if (listener == null)
             listener = DefaultMediaCodecSelector.sInstance;
 
-        return listener.onMediaCodecSelect(player, mimeType, profile, level);
+        String selected = selectCodecSafely(listener, player, mimeType, profile, level);
+        if (selected == null) Log.w(TAG, "硬解不可用，交回内核选择软解，SDK=" + Build.VERSION.SDK_INT);
+        return selected;
+    }
+
+    // 部分旧系统的编解码器枚举会抛异常。沿用没有可选硬解时的 null 契约，避免异常穿过 JNI。
+    static String selectCodecSafely(OnMediaCodecSelectListener listener, IMediaPlayer player,
+                                    String mimeType, int profile, int level) {
+        try {
+            return listener.onMediaCodecSelect(player, mimeType, profile, level);
+        } catch (RuntimeException | LinkageError unavailable) {
+            return null;
+        }
     }
 
     public static class DefaultMediaCodecSelector implements OnMediaCodecSelectListener {
