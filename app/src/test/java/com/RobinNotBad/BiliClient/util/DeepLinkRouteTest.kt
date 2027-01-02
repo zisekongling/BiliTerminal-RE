@@ -2,6 +2,8 @@ package com.RobinNotBad.BiliClient.util
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
@@ -19,6 +21,27 @@ import org.junit.Test
 class DeepLinkRouteTest {
 
     // ---------------- 主站 http(s)：视频 ----------------
+
+    @Test fun sharedVideoCommentRoutePreservesIdsAndRejectsBrokenParameters() {
+        val target = DeepLinkRoute.Target.VideoComment(170001, 400000000000L, 400000000001L)
+        assertEquals(target, DeepLinkRoute.resolve(target.url))
+        val video = DeepLinkRoute.Target.Video(aid = 170001)
+        val base = "https://www.bilibili.com/video/av170001/"
+        listOf("", "?bt_root=1", "?bt_rpid=2", "?bt_root=0&bt_rpid=2",
+            "?bt_root=1&bt_rpid=-2", "?bt_root=1&bt_rpid=9223372036854775808",
+            "?bt_root=1&bt_root=2&bt_rpid=3", "?bt_root=1&bt_rpid=2&bt_rpid=3").forEach {
+            assertEquals(it, video, DeepLinkRoute.resolve(base + it))
+        }
+        assertEquals(video, DeepLinkRoute.resolve(target.url.replace("www.", "m.")))
+        assertEquals(video, DeepLinkRoute.resolve(target.url.replace("https:", "http:")))
+        assertNull(DeepLinkRoute.resolve(target.url.replace("www.bilibili.com", "example.com")))
+        assertTrue(target.matches(170001, 400000000000L, 400000000001L))
+        assertFalse(target.matches(170002, 400000000000L, 400000000001L))
+        assertFalse(target.matches(170001, 400000000002L, 400000000001L))
+        assertFalse(target.matches(170001, 400000000000L, 400000000000L))
+        assertFalse(target.matches(170001, 0, 400000000001L))
+        assertTrue(DeepLinkRoute.Target.VideoComment(170001, 42, 42).matches(170001, 0, 42))
+    }
 
     @Test
     fun resolve_wwwVideoBv() {

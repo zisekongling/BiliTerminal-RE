@@ -58,6 +58,32 @@ class ReplyCardTest {
         assertEquals(DeepLinkRoute.Target.Video(aid = 123456), DeepLinkRoute.resolve(DeepLinkInput.extractLink(url)))
     }
 
+    @Test fun sharedQrRoundTripsToTheExactRootAndChildIds() {
+        // Large real-world IDs must survive QR encoding, decoding and the same route used by scanner.
+        val target = DeepLinkRoute.Target.VideoComment(video.aid, Long.MAX_VALUE - 1, Long.MAX_VALUE)
+        val page = Page()
+        card("分享楼中楼").copy(comment = target).draw(page)
+        val url = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(
+            RGBLuminanceSource(246, 246, page.pixels)))).text
+        assertEquals(target.url, url)
+        assertEquals(target, DeepLinkRoute.resolve(DeepLinkInput.extractLink(url)))
+        assertTrue(page.drawnText.contains("使用哔哩终端扫码查看评论"))
+        assertFalse(url.contains("token"))
+    }
+
+    @Test fun rootCommentQrAndMismatchedVideoFallback() {
+        val root = DeepLinkRoute.Target.VideoComment(video.aid, 99, 99)
+        val page = Page()
+        card("主评论").copy(comment = root).draw(page)
+        assertEquals(root, DeepLinkRoute.resolve(QRCodeReader().decode(
+            BinaryBitmap(HybridBinarizer(RGBLuminanceSource(246, 246, page.pixels)))).text))
+        val other = Page()
+        card("其他视频").copy(comment = root.copy(aid = 987)).draw(other)
+        val url = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(
+            RGBLuminanceSource(246, 246, other.pixels)))).text
+        assertEquals(video.url, url)
+    }
+
     @Test fun themesChangeInkAndBackgroundButNotVideo() {
         val light = card("示例")
         val dark = light.copy(colors = CardColors(0x056de8, 0x6db0ff, 0x1b1b24, false))

@@ -764,7 +764,12 @@ class ReplyAdapter(
                         val url = it.url?.takeIf(String::isNotBlank) ?: return@mapNotNull null
                         ReplyCard.Emote(name, url, it.size)
                     },
-                    reply.pictureList.orEmpty().toList()
+                    reply.pictureList.orEmpty().toList(),
+                    videoForCard(reply)?.takeIf { reply.oid == it.aid && reply.rpid > 0 && reply.root >= 0 }
+                        ?.let { video ->
+                            com.RobinNotBad.BiliClient.util.DeepLinkRoute.Target.VideoComment(
+                                video.aid, if (reply.root > 0) reply.root else reply.rpid, reply.rpid)
+                        }
                 ))
             })
         }

@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.reply
 
+import com.RobinNotBad.BiliClient.util.DeepLinkRoute
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -11,7 +12,8 @@ import java.util.Locale
 internal data class ReplyCard(
     val name: String, val date: String, val likes: Int, val body: String,
     val avatar: String?, val video: Video?, val colors: CardColors,
-    val emotes: List<Emote> = emptyList(), val pictures: List<String> = emptyList()
+    val emotes: List<Emote> = emptyList(), val pictures: List<String> = emptyList(),
+    val comment: DeepLinkRoute.Target.VideoComment? = null
 ) {
     data class Emote(val name: String, val url: String, val size: Int)
 
@@ -219,8 +221,10 @@ internal data class ReplyCard(
             p.text(firstLine, left, bottom + 120, 34, ink, true)
             p.text(short(title.drop(firstLine.length), 34, 728 - left), left, bottom + 163, 34, ink, true)
         }
-        p.text("使用哔哩终端扫码观看原视频", left, bottom + 210, if (cover) 22 else 30, grey)
-        val qr = QRCodeWriter().encode(v.url, BarcodeFormat.QR_CODE, 246, 246, mapOf(
+        val target = comment?.takeIf { it.aid == v.aid }
+        p.text(if (target != null) "使用哔哩终端扫码查看评论" else "使用哔哩终端扫码观看原视频",
+            left, bottom + 210, if (cover) 22 else 30, grey)
+        val qr = QRCodeWriter().encode(target?.url ?: v.url, BarcodeFormat.QR_CODE, 246, 246, mapOf(
             EncodeHintType.MARGIN to 4, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.Q
         ))
         p.box(741, bottom + 17, 246, 246, 0, 0xffffff)

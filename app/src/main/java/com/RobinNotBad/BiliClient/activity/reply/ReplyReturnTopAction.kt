@@ -48,8 +48,14 @@ internal object ReplyReturnTopAction {
         update()
     }
 
-    fun bindDetail(activity: BaseActivity, recyclerView: RecyclerView) {
-        val button = create(activity) { returnToTop(recyclerView) } ?: return
+    fun bindDetail(activity: BaseActivity, recyclerView: RecyclerView, openOriginal: (() -> Unit)? = null) {
+        val button = create(activity) {
+            if (openOriginal != null) openOriginal() else returnToTop(recyclerView)
+        } ?: return
+        if (openOriginal != null) {
+            button.setText(R.string.reply_card_original_video)
+            button.contentDescription = activity.getString(R.string.reply_card_original_video)
+        }
         setVisible(activity, button, true)
     }
 

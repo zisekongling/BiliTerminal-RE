@@ -22,6 +22,16 @@ object DeepLinkRoute {
         /** 视频：aid 与 bvid 至少有一个。 */
         data class Video(val aid: Long = 0L, val bvid: String? = null) : Target()
 
+        /** 分享评论的公开标识；旧客户端仍可把该 HTTPS 链接当成普通视频地址。 */
+        data class VideoComment(val aid: Long, val root: Long, val rpid: Long) : Target() {
+            init { require(aid > 0 && root > 0 && rpid > 0) }
+            val url: String get() = "https://www.bilibili.com/video/av$aid/?bt_root=$root&bt_rpid=$rpid"
+
+            fun matches(oid: Long, replyRoot: Long, replyId: Long): Boolean =
+                oid == aid && replyId == rpid &&
+                    (if (replyRoot == 0L) replyId else replyRoot) == root
+        }
+
         /** 专栏（read/cv123）。 */
         data class Article(val cvid: Long) : Target()
 
@@ -254,7 +264,15 @@ object DeepLinkRoute {
                 second == null -> null
                 second.startsWith("BV", ignoreCase = true) -> Target.Video(bvid = second)
                 second.startsWith("av", ignoreCase = true) ->
-                    second.substring(2).toLongOrNull()?.takeIf { it > 0 }?.let { Target.Video(aid = it) }
+                    second.substring(2).toLongOrNull()?.takeIf { it > 0 }?.let { aid ->
+                        // 仅认本项目生成的主站 HTTPS 分享参数；非法/重复参数按普通视频处理。
+                        val root = uniquePositiveParam(parsed.query, "bt_root")
+                        val rpid = uniquePositiveParam(parsed.query, "bt_rpid")
+                        if (parsed.scheme == "https" && parsed.host == "www.bilibili.com" &&
+                            segments.size == 2 && root != null && rpid != null)
+                            Target.VideoComment(aid, root, rpid)
+                        else Target.Video(aid = aid)
+                    }
                 else -> null
             }
 
@@ -324,6 +342,13 @@ object DeepLinkRoute {
 
     private fun segmentsOf(path: String): List<String> =
         path.split('/').filter { it.isNotEmpty() }
+
+    private fun uniquePositiveParam(query: String, name: String): Long? {
+        val values = query.split('&').filter { it.substringBefore('=') == name }
+        val value = values.singleOrNull()?.substringAfter('=', "") ?: return null
+        if (value.isEmpty() || value.any { it !in '0'..'9' }) return null
+        return positiveLong(value)
+    }
 
     private fun queryParam(query: String, name: String): String? {
         if (query.isEmpty()) return null
