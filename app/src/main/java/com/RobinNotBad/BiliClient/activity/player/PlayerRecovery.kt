@@ -72,10 +72,17 @@ internal fun PlayerActivity.checkStall() {
     val freezePlayer = ijkPlayer
     val freezeEligible = isInForeground && isPrepared && isPlaying && !isSeeking && !playerError &&
         !isBuffering && !isLiveMode && !isAudioOnlyMode && !isLocalAudioFile && !surfaceDetached &&
-        !finishWatching && intendedSeekTargetMs < 0 && now >= seekSettleUntilMs &&
+        !finishWatching && (video_all <= 0 || video_all - video_now > VideoFreezeDetector.FREEZE_TIMEOUT_MS) &&
+        intendedSeekTargetMs < 0 && now >= seekSettleUntilMs &&
         !vodRouting.demandHandoffPending && freezePlayer != null && freezePlayer.videoWidth > 0
-    val outputFps = if (freezeEligible) freezePlayer?.videoOutputFramesPerSecond ?: 0f else 0f
-    when (videoFreezeDetector.onSample(freezeEligible, video_now, outputFps, now)) {
+    val freeze = if (textureView != null) {
+        videoFreezeDetector.onTextureSample(freezeEligible, video_now,
+            surfaceBinder?.presentedTextureSerial ?: -1L, now)
+    } else {
+        val fps = if (freezeEligible) freezePlayer?.videoOutputFramesPerSecond ?: 0f else 0f
+        videoFreezeDetector.onSample(freezeEligible, video_now, fps, now)
+    }
+    when (freeze) {
         VideoFreezeDetector.Action.REBUILD -> {
             Logu.w(
                 "画面冻结",
@@ -714,7 +721,7 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResou
             autoQualityFallbackUsed++
             autoRetryBaselineMs = video_now.toLong()
             Logu.d("ijk-err", "自动切换清晰度 $currentQuality -> $next（错误码 $what/$extra）")
-            switchQuality(next) {
+            switchQuality(next, userSelected = false) {
                 if (!destroyed) showErrorGuide(kind, what, extra, nativeResourceFailure = false)
             }
             return

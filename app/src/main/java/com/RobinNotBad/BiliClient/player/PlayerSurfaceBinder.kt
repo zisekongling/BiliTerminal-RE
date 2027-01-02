@@ -59,6 +59,9 @@ class PlayerSurfaceBinder(
      * 导致重建播放器走 `await()` 时误拿到垂死的旧 Surface。
      */
     private var surfaceAlive = false
+    // 回调和播放看门狗都在主线程；不复制像素、不分配对象、不为统计唤醒另一个线程。
+    private var textureSerial = 0L
+    internal val presentedTextureSerial: Long get() = if (surfaceAlive && textureView != null) textureSerial else -1L
 
     /**
      * 从 TextureView 的 SurfaceTexture 包出来的 Surface。
@@ -88,7 +91,9 @@ class PlayerSurfaceBinder(
             return true
         }
 
-        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+            if (surfaceAlive && st === textureSurfaceToken) textureSerial++
+        }
     }
 
     private val surfaceCallback = object : SurfaceHolder.Callback {

@@ -79,7 +79,7 @@ internal fun PlayerActivity.createIjkPlayerOrBail(): IjkMediaPlayer? {
     listenVideoPreparation.clear()
     firstFrameSeen = false
     firstFrameStartPosition = null
-    videoFreezeDetector.onNewSource()
+    videoFreezeDetector.onPlayerReplaced()
     if (!IjkNativeLibs.ensureLoaded(this)) {
         bailOnNativeFailure()
         return null
@@ -490,7 +490,8 @@ internal fun PlayerActivity.initialPositionMs(): Long = when {
 
 internal fun PlayerActivity.MPPrepare(nowurl: String) {
     // 新建加载前中止上一次暂停重绘与残留缓冲计数，避免超时回调或进度判定误伤新实例
-    videoFreezeDetector.onNewSource()
+    videoFreezeDetector.onPrepare(com.RobinNotBad.BiliClient.player.VideoFreezeDetector.Content(
+        aid, cid, epid, currentPageIndex, localMediaDir?.path))
     cancelPausedSurfaceRepaint(restoreVolume = false)
     cancelLivePrepareWatchdog()
     cancelVodResumeWatchdog()
@@ -813,6 +814,7 @@ internal fun PlayerActivity.controlVideoImpl() {
         autoRetryUsed = 0
         autoQualityFallbackUsed = 0
         retryGuideShown = false
+        videoFreezeDetector.onNewSource()
         retryAfterPlayerError()
         autohideReset()
         return
@@ -1278,7 +1280,7 @@ internal fun PlayerActivity.showQualitySelectorCard() {
     }
 }
 
-internal fun PlayerActivity.switchQuality(requestedQuality: Int, onUnavailable: (() -> Unit)? = null) {
+internal fun PlayerActivity.switchQuality(requestedQuality: Int, userSelected: Boolean = true, onUnavailable: (() -> Unit)? = null) {
     if (!isOnlineVideo) {
         onUnavailable?.invoke()
         return
@@ -1294,6 +1296,7 @@ internal fun PlayerActivity.switchQuality(requestedQuality: Int, onUnavailable: 
         onUnavailable?.invoke()
         return
     }
+    if (userSelected) videoFreezeDetector.onNewSource()
     val request = DashRequest.current(vodRequest(newQuality))
     val playerData = request.source.playerData()
     val wantsDash = nativeVod() && request.eligible
