@@ -93,4 +93,12 @@ class SeriesApiTest {
         val series: Series = SeriesApi.getSeriesByJson(seasonJson(total = 43096))
         assertEquals("43096", series.total)
     }
+
+    @Test
+    fun getSeriesByJson_total为null_兜底0() {
+        val series: Series = SeriesApi.getSeriesByJson(
+            JSONObject("{\"meta\":{\"season_id\":1,\"mid\":2,\"name\":\"n\",\"description\":\"d\",\"total\":null}}")
+        )
+        assertEquals("0", series.total)
+    }
 }

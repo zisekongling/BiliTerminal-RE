@@ -248,7 +248,14 @@ class SeriesInfoActivity : RefreshListActivity() {
                 // 隐藏布局里的 playView 播放图标（布局被收藏夹详情复用，那边是真播放量，不能动布局），
                 // 文案改成「共N个视频」。
                 holder.playView.visibility = View.GONE
-                holder.playTimes.text = UiText.fmt("共%1\$s个视频", activity.seriesTotal)
+                val normalizedTotal = com.RobinNotBad.BiliClient.adapter.video.SeriesCardAdapter.normalizeSeriesTotal(activity.seriesTotal)
+                if (normalizedTotal == null) {
+                    holder.playTimes.visibility = View.GONE
+                    holder.playTimes.text = ""
+                } else {
+                    holder.playTimes.visibility = View.VISIBLE
+                    holder.playTimes.text = UiText.fmt("共%1\$s个视频", normalizedTotal)
+                }
                 // 26.11.21（崩溃 #390）：这里原来是 Glide.with(context)，而 context 就是本页 Activity。
                 // 页面已经 finish 时 Glide 4 会直接抛 IllegalArgumentException（You cannot start a load for
                 // a destroyed activity）——第一次 bind 就可能赶上（从详情页返回、列表在 onDestroy 后还刷新一次）。

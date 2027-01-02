@@ -205,7 +205,7 @@ public class SeriesApi {
         // 真实接口下发的是数字（"total": 10），Android 平台的 org.json.getString
         // 恰好能容错，但 Maven 版 org.json（单测）对数字直接抛
         // "not a string"——optString 两边一致（数字转字符串），不靠平台运气。
-        series.total = meta.optString("total", "0");
+        series.total = meta.isNull("total") ? "0" : meta.optString("total", "0");
 
         return series;
     }

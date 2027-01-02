@@ -36,9 +36,12 @@ class SeriesCardAdapter(
         // 这类视频数，用户当成"看不到具体播放量"。改为：播放量位传空串（showVideoCard
         // 对空 view 会整行隐藏），视频数并入副标题行——「共N个视频 · 简介」。
         // 拼接判据抽在 [seriesSubtitle]（companion 纯函数），单测见 SeriesCardSubtitleTest。
+        val countText = normalizeSeriesTotal(series.total)
+            ?.let { UiText.fmt("共%1\$s个视频", it) }
+            .orEmpty()
         val videoCard = VideoCard(
             series.title,
-            seriesSubtitle(UiText.fmt("共%1\$s个视频", series.total), series.intro),
+            seriesSubtitle(countText, series.intro),
             "",
             series.cover,
             0,
@@ -81,6 +84,10 @@ class SeriesCardAdapter(
          * @param countText 计数段文案（「共N个视频」），可能为空串
          * @param intro     合集简介，可能为 null（Java 字段，Kotlin 视作平台类型）
          */
+        @JvmStatic
+        fun normalizeSeriesTotal(total: String?): String? =
+            total?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
         @JvmStatic
         fun seriesSubtitle(countText: String, intro: String?): String {
             val parts = listOfNotNull(

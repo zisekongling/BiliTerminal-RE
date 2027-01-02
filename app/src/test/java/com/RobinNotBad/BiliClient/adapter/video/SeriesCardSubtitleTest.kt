@@ -76,4 +76,13 @@ class SeriesCardSubtitleTest {
         val card = VideoCard("标题", "副标题", "", "封面", 0, "", "series")
         assertEquals("", card.view)
     }
+
+    @Test
+    fun normalizeSeriesTotal_过滤空值与null字面量() {
+        assertEquals("10", SeriesCardAdapter.normalizeSeriesTotal(" 10 "))
+        assertEquals(null, SeriesCardAdapter.normalizeSeriesTotal(null))
+        assertEquals(null, SeriesCardAdapter.normalizeSeriesTotal(""))
+        assertEquals(null, SeriesCardAdapter.normalizeSeriesTotal("   "))
+        assertEquals(null, SeriesCardAdapter.normalizeSeriesTotal("null"))
+    }
 }
