@@ -5244,6 +5244,11 @@
     <string name="batch_video_summary">成功 %1$d，已有 %2$d\n不支持 %3$d，清晰度不可用 %4$d\n失败 %5$d，未执行 %6$d</string>
     <string name="batch_video_queued">下载成功数指已入队，进度和失败原因见下载列表。</string>
     <string name="batch_video_start_failed">已入队，服务启动失败，请到下载列表继续。</string>
+    <string name="batch_video_download_all">缓存全部视频</string>
+    <string name="batch_video_download_all_desc">按收藏夹全量条目入队，不受列表已加载条数限制；音频与合集不参与。</string>
+    <string name="batch_video_folder_skip">另有 %1$d 个音频/合集内容不参与缓存。</string>
+    <string name="batch_video_folder_empty">收藏夹里没有可缓存的视频</string>
+    <string name="batch_video_folder_failed">未能读取收藏夹内容，请检查登录和网络</string>
     <string-array name="batch_video_qualities">
         <item>360P</item>
         <item>480P</item>

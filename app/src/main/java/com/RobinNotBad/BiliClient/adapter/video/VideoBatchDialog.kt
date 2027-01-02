@@ -37,17 +37,31 @@ internal class VideoBatchDialog(private val host: Activity) {
             when (index) {
                 0 -> confirm(ids, Action.Like, labels[index])
                 1 -> folders(ids, title)
-                2 -> {
-                    val qualities = listOf(16, 32, 64, 80)
-                    val names = host.resources.getStringArray(R.array.batch_video_qualities).toList()
-                    val qualityDialog = TerminalDialog.menu(host, title, names) { i ->
-                        confirm(ids, Action.Download(qualities[i]), labels[index] + " " + names[i])
-                    }
-                    qualityDialog.show()
-                }
+                2 -> chooseQuality(ids, title, labels[index])
             }
         }
         dialog.show()
+    }
+
+    /**
+     * 「缓存整个收藏夹」入口：id 来自 [com.RobinNotBad.BiliClient.api.FavoriteApi.getFolderAllIds]
+     * 的**全量条目**，与列表已加载进度无关（夹内多选的下载只认已加载的那部分）。
+     *
+     * @param note 确认框里追加的差额说明（如「另有 N 个音频/合集内容不参与缓存」），可为空
+     */
+    fun chooseDownload(ids: List<Long>, note: String = "") {
+        if (ids.isEmpty()) return
+        val title = text(R.string.batch_video_count, ids.size)
+        chooseQuality(ids, title, text(R.string.batch_video_download), note)
+    }
+
+    private fun chooseQuality(ids: List<Long>, title: String, label: String, note: String = "") {
+        val qualities = listOf(16, 32, 64, 80)
+        val names = host.resources.getStringArray(R.array.batch_video_qualities).toList()
+        val qualityDialog = TerminalDialog.menu(host, title, names) { i ->
+            confirm(ids, Action.Download(qualities[i]), label + " " + names[i], note)
+        }
+        qualityDialog.show()
     }
 
     private fun folders(ids: List<Long>, title: String) {
@@ -70,10 +84,14 @@ internal class VideoBatchDialog(private val host: Activity) {
         }
     }
 
-    private fun confirm(ids: List<Long>, action: Action, label: String) {
+    private fun confirm(ids: List<Long>, action: Action, label: String, note: String = "") {
         val scope = if (action is Action.Download) R.string.batch_video_single else R.string.batch_video_add
+        val message = buildString {
+            append(label).append('\n').append(text(scope))
+            if (note.isNotEmpty()) append('\n').append(note)
+        }
         val confirmDialog = TerminalDialog.confirm(host, text(R.string.batch_video_count, ids.size),
-            label + "\n" + text(scope), confirmText = text(R.string.batch_video_run), confirmIsDanger = false) executeConfirmed@{
+            message, confirmText = text(R.string.batch_video_run), confirmIsDanger = false) executeConfirmed@{
             if (!active()) return@executeConfirmed alert(text(R.string.batch_video_account))
             if (!busy.compareAndSet(false, true)) return@executeConfirmed alert(text(R.string.batch_video_busy))
             val cancelled = AtomicBoolean()

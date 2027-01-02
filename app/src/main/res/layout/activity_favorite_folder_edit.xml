@@ -231,6 +231,59 @@
                 android:textSize="12sp" />
 
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/btnCacheAll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <TextView
+                        android:id="@+id/cacheAllTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_marginTop="8dp"
+                        android:lines="1"
+                        android:text="@string/batch_video_download_all"
+                        android:textSize="@dimen/text_subtitle"
+                        app:layout_constraintBottom_toTopOf="@+id/cacheAllDesc"
+                        app:layout_constraintEnd_toStartOf="@+id/cacheAllArrow"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
+
+                    <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
+                        android:id="@+id/cacheAllDesc"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_marginBottom="8dp"
+                        android:singleLine="true"
+                        android:text="@string/batch_video_download_all_desc"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:textSize="@dimen/text_caption"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toStartOf="@+id/cacheAllArrow"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toBottomOf="@+id/cacheAllTitle" />
+
+                    <ImageView
+                        android:contentDescription="@null"
+                        android:id="@+id/cacheAllArrow"
+                        android:importantForAccessibility="no"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        app:srcCompat="@drawable/arrow_forward"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
+
+                </androidx.constraintlayout.widget.ConstraintLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
                 android:id="@+id/btnBatchDelete"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
