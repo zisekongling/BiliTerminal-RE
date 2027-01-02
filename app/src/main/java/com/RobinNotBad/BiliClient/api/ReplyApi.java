@@ -15,6 +15,7 @@ import com.RobinNotBad.BiliClient.model.Reply;
 import com.RobinNotBad.BiliClient.util.EmoteUrlCollector;
 import com.RobinNotBad.BiliClient.util.EmoteUtil;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
+import com.RobinNotBad.BiliClient.util.ReplyPresence;
 import com.RobinNotBad.BiliClient.util.Result;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 
@@ -527,6 +528,80 @@ public class ReplyApi {
             }
         }
         return false;
+    }
+
+    /**
+     * 用 detail 接口对单条评论做一次可见性探测（反馈 #987「评论反诈」的底层探测）。
+     *
+     * <p>`/x/v2/reply/detail?oid=&type=&root=` 直接按楼层取评论，查一级评论时 root 传该评论
+     * 自身的 rpid（一级评论的根就是它自己），响应的 `data.root` 就是这条评论。相比翻列表，
+     * 它还带回**有实锤的错误码**：12022 = 已失效（被删），12006 = 没有该评论（不能断定删除）。
+     *
+     * @param asGuest true = 以游客身份请求（剔除 SESSDATA 等登录 Cookie，见
+     *                {@link NetWorkUtil#buildGuestCookieString}）。游客视角是判定
+     *                「仅自己可见」的关键：游客查不到、登录查得到 = 其他人大概率看不到。
+     * @return 探测结果；网络层失败时 {@code requestSucceeded=false}，由
+     *         {@link ReplyPresence#resolve} 统一定性
+     */
+    public static ReplyPresence.Probe probeReplyDetail(long oid, long rpid, int type, boolean asGuest) {
+        if (oid <= 0 || rpid <= 0) return ReplyPresence.Probe.networkError();
+        String url = "https://api.bilibili.com/x/v2/reply/detail?oid=" + oid
+                + "&type=" + type + "&root=" + rpid + "&web_location=1315875";
+        try {
+            JSONObject all;
+            if (asGuest) {
+                all = NetWorkUtil.getJsonWithCookies(url,
+                        NetWorkUtil.buildGuestCookieString(NetWorkUtil.getCachedCookies()));
+            } else {
+                all = NetWorkUtil.getJson(url);
+            }
+            int code = all.getInt("code");
+            if (code == ReplyPresence.CODE_DELETED) {
+                return new ReplyPresence.Probe(true, code, false, false);
+            }
+            if (code == ReplyPresence.CODE_MISSING) {
+                return new ReplyPresence.Probe(true, code, false, false);
+            }
+            if (code != 0) {
+                // 其它业务码（风控/参数问题）：请求走通了但没拿到评论，按"未找到"记录
+                return new ReplyPresence.Probe(true, code, false, false);
+            }
+            JSONObject data = all.optJSONObject("data");
+            JSONObject root = data == null ? null : data.optJSONObject("root");
+            if (root != null && root.optLong("rpid", 0) == rpid) {
+                return new ReplyPresence.Probe(true, 0, true, root.optBoolean("invisible", false));
+            }
+            // code=0 但响应里没有这条评论：与列表查不到同义，found=false、code 保持 0
+            return new ReplyPresence.Probe(true, 0, false, false);
+        } catch (Exception e) {
+            // 单次探测失败很常见（超时/风控空响应），交给 resolve 按 UNKNOWN 处理，这里不重试
+            Log.e("debug-评论反诈", "detail 探测失败 guest=" + asGuest + " rpid=" + rpid + "，" + e.getClass().getSimpleName());
+            return ReplyPresence.Probe.networkError();
+        }
+    }
+
+    /**
+     * 组合探测：游客 + 登录各查一次 detail，定性一条评论的可见性（反馈 #987）。
+     *
+     * <p>发送后的初次定性与长按菜单的手动复检都走这里。**必须在后台线程调用**——
+     * 两个串行请求，最坏情形要等两轮超时。
+     *
+     * @return {@link ReplyPresence} 的状态常量，展示文案见 {@link ReplyPresence#statusText}
+     */
+    public static String checkReplyPresence(long oid, long rpid, int type) {
+        ReplyPresence.Probe guest = probeReplyDetail(oid, rpid, type, true);
+        // Kotlin data class 的 val 属性在 Java 侧只有 getter（字段 private），不能直接点字段
+        ReplyPresence.Probe auth = guest.getRequestSucceeded() && guest.getFound()
+                // 游客已经查到了，公众可见性有实锤，不必再发登录请求
+                ? new ReplyPresence.Probe(true, -2, false, false)
+                : probeReplyDetail(oid, rpid, type, false);
+        String status = ReplyPresence.resolve(null, guest, auth);
+        Log.e("debug-评论反诈", "rpid=" + rpid + " oid=" + oid + " type=" + type
+                + " → " + status
+                + "（guest: ok=" + guest.getRequestSucceeded() + " found=" + guest.getFound()
+                + " code=" + guest.getCode() + "；auth: ok=" + auth.getRequestSucceeded()
+                + " found=" + auth.getFound() + " code=" + auth.getCode() + "）");
+        return status;
     }
 
     /**
