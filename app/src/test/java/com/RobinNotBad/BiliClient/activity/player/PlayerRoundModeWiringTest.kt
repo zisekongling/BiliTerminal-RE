@@ -150,10 +150,10 @@ class PlayerRoundModeWiringTest {
     @Test
     fun 无显式偏好自动圆屏与方屏决定普通页面留白() {
         val autoRound = RoundScreenCompat.resolveMode(null) {
-            RoundScreenCompat.isLikelyRoundWatch(466, 466, 2f, true, "acme")
+            RoundScreenCompat.isLikelyRoundWatch(466, 466, 2f, "OPPO OWW251")
         }
         val rectangle = RoundScreenCompat.resolveMode(null) {
-            RoundScreenCompat.isLikelyRoundWatch(378, 496, 2f, true, "acme")
+            RoundScreenCompat.isLikelyRoundWatch(378, 496, 2f, "OPPO OWW221")
         }
         assertTrue(autoRound)
         assertFalse(rectangle)

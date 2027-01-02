@@ -21,35 +21,42 @@ class RoundScreenCompatTest {
     @Test
     fun missingPreferenceFollowsTheCurrentFallbackResult() {
         assertTrue(RoundScreenCompat.resolveMode(null) {
-            RoundScreenCompat.isLikelyRoundWatch(480, 480, 2f, true, "acme")
+            RoundScreenCompat.isLikelyRoundWatch(466, 466, 2f, "OPPO OWW251")
         })
         assertFalse(RoundScreenCompat.resolveMode(null) {
-            RoundScreenCompat.isLikelyRoundWatch(402, 476, 2f, true, "acme")
+            RoundScreenCompat.isLikelyRoundWatch(402, 476, 2f, "OPPO OWW211")
         })
         assertFalse(RoundScreenCompat.resolveMode(null) { false })
     }
 
     @Test
-    fun brandWatchWithSquareSmallScreenFallsBack() {
+    fun knownRoundModelWithSquareSmallScreenFallsBack() {
         assertTrue(
             RoundScreenCompat.isLikelyRoundWatch(
-                widthPx = 480,
-                heightPx = 480,
+                widthPx = 466,
+                heightPx = 466,
                 density = 2f,
-                watchUi = false,
-                brandHints = "OPPO Watch 4 Pro"
+                brandHints = "OPPO OWW251"
+            )
+        )
+        assertTrue(
+            RoundScreenCompat.isLikelyRoundWatch(
+                widthPx = 390,
+                heightPx = 390,
+                density = 2f,
+                brandHints = "HUAWEI LEO-BX9"
             )
         )
     }
 
     @Test
-    fun wearUiWithUnknownBrandFallsBack() {
-        assertTrue(
+    fun wearUiWithUnknownModelStaysSquare() {
+        // 不能把「方形手表」直接当圆屏：未知型号宁可方屏，由用户手动开圆屏适配。
+        assertFalse(
             RoundScreenCompat.isLikelyRoundWatch(
                 widthPx = 454,
                 heightPx = 454,
                 density = 2f,
-                watchUi = true,
                 brandHints = "acme"
             )
         )
@@ -62,7 +69,6 @@ class RoundScreenCompatTest {
                 widthPx = 402,
                 heightPx = 476,
                 density = 2f,
-                watchUi = true,
                 brandHints = "OPPO Watch"
             )
         )
@@ -75,10 +81,37 @@ class RoundScreenCompatTest {
                 widthPx = 480,
                 heightPx = 480,
                 density = 2f,
-                watchUi = false,
                 brandHints = "acme"
             )
         )
+    }
+
+    @Test
+    fun squareKidsWatchFromFeedback869StaysSquare() {
+        // 反馈 #869：XTC sp9820e_xtc_i28 240x240 @1（Android 4.4.4）不能自动套圆屏。
+        assertFalse(
+            RoundScreenCompat.isLikelyRoundWatch(
+                widthPx = 240,
+                heightPx = 240,
+                density = 1f,
+                brandHints = "XTC sp9820e_xtc_i28"
+            )
+        )
+        assertFalse(
+            RoundScreenCompat.isLikelyRoundWatch(
+                widthPx = 240,
+                heightPx = 240,
+                density = 1f,
+                brandHints = "XTC imoo 小天才 Z9"
+            )
+        )
+    }
+
+    @Test
+    fun squareOppoAndXiaomiWatchesStaySquare() {
+        assertFalse(RoundScreenCompat.isLikelyRoundWatch(402, 476, 2f, "OPPO OWW211"))
+        assertFalse(RoundScreenCompat.isLikelyRoundWatch(378, 496, 2f, "OPPO OWW221"))
+        assertFalse(RoundScreenCompat.isLikelyRoundWatch(368, 448, 2f, "Xiaomi MI Watch"))
     }
 
     @Test
@@ -88,16 +121,25 @@ class RoundScreenCompatTest {
                 widthPx = 800,
                 heightPx = 800,
                 density = 2f,
-                watchUi = true,
-                brandHints = "oppo"
+                brandHints = "OWW251"
             )
         )
     }
 
     @Test
     fun invalidDisplayMetricsAreRejected() {
-        assertFalse(RoundScreenCompat.isLikelyRoundWatch(0, 0, 2f, true, "oppo"))
-        assertFalse(RoundScreenCompat.isLikelyRoundWatch(480, 480, 0f, true, "oppo"))
+        assertFalse(RoundScreenCompat.isLikelyRoundWatch(0, 0, 2f, "oww251"))
+        assertFalse(RoundScreenCompat.isLikelyRoundWatch(480, 480, 0f, "oww251"))
+    }
+
+    @Test
+    fun smallerValidPxPrefersValidSmallValuePerAxis() {
+        assertEquals(450, RoundScreenCompat.smallerValidPx(450, 0))
+        assertEquals(450, RoundScreenCompat.smallerValidPx(0, 450))
+        assertEquals(400, RoundScreenCompat.smallerValidPx(450, 400))
+        assertEquals(400, RoundScreenCompat.smallerValidPx(400, 450))
+        assertEquals(0, RoundScreenCompat.smallerValidPx(0, 0))
+        assertEquals(0, RoundScreenCompat.smallerValidPx(-1, -2))
     }
 
     @Test
