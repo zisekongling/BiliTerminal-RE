@@ -5,17 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
-import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PictureMediaStore
-import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,36 +24,20 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object ReplyCardExport {
     private val rendering = AtomicBoolean()
 
-    fun choose(activity: FragmentActivity, card: ReplyCard) {
-        TerminalDialog.menu(activity, items = listOf(
-            activity.getString(R.string.reply_card_share), activity.getString(R.string.reply_card_save)
-        )) { export(activity, card, save = it == 1) }.show()
-    }
+    const val EXTRA_CARD = "reply_card_file"
 
-    private fun export(activity: FragmentActivity, card: ReplyCard, save: Boolean) {
+    fun preview(activity: FragmentActivity, card: ReplyCard) {
         val app = activity.applicationContext
         activity.lifecycleScope.launch {
             if (!rendering.compareAndSet(false, true)) return@launch
             try {
                 MsgUtil.showMsg(app.getString(R.string.reply_card_generating))
-                val destination = ReplyCardFiles.destination(save, Build.VERSION.SDK_INT)
                 val file = withContext(Dispatchers.IO) {
-                    ReplyCardFiles.stage(app.cacheDir, destination, ReplyCardBitmap(app, card)::write) {
-                        PictureMediaStore.publishToGallery(app, it)
-                    }
+                    ReplyCardFiles.stage(app.cacheDir, ReplyCardBitmap(app, card)::write)
                 }
-                if (destination == ReplyCardFiles.Destination.GALLERY) {
-                    MsgUtil.showMsg(app.getString(R.string.reply_card_saved))
-                } else if (!activity.isFinishing && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    if (save) {
-                        val picker = ReplyCardSaveFragment().apply {
-                            arguments = Bundle().apply { putString("file", file.name) }
-                        }
-                        activity.supportFragmentManager.beginTransaction().add(picker, null).commitNow()
-                    } else {
-                        val uri = FileProvider.getUriForFile(app, app.packageName + ".FileProvider", file)
-                        activity.startActivity(chooser(activity, uri))
-                    }
+                if (!activity.isFinishing && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    activity.startActivity(Intent(activity, ImageViewerActivity::class.java)
+                        .putExtra(EXTRA_CARD, file.name))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -86,47 +68,61 @@ internal object ReplyCardExport {
     }
 }
 
-/** Android 4.4–9 由系统选择保存位置，不申请整个存储卷的读写权限。 */
-class ReplyCardSaveFragment : Fragment() {
-    private val create = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        finishSave(uri)
+/** 只在评论图片查看器 onCreate 时注册。旋转或系统重建后仍从原 Intent 取图。 */
+internal class ReplyCardActions(private val activity: FragmentActivity, private val file: File) {
+    private var saving = false
+    private val create = activity.registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        if (uri == null) saving = false
+        else write {
+            require(uri.scheme == "content")
+            ReplyCardFiles.copyDocument(file) { activity.contentResolver.openOutputStream(uri) }
+        }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
+    fun share() {
+        try {
+            check(file.isFile && file.length() > 0)
+            val uri = FileProvider.getUriForFile(activity, activity.packageName + ".FileProvider", file)
+            activity.startActivity(ReplyCardExport.chooser(activity, uri))
+        } catch (_: Exception) {
+            failed()
+        }
+    }
+
+    fun save() {
+        if (saving) return
+        saving = true
+        if (ReplyCardFiles.useGallery(Build.VERSION.SDK_INT)) {
+            write {
+                ReplyCardFiles.publish(file) { PictureMediaStore.publishToGallery(activity.applicationContext, it) }
+            }
+        } else {
             try {
-                create.launch(requireNotNull(requireArguments().getString("file")))
+                create.launch(file.name)
             } catch (_: Exception) {
-                MsgUtil.showMsg(getString(R.string.reply_card_failed))
-                finishSave(null)
+                saving = false
+                failed()
             }
         }
     }
 
-    private fun finishSave(uri: Uri?) {
-        val app = requireContext().applicationContext
-        val name = requireNotNull(requireArguments().getString("file"))
-        val file = File(File(app.cacheDir, ReplyCardFiles.DIRECTORY), File(name).name)
-        lifecycleScope.launch {
+    private fun write(block: () -> Unit) {
+        saving = true
+        activity.lifecycleScope.launch {
             try {
-                if (uri != null) {
-                    withContext(Dispatchers.IO) {
-                        require(uri.scheme == "content")
-                        checkNotNull(app.contentResolver.openOutputStream(uri)).use { output ->
-                            file.inputStream().use { it.copyTo(output) }
-                        }
-                    }
-                    MsgUtil.showMsg(app.getString(R.string.reply_card_saved))
-                }
+                withContext(Dispatchers.IO) { block() }
+                MsgUtil.showMsg(activity.getString(R.string.reply_card_saved))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                MsgUtil.showMsg(app.getString(R.string.reply_card_failed))
+                failed()
             } finally {
-                file.delete()
-                if (isAdded) parentFragmentManager.beginTransaction().remove(this@ReplyCardSaveFragment).commitAllowingStateLoss()
+                saving = false
             }
         }
     }
+
+    private fun failed() = MsgUtil.showMsg(activity.getString(R.string.reply_card_failed))
 }

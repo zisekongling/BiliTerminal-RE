@@ -1,5 +1,7 @@
 <resources>
     <string name="reply_card_action">以图片形式分享</string>
+    <string name="reply_card_title">评论图片</string>
+    <string name="reply_card_missing">评论图片已失效，请返回评论重新生成</string>
     <string name="reply_card_share">分享图片</string>
     <string name="reply_card_save">保存图片</string>
     <string name="reply_card_anonymous">匿名用户</string>
