@@ -2,12 +2,20 @@ package com.RobinNotBad.BiliClient.activity.reply
 
 import com.RobinNotBad.BiliClient.util.UiText
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.widget.TextView
+import androidx.core.view.doOnPreDraw
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -29,6 +37,7 @@ import com.RobinNotBad.BiliClient.util.ReplyStateStore
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.LandscapeContent
 import com.RobinNotBad.BiliClient.util.TerminalContext
+import com.google.android.material.color.MaterialColors
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
 import java.util.Collections
@@ -42,6 +51,29 @@ class ReplyInfoActivity : BaseActivity() {
     }
 
     private var sharedTarget: DeepLinkRoute.Target.VideoComment? = null
+    private var sharedFlash: ValueAnimator? = null
+    private var flashGeneration = 0
+    private var flashAlpha = 0
+
+    // Draw over the current matching holder, never mutate a recyclable row's background.
+    private val flashDecoration = object : RecyclerView.ItemDecoration() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val bounds = RectF()
+        override fun onDrawOver(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+            if (flashAlpha <= 0) return
+            val position = sharedAdapterPosition() ?: return
+            val holder = parent.findViewHolderForAdapterPosition(position) ?: return
+            if (holder.bindingAdapterPosition != position) return
+            val row = holder.itemView
+            if (!row.isShown) return
+            bounds.set(row.left + row.translationX, row.top + row.translationY,
+                row.right + row.translationX, row.bottom + row.translationY)
+            paint.color = MaterialColors.getColor(parent, com.google.android.material.R.attr.colorPrimary)
+            paint.alpha = flashAlpha
+            val radius = 7f * resources.displayMetrics.density
+            canvas.drawRoundRect(bounds, radius, radius, paint)
+        }
+    }
 
     private var oid: Long = 0
     private var rpid: Long = 0
@@ -167,6 +199,7 @@ class ReplyInfoActivity : BaseActivity() {
 
         setPageName(UiText.of("评论详情"))
         if (sharedTarget != null) {
+            recyclerView.addItemDecoration(flashDecoration)
             ReplyReturnTopAction.bindDetail(this, recyclerView) {
                 TerminalContext.getInstance().enterVideoDetailPage(this, oid)
             }
@@ -246,6 +279,10 @@ class ReplyInfoActivity : BaseActivity() {
         // 必须摘监听：Store 是进程内单例，留着这个 Activity 就回收不掉，
         // 回调里再碰已销毁的 view 会崩
         ReplyStateStore.instance.removeListener(storeListener)
+        flashGeneration++
+        sharedFlash?.cancel()
+        sharedFlash = null
+        flashAlpha = 0
         super.onDestroy()
     }
 
@@ -303,15 +340,50 @@ class ReplyInfoActivity : BaseActivity() {
         )
     }
 
-    private fun focusSharedReply() {
-        val target = sharedTarget ?: return
+    private fun sharedAdapterPosition(): Int? {
+        val target = sharedTarget ?: return null
         val index = replyList?.indexOfFirst { target.matches(it.oid, it.root, it.rpid) } ?: -1
-        val position = SharedReplyLookup.adapterPosition(index)
+        return SharedReplyLookup.adapterPosition(index)
+    }
+
+    private fun focusSharedReply() {
+        if (sharedTarget == null) return
+        val position = sharedAdapterPosition()
+        flashGeneration++
+        sharedFlash?.cancel()
+        flashAlpha = 0
+        recyclerView.invalidate()
         if (position == null) {
             MsgUtil.showMsgLong(getString(R.string.reply_card_target_unavailable))
             return
         }
         (recyclerView.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(position, 0)
+        val generation = flashGeneration
+        // Wait for the scroll/layout to bind the target, so no other row flashes for an instant.
+        recyclerView.doOnPreDraw {
+            if (generation != flashGeneration || isFinishing || isDestroyed) return@doOnPreDraw
+            val current = sharedAdapterPosition() ?: return@doOnPreDraw
+            if (recyclerView.findViewHolderForAdapterPosition(current) == null) return@doOnPreDraw
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = SharedReplyLookup.FLASH_DURATION_MS
+                repeatCount = SharedReplyLookup.FLASH_COUNT - 1
+                repeatMode = ValueAnimator.RESTART
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    flashAlpha = SharedReplyLookup.flashAlpha(it.animatedValue as Float)
+                    recyclerView.postInvalidateOnAnimation()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        flashAlpha = 0
+                        recyclerView.invalidate()
+                        if (sharedFlash === animation) sharedFlash = null
+                    }
+                })
+            }
+            sharedFlash = animator
+            animator.start()
+        }
     }
 
     /**

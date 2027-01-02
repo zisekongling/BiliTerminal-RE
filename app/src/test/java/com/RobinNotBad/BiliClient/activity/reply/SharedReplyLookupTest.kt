@@ -6,6 +6,16 @@ import org.junit.Test
 class SharedReplyLookupTest {
     private fun matches(id: Int) = id == 42
 
+    @Test fun threeThemePulsesAreGentleAndReturnToTransparent() {
+        assertEquals(3, SharedReplyLookup.FLASH_COUNT)
+        assertEquals(800L, SharedReplyLookup.FLASH_DURATION_MS)
+        assertEquals(0, SharedReplyLookup.flashAlpha(0f))
+        assertEquals(12, SharedReplyLookup.flashAlpha(1f / 6))
+        assertEquals(48, SharedReplyLookup.flashAlpha(0.5f))
+        assertEquals(0, SharedReplyLookup.flashAlpha(1f))
+        assertTrue((0..100).all { SharedReplyLookup.flashAlpha(it / 100f) in 0..48 })
+    }
+
     @Test fun alreadyInFirstPageAvoidsAllExtraRequests() {
         val output = mutableListOf(1, 42)
         val result = SharedReplyLookup.locate(0, output, emptyList(), ::matches,
