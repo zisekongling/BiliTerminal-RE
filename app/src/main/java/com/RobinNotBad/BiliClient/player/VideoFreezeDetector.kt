@@ -77,12 +77,17 @@ class VideoFreezeDetector {
     private var lastPositionMs = Int.MIN_VALUE
     /** 连续看到输出帧的起始时刻，用于恢复预算。 */
     private var healthySinceMs = 0L
+    private var lastEvidenceMs = -1L
+    private var lastAdvanceMs = -1L
+    private var legacyFps = Float.NaN
+    private var previousLegacySampleMs = -1L
     private var cooldownUntilMs = 0L
     private var rebuilds = 0
     private var gaveUp = false
 
     /** 只读：本轮已经因画面冻结重建过几次（日志/调试用）。 */
     val rebuildCount: Int get() = rebuilds
+    val awaitingManualRetry: Boolean get() = gaveUp
 
     /** 新内容或显式用户重试：重置统计与恢复预算；同一内容换播放器不走这里。 */
     fun onNewSource() {
@@ -95,6 +100,10 @@ class VideoFreezeDetector {
     /** 暂停、缓冲、拖动、切后台、收尾等不可判定的时段：清统计窗，保留「出过帧」与恢复预算。 */
     fun suspend() {
         previousTextureSerial = -1L
+        previousLegacySampleMs = -1L
+        legacyFps = Float.NaN
+        lastEvidenceMs = -1L
+        lastAdvanceMs = -1L
         clearWindow()
         healthySinceMs = 0L
     }
@@ -119,24 +128,39 @@ class VideoFreezeDetector {
             onPlayerReplaced()
             return Action.NONE
         }
-        return observe(eligible, positionMs, outputFps > 0f, nowMs)
+        if (previousLegacySampleMs >= 0 && nowMs - previousLegacySampleMs !in 1L..1_000L) suspend()
+        val updated = legacyFps.isFinite() && legacyFps != outputFps && outputFps > 0f
+        legacyFps = outputFps
+        previousLegacySampleMs = nowMs
+        return observe(eligible, positionMs, outputFps > 0f, nowMs, renewed = updated)
     }
 
-    private fun observe(eligible: Boolean, positionMs: Int, freshFrame: Boolean, nowMs: Long): Action {
+    private fun observe(eligible: Boolean, positionMs: Int, freshFrame: Boolean, nowMs: Long,
+                        renewed: Boolean = freshFrame): Action {
         if (!eligible) {
             suspend()
             lastPositionMs = positionMs
             return Action.NONE
         }
+        val backwards = lastPositionMs != Int.MIN_VALUE && positionMs < lastPositionMs
         val advancing = lastPositionMs != Int.MIN_VALUE && positionMs > lastPositionMs
+        if (advancing) lastAdvanceMs = nowMs
         lastPositionMs = positionMs
+        if (backwards) {
+            suspend()
+            return Action.NONE
+        }
 
         if (freshFrame) {
             sawOutputFrames = true
             clearWindow()
-            if (healthySinceMs == 0L) {
-                healthySinceMs = nowMs
-            } else if (nowMs - healthySinceMs >= HEALTHY_RESET_MS) {
+            // 只有能够证明值刚被更新的证据才归还预算。SurfaceView 的正 FPS
+            // 可以在最后一帧永久卡住；它既不是停帧证据，也不是持续健康证据。
+            if (renewed) {
+                if (healthySinceMs == 0L || nowMs - lastEvidenceMs > PROGRESS_GRACE_MS) healthySinceMs = nowMs
+                lastEvidenceMs = nowMs
+            }
+            if (renewed && nowMs - healthySinceMs >= HEALTHY_RESET_MS) {
                 // 确实稳定出帧了一段时间，把之前的恢复次数还回去，避免长视频后半段无力自愈。
                 rebuilds = 0
                 gaveUp = false
@@ -150,8 +174,9 @@ class VideoFreezeDetector {
             return Action.NONE
         }
         // 短暂前进后停住由位置看门狗负责，不能累计静止时间或把回拖算入下一次。
+        // 低端内核的位置有时以整秒跳变：允许中间数拍相等，但不能用停滞时间触发。
         if (!advancing) {
-            clearWindow()
+            if (lastAdvanceMs < 0 || nowMs - lastAdvanceMs > PROGRESS_GRACE_MS) clearWindow()
             return Action.NONE
         }
         if (frozenSinceMs == 0L) {
@@ -175,6 +200,7 @@ class VideoFreezeDetector {
     }
 
     companion object {
+        private const val PROGRESS_GRACE_MS = 1_500L
         /** 连续无输出帧多久判冻结；要盖住 1 秒级帧率统计的滞后与单次掉帧。 */
         const val FREEZE_TIMEOUT_MS = 4_500L
         /** 冻结窗口内位置至少要前进这么多，才算「音轨在走、画面停了」。 */

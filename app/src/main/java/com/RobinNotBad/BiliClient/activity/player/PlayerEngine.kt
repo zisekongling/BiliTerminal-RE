@@ -1296,7 +1296,6 @@ internal fun PlayerActivity.switchQuality(requestedQuality: Int, userSelected: B
         onUnavailable?.invoke()
         return
     }
-    if (userSelected) videoFreezeDetector.onNewSource()
     val request = DashRequest.current(vodRequest(newQuality))
     val playerData = request.source.playerData()
     val wantsDash = nativeVod() && request.eligible
@@ -1314,6 +1313,7 @@ internal fun PlayerActivity.switchQuality(requestedQuality: Int, userSelected: B
                 if (!valid()) return@runOnUiThread
                 val route = selectDash(request, url, selection)
                 playUrlOnUi(url, playerData, "切换清晰度", route, resolved = true)
+                if (userSelected) videoFreezeDetector.onNewSource()
             }
         } catch (e: Exception) {
             runOnUiThread {

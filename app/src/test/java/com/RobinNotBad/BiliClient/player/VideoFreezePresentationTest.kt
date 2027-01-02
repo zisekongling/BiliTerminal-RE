@@ -84,6 +84,38 @@ class VideoFreezePresentationTest {
         assertEquals(emptyList<Action>(), actions)
     }
 
+    @Test fun quantizedAudioClockIsStillAdvancingAcrossSeveralEqualPolls() = Run().run {
+        output()
+        repeat(32) { tick(advance = if (it % 4 == 0) 1000 else 0) }
+        assertEquals(listOf(Action.REBUILD), actions)
+    }
+
+    @Test fun stalePositiveLegacyFpsNeitherTriggersNorRefunds() {
+        val d = VideoFreezeDetector()
+        var t = 0L
+        val acts = mutableListOf<Action>()
+        fun sample(fps: Float) {
+            t += 250
+            val a = d.onSample(true, t.toInt(), fps, t)
+            if (a != Action.NONE) acts += a
+        }
+        repeat(3) {
+            sample(30f); repeat(75) { sample(30f) }; repeat(28) { sample(0f) }
+        }
+        assertEquals(listOf(Action.REBUILD, Action.REBUILD, Action.GIVE_UP), acts)
+        assertEquals(true, d.awaitingManualRetry)
+        d.onNewSource()
+        assertEquals(false, d.awaitingManualRetry)
+        assertEquals(0, d.rebuildCount)
+    }
+
+    @Test fun aSleepingLegacySamplerHasNotObservedADurationOfFreezing() {
+        val d = VideoFreezeDetector()
+        d.onSample(true, 0, 25f, 250)
+        for (i in 2..9) assertEquals(Action.NONE, d.onSample(true, i*250, 0f, i*250L))
+        assertEquals(Action.NONE, d.onSample(true, 10_000, 0f, 10_000L))
+    }
+
     @Test fun invalidLegacyMetricsAreNotEvidence() {
         val d = VideoFreezeDetector()
         for (fps in listOf(Float.NaN, -1f, Float.NEGATIVE_INFINITY)) {

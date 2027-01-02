@@ -107,8 +107,12 @@ class VideoFreezeDetectorTest {
         assertEquals(Action.REBUILD, second)
         assertEquals(2, d.rebuildCount)
         // 连续正常出帧 15 秒后预算归还，下一次冻结还能自动恢复。
-        val (healthy, pos3) = d.advance(25_500L, 41_000L, pos2, outputFps = 30f)
-        assertEquals(Action.NONE, healthy)
+        var pos3 = pos2
+        for (tick in 1..63) {
+            pos3 += 250
+            // 可验证的新报告值；恒定正 FPS 也可能只是最后一次渲染留下的缓存。
+            assertEquals(Action.NONE, d.onSample(true, pos3, 29f + tick % 2, 25_500L + tick * 250L))
+        }
         val (triggered, _) = d.advance(41_000L, 47_500L, pos3, outputFps = 0f)
         assertEquals(Action.REBUILD, triggered)
         assertEquals(1, d.rebuildCount)

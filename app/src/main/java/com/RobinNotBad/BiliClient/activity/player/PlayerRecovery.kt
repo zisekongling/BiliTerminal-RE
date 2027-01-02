@@ -99,7 +99,15 @@ internal fun PlayerActivity.checkStall() {
                 "画面冻结",
                 "位置 ${video_now}ms 仍在前进但画面未恢复，已连续自动恢复 ${VideoFreezeDetector.MAX_REBUILDS} 次"
             )
-            MsgUtil.showMsg(UiText.of(getString(R.string.player_video_freeze_giveup)))
+            val anchor = findViewById<View>(android.R.id.content) ?: return
+            val action = MsgUtil.Action(UiText.of(getString(R.string.player_port_err_action_retry)), View.OnClickListener {
+                if (destroyed || isFinishing || ijkPlayer !== freezePlayer ||
+                    !videoFreezeDetector.awaitingManualRetry || !isInForeground) return@OnClickListener
+                videoFreezeDetector.onNewSource()
+                retryAfterPlayerError()
+            })
+            MsgUtil.createSnack(anchor, UiText.of(getString(R.string.player_video_freeze_giveup)),
+                com.google.android.material.snackbar.Snackbar.LENGTH_LONG, action).show()
             return
         }
         VideoFreezeDetector.Action.NONE -> Unit
@@ -1002,6 +1010,7 @@ private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: In
         ) { index ->
             when (actions[index]) {
                 PlayerErrorPolicy.Action.RETRY -> {
+                    videoFreezeDetector.onNewSource()
                     // 用户主动重试：预算是新的，否则点一下又立刻弹回这个弹窗
                     autoRetryUsed = 0
                     autoQualityFallbackUsed = 0
