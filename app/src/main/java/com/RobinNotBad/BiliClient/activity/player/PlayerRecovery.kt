@@ -72,10 +72,17 @@ internal fun PlayerActivity.checkStall() {
     val freezePlayer = ijkPlayer
     val freezeEligible = isInForeground && isPrepared && isPlaying && !isSeeking && !playerError &&
         !isBuffering && !isLiveMode && !isAudioOnlyMode && !isLocalAudioFile && !surfaceDetached &&
-        !finishWatching && intendedSeekTargetMs < 0 && now >= seekSettleUntilMs &&
+        !finishWatching && (video_all <= 0 || video_all - video_now > VideoFreezeDetector.FREEZE_TIMEOUT_MS) &&
+        intendedSeekTargetMs < 0 && now >= seekSettleUntilMs &&
         !vodRouting.demandHandoffPending && freezePlayer != null && freezePlayer.videoWidth > 0
-    val outputFps = if (freezeEligible) freezePlayer?.videoOutputFramesPerSecond ?: 0f else 0f
-    when (videoFreezeDetector.onSample(freezeEligible, video_now, outputFps, now)) {
+    val freeze = if (textureView != null) {
+        videoFreezeDetector.onTextureSample(freezeEligible, video_now,
+            surfaceBinder?.presentedTextureSerial ?: -1L, now)
+    } else {
+        val fps = if (freezeEligible) freezePlayer?.videoOutputFramesPerSecond ?: 0f else 0f
+        videoFreezeDetector.onSample(freezeEligible, video_now, fps, now)
+    }
+    when (freeze) {
         VideoFreezeDetector.Action.REBUILD -> {
             Logu.w(
                 "画面冻结",
@@ -92,7 +99,15 @@ internal fun PlayerActivity.checkStall() {
                 "画面冻结",
                 "位置 ${video_now}ms 仍在前进但画面未恢复，已连续自动恢复 ${VideoFreezeDetector.MAX_REBUILDS} 次"
             )
-            MsgUtil.showMsg(UiText.of(getString(R.string.player_video_freeze_giveup)))
+            val anchor = findViewById<View>(android.R.id.content) ?: return
+            val action = MsgUtil.Action(UiText.of(getString(R.string.player_port_err_action_retry)), View.OnClickListener {
+                if (destroyed || isFinishing || ijkPlayer !== freezePlayer ||
+                    !videoFreezeDetector.awaitingManualRetry || !isInForeground) return@OnClickListener
+                videoFreezeDetector.onNewSource()
+                retryAfterPlayerError()
+            })
+            MsgUtil.createSnack(anchor, UiText.of(getString(R.string.player_video_freeze_giveup)),
+                com.google.android.material.snackbar.Snackbar.LENGTH_LONG, action).show()
             return
         }
         VideoFreezeDetector.Action.NONE -> Unit
@@ -714,7 +729,7 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResou
             autoQualityFallbackUsed++
             autoRetryBaselineMs = video_now.toLong()
             Logu.d("ijk-err", "自动切换清晰度 $currentQuality -> $next（错误码 $what/$extra）")
-            switchQuality(next) {
+            switchQuality(next, userSelected = false) {
                 if (!destroyed) showErrorGuide(kind, what, extra, nativeResourceFailure = false)
             }
             return
@@ -995,6 +1010,7 @@ private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: In
         ) { index ->
             when (actions[index]) {
                 PlayerErrorPolicy.Action.RETRY -> {
+                    videoFreezeDetector.onNewSource()
                     // 用户主动重试：预算是新的，否则点一下又立刻弹回这个弹窗
                     autoRetryUsed = 0
                     autoQualityFallbackUsed = 0
