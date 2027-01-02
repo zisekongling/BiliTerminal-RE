@@ -6,11 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * WebView 兼容判定的纯逻辑单测（反馈 #522）。
+ * WebView 兼容判定的纯逻辑单测（反馈 #522、#1010）。
  *
- * 锁住三件事：UA 里 Chrome 主版本能解析；本反馈设备这类
+ * 锁住四件事：UA 里 Chrome 主版本能解析；本反馈设备这类
  * 「Android 8.1 + 32 位 + 老 WebView」必须判风险并改走系统浏览器；
- * 新设备 / 64 位新内核不能被误伤。
+ * 低内存设备（1GB 手表、低 memoryClass）不因 64 位被放过（#1010）；
+ * 新设备 / 64 位新内核新堆预算不能被误伤。
  */
 class WebViewCompatPolicyTest {
 
@@ -21,6 +22,7 @@ class WebViewCompatPolicyTest {
         webViewPackageMissing: Boolean = false,
         chromeMajor: Int = 61,
         webViewVersion: String = "",
+        memoryClassMb: Int = 0,
     ) = WebViewCompatPolicy.Profile(
         sdkInt = sdkInt,
         is64Bit = is64Bit,
@@ -28,6 +30,7 @@ class WebViewCompatPolicyTest {
         webViewPackageMissing = webViewPackageMissing,
         chromeMajor = chromeMajor,
         webViewVersion = webViewVersion,
+        memoryClassMb = memoryClassMb,
     )
 
     @Test
@@ -116,6 +119,50 @@ class WebViewCompatPolicyTest {
         assertTrue(
             WebViewCompatPolicy.shouldPreferExternalBrowser(
                 profile(sdkInt = 30, is64Bit = false, lowRam = true, chromeMajor = 120)
+            )
+        )
+    }
+
+    @Test
+    fun `反馈 1010 低内存 64 位 1GB 手表也应走外部浏览器`() {
+        // OPPO Watch 3 Pro（OWW211）：1GB RAM / SDK 30 / 骁龙 W5 支持 64 位——
+        // 旧规则 lowRam && !is64Bit 会因 64 位放行，重 H5 游戏页照样卡死。
+        assertTrue(
+            WebViewCompatPolicy.shouldPreferExternalBrowser(
+                profile(sdkInt = 30, is64Bit = true, lowRam = true, chromeMajor = 120)
+            )
+        )
+    }
+
+    @Test
+    fun `堆预算低于 128MB 走外部浏览器`() {
+        // isLowRamDevice 未置位的 ROM，用 memoryClass 兜底（1GB 手表通常 64~96）。
+        assertTrue(
+            WebViewCompatPolicy.shouldPreferExternalBrowser(
+                profile(sdkInt = 30, is64Bit = true, lowRam = false, chromeMajor = 120, memoryClassMb = 96)
+            )
+        )
+        assertTrue(
+            WebViewCompatPolicy.shouldPreferExternalBrowser(
+                profile(sdkInt = 34, is64Bit = true, chromeMajor = 120, memoryClassMb = 127)
+            )
+        )
+    }
+
+    @Test
+    fun `memoryClass 采不到为 0 时不参与判定`() {
+        assertFalse(
+            WebViewCompatPolicy.shouldPreferExternalBrowser(
+                profile(sdkInt = 34, is64Bit = true, chromeMajor = 120, memoryClassMb = 0)
+            )
+        )
+    }
+
+    @Test
+    fun `堆预算充足的 64 位新设备不误伤`() {
+        assertFalse(
+            WebViewCompatPolicy.shouldPreferExternalBrowser(
+                profile(sdkInt = 34, is64Bit = true, chromeMajor = 120, memoryClassMb = 192)
             )
         )
     }

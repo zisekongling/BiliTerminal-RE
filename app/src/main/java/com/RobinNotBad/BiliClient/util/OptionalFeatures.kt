@@ -489,6 +489,9 @@ object OptionalFeatures {
         val allowed = !WebViewCompatPolicy.shouldPreferExternalBrowser(profile)
         if (!allowed) {
             Logu.w("toy", "内置 WebView 不宜承载玩具页：" + WebViewDeviceProfile.describe(profile))
+        } else {
+            // 反馈 #1010：放行也记画像——无日志反馈至少能看出当时是按什么依据放行的。
+            Logu.d("toy", "内置 WebView 承载玩具页：" + WebViewDeviceProfile.describe(profile))
         }
         return allowed
     }

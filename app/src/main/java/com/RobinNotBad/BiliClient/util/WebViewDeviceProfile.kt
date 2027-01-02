@@ -37,6 +37,13 @@ object WebViewDeviceProfile {
             am?.isLowRamDevice == true
         }.getOrDefault(false)
 
+        // 反馈 #1010：memoryClass 是 isLowRamDevice 之外的堆预算信号（1GB 手表通常 64~96）；
+        // 采不到为 0，判定时跳过。
+        val memoryClassMb = runCatching {
+            val am = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            am?.memoryClass ?: 0
+        }.getOrDefault(0)
+
         return WebViewCompatPolicy.Profile(
             sdkInt = Build.VERSION.SDK_INT,
             is64Bit = is64Bit,
@@ -44,6 +51,7 @@ object WebViewDeviceProfile {
             webViewPackageMissing = missing,
             chromeMajor = chromeMajor,
             webViewVersion = webViewPackage?.versionName.orEmpty(),
+            memoryClassMb = memoryClassMb,
         )
     }
 
@@ -52,6 +60,7 @@ object WebViewDeviceProfile {
         "sdk=" + profile.sdkInt +
             " 64bit=" + profile.is64Bit +
             " lowRam=" + profile.lowRam +
+            " memoryClass=" + profile.memoryClassMb +
             " webViewMissing=" + profile.webViewPackageMissing +
             " chrome=" + profile.chromeMajor +
             " webViewVersion=" + profile.webViewVersion.ifEmpty { "(未知)" }
