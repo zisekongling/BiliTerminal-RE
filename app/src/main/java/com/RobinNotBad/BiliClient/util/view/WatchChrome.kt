@@ -234,8 +234,9 @@ object WatchChrome {
     fun apply(activity: Activity) {
         if (!isTight(activity)) return
         val bar = activity.findViewById<View>(R.id.top)
-        bar?.findViewById<TextView>(R.id.pageName)?.let { capText(it) }
-        bar?.findViewById<TextView>(R.id.timeText)?.let { capText(it) }
+        // 顶栏时钟/标题按文字控件收口；用安全转换，避免将来某页复用同名 id 为非文字控件时崩溃。
+        (bar?.findViewById<View>(R.id.pageName) as? TextView)?.let { capText(it) }
+        (bar?.findViewById<View>(R.id.timeText) as? TextView)?.let { capText(it) }
         if (activity.resources.configuration.screenHeightDp in 1..200) {
             val tightV = (1f * activity.resources.displayMetrics.density).toInt()
             listOf(R.id.pageName, R.id.timeText).forEach { id ->
@@ -248,7 +249,10 @@ object WatchChrome {
                 }
             }
         }
-        activity.findViewById<TextView>(R.id.btn_share)?.let { capText(it) }
+        // btn_share 在不同布局里含义不同：顶栏分享多为 TextView，但 activity_image_viewer
+        // 的底部分享键是 ImageButton（#264 新增，见 #1474~1478 崩溃）。强转 TextView 会
+        // ClassCastException，这里按安全转换处理，非文字控件直接跳过。
+        (activity.findViewById<View>(R.id.btn_share) as? TextView)?.let { capText(it) }
         // 全屏 / 刷新按钮与分享是同一类顶栏文字控件；存在则一并限制。
         (activity.findViewById<View>(R.id.btnFull) as? TextView)?.let { capText(it) }
         (activity.findViewById<View>(R.id.refresh_btn) as? TextView)?.let { capText(it) }
