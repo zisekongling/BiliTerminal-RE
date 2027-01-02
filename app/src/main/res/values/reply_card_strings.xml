@@ -1,5 +1,7 @@
 <resources>
     <string name="reply_card_action">以图片形式分享</string>
+    <string name="reply_card_title">评论图片</string>
+    <string name="reply_card_missing">评论图片已失效，请返回评论重新生成</string>
     <string name="reply_card_share">分享图片</string>
     <string name="reply_card_save">保存图片</string>
     <string name="reply_card_anonymous">匿名用户</string>
@@ -7,4 +9,7 @@
     <string name="reply_card_saved">评论图片已保存</string>
     <string name="reply_card_failed">图片导出失败，请检查可用空间和分享或保存应用</string>
     <string name="reply_card_too_long">评论过长，无法完整生成图片，请改用复制文字</string>
+    <string name="reply_card_attachment_missing">图片加载失败</string>
+    <string name="reply_card_original_video">原视频</string>
+    <string name="reply_card_target_unavailable">暂未找到分享的评论，可能已删除、不可见或加载失败。可重试或点击原视频。</string>
 </resources>

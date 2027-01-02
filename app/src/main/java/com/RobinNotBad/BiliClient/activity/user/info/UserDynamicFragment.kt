@@ -10,7 +10,6 @@ import android.view.View
 import androidx.annotation.NonNull
 
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.adapter.dynamic.DynamicHolder
 import com.RobinNotBad.BiliClient.adapter.dynamic.UserDynamicAdapter
 import com.RobinNotBad.BiliClient.api.DynamicApi
@@ -21,7 +20,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import java.util.concurrent.atomic.AtomicBoolean
 
-class UserDynamicFragment : RefreshListFragment() {
+class UserDynamicFragment : UserProfileListFragment() {
 
     private var mid: Long = 0
     private var dynamicList: ArrayList<Dynamic> = ArrayList()
@@ -76,7 +75,8 @@ class UserDynamicFragment : RefreshListFragment() {
         setOnLoadMoreListener { continueLoading() }
         // 注册下拉刷新：基类默认禁用且此前未注册，失败后只能退出重进；失败空态靠它重试
         setOnRefreshListener { loadFirstPage() }
-        loadFirstPage()
+        // 主页会预建全部页签；只有本页真正可见时才发首屏请求，避免与其它页签同秒并发。
+        armInitialLoad { loadFirstPage() }
     }
 
     /**

@@ -1,6 +1,11 @@
 package com.RobinNotBad.BiliClient.activity.player
 
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.api.PlayerApi
+import com.RobinNotBad.BiliClient.player.MuxedRecovery
+import com.RobinNotBad.BiliClient.player.MuxedRecoveryKey
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.player.DashDemandRecovery
 import com.RobinNotBad.BiliClient.player.DashPreloadManager
 import com.RobinNotBad.BiliClient.player.DashRequest
@@ -9,6 +14,8 @@ import com.RobinNotBad.BiliClient.player.DashSelection
 import com.RobinNotBad.BiliClient.player.DashSettings
 import com.RobinNotBad.BiliClient.player.VodRequest
 import com.RobinNotBad.BiliClient.player.nativeVodEligible
+import com.RobinNotBad.BiliClient.player.trustedMuxedEndpoint
+import com.RobinNotBad.BiliClient.player.muxedPlaybackMirrors
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -62,6 +69,10 @@ internal fun PlayerActivity.handleDashDemandGap(play: Boolean, explicit: Long? =
         }
         DashDemandRecovery.Action.REOPEN, DashDemandRecovery.Action.FALLBACK -> {
             val retry = plan.action == DashDemandRecovery.Action.REOPEN
+            if (!retry && (!canUseMuxedSource(route.original) || mustUseDash())) {
+                handlePlayerError(1, -1004)
+                return true
+            }
             finishWatching = false
             playUrlOnUi(route.original, null, if (retry) "DASH 需求断流续播" else "DASH 需求断流回退合流",
                 route = route.takeIf { retry }, resolved = true, resume = plan.position, pause = !play,
@@ -100,10 +111,140 @@ internal fun PlayerActivity.switchRenderer(mp: IjkMediaPlayer, mode: Int) {
 }
 
 
-internal fun PlayerActivity.retryDashOrReturnToMuxed(reason: String) {
+internal fun PlayerActivity.muxedRecoveryKey(source: VodRequest = vodRequest()) =
+    MuxedRecoveryKey(source, vodRouting.accountGeneration)
+
+internal fun PlayerActivity.sameVodAccount(source: VodRequest): Boolean =
+    vodRouting.accountGeneration == NetWorkUtil.getAccountGeneration() &&
+        source.mid == SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+
+/** 禁止把已确认被拒的等价路径重交给 native；无合流的内部标记绝不是播放地址。 */
+internal fun PlayerActivity.canUseMuxedSource(url: String): Boolean {
+    if (url == DashRoutingPolicy.DASH_ONLY_SOURCE) return false
+    val key = muxedRecoveryKey()
+    if (!sameVodAccount(key.source)) return false
+    val ledger = vodRouting.muxedRecovery
+    val denied = ledger.rejectedSnapshot(key)
+    return denied.isEmpty() || MuxedRecovery.allowed(url, denied)
+}
+
+/** 同一真实合流请求先尝试一次精确档位的音视频双轨，旧回调不能接管新实例。 */
+internal fun PlayerActivity.tryExactDashAfterMuxedFailure(
+    url: String, allowDirectFallback: Boolean, what: Int, extra: Int,
+    sourceRejectedBeforePrepare: Boolean = false
+): Boolean {
+    if (!dashVod() || destroyed || isFinishing) return false
+    val player = ijkPlayer ?: return false
+    val source = vodRequest()
+    val key = source to url
+    val recoveryKey = muxedRecoveryKey(source)
+    val ledger = vodRouting.muxedRecovery
+    if (!allowDirectFallback) ledger.reject(recoveryKey, muxedPlaybackMirrors(url, videoUrlCandidates))
+    if (!sameVodAccount(source)) {
+        handlePlayerError(what, extra, allowAutoRecovery = false)
+        return true
+    }
+    val request = DashRequest.current(source)
+    if (vodRouting.fetchingUrl == url && vodRouting.preparing === player) return true
+    val wasRejected = ledger.hasRejection(recoveryKey)
+    val denied = ledger.rejectedSnapshot(recoveryKey)
+    val refreshMuxed = !allowDirectFallback && ledger.beginRefresh(recoveryKey)
+    // 首次安全拒绝先刷新官方同档完整合流；如果新地址也失败，才消耗一次同档 DASH。
+    if (!refreshMuxed && (!request.eligible || (wasRejected && !ledger.beginDash(recoveryKey)) ||
+            (!wasRejected && vodRouting.muxedRescueAttempt == key))) {
+        if (allowDirectFallback && canUseMuxedSource(url)) return false
+        handlePlayerError(what, extra, afterSameQualityFailed = true,
+            sourceRejectedBeforePrepare = sourceRejectedBeforePrepare)
+        return true
+    }
+    vodRouting.muxedRescueAttempt = key
+    val token = ++vodRouting.prepareToken
+    val switch = vodRouting.switchToken
+    val navigation = vodRouting.navigationToken
+    vodRouting.fetchingUrl = url
+    vodRouting.preparing = player
+    fun valid() = !destroyed && !isFinishing && token == vodRouting.prepareToken &&
+        ijkPlayer === player && video_url == url && source == vodRequest() && switch == vodRouting.switchToken
+    fun validOrClear(): Boolean {
+        if (valid()) return true
+        if (token == vodRouting.prepareToken && vodRouting.preparing === player) {
+            vodRouting.fetchingUrl = null
+            vodRouting.preparing = null
+        }
+        return false
+    }
+    fun continueDash() {
+        // 单次刷新 miss 时才启动 DASH，并按原开关与档位门槛继续。这里是主线程。
+        if (refreshMuxed && (!request.eligible || !ledger.beginDash(recoveryKey))) {
+            vodRouting.fetchingUrl = null
+            vodRouting.preparing = null
+            handlePlayerError(what, extra, afterSameQualityFailed = true,
+                sourceRejectedBeforePrepare = sourceRejectedBeforePrepare)
+            return
+        }
+        CenterThreadPool.run {
+            val selection = if (navigation == vodRouting.navigationToken && sameVodAccount(source)) resolveDash(request) else null
+            runOnUiThread {
+                if (!validOrClear()) return@runOnUiThread
+                vodRouting.fetchingUrl = null
+                vodRouting.preparing = null
+                if (!sameVodAccount(source)) {
+                    handlePlayerError(what, extra, allowAutoRecovery = false)
+                    return@runOnUiThread
+                }
+                val route = selectDash(request, url, selection)
+                when {
+                    route != null -> {
+                        Logu.i("播放", "合流失败转同档 DASH：qn=${route.tracks.servedQn}")
+                        playUrlOnUi(url, null, "同档双轨恢复", route)
+                    }
+                    allowDirectFallback && canUseMuxedSource(url) -> {
+                        vodRouting.bypassRelayFor = url
+                        playUrlOnUi(url, null, "合流直连", resolved = true)
+                    }
+                    else -> handlePlayerError(what, extra, afterSameQualityFailed = true,
+                        sourceRejectedBeforePrepare = sourceRejectedBeforePrepare)
+                }
+            }
+        }
+    }
+    if (!refreshMuxed) continueDash()
+    else CenterThreadPool.run {
+        val replacement = if (navigation != vodRouting.navigationToken || !sameVodAccount(source)) null else try {
+            // 既有官方权限/接口与精确 qn，不切匿名/付费权限；全新 PlayerData 无旧时间戳。
+            val fresh = source.playerData()
+            PlayerApi.getNativeVod(fresh, false)
+            val candidates = MuxedRecovery.exactNewSources(recoveryKey, fresh.servedMuxedQn,
+                fresh.incompleteMuxed, (listOfNotNull(fresh.videoUrl) + fresh.videoUrlCandidates.orEmpty())
+                    .filter { trustedMuxedEndpoint(it) != null }, denied)
+            if (candidates.isEmpty()) null else fresh.apply {
+                videoUrl = candidates.first()
+                videoUrlCandidates = ArrayList(candidates)
+            }
+        } catch (e: Exception) {
+            Logu.w("播放", "同档合流刷新失败：${e.javaClass.simpleName}")
+            null
+        }
+        runOnUiThread {
+            if (!validOrClear()) return@runOnUiThread
+            if (!sameVodAccount(source)) {
+                vodRouting.fetchingUrl = null
+                vodRouting.preparing = null
+                handlePlayerError(what, extra, allowAutoRecovery = false)
+            } else if (replacement != null) {
+                Logu.i("播放", "安全拒绝后刷新同档合流：qn=${source.qn}")
+                // 不设置 bypassRelayFor；仍由正常安全代理完成真正字节、重定向和候选路由校验。
+                playUrlOnUi(replacement.videoUrl, replacement, "同档合流恢复", resolved = true)
+            } else continueDash()
+        }
+    }
+    return true
+}
+
+internal fun PlayerActivity.retryDashOrReturnToMuxed(reason: String, what: Int = 1, extra: Int = -1004) {
     val route = vodRouting.route ?: return
     if (route.compat || isAudioOnlyMode) {
-        returnToMuxed(reason)
+        returnToMuxed(reason, what, extra)
         return
     }
     Logu.w("播放", "DASH>尝试双轨兼容清单 ${route.tracks.label}")
@@ -111,11 +252,20 @@ internal fun PlayerActivity.retryDashOrReturnToMuxed(reason: String) {
     playUrlOnUi(route.original, null, "DASH 兼容", compat)
 }
 
-internal fun PlayerActivity.returnToMuxed(reason: String) {
+internal fun PlayerActivity.returnToMuxed(reason: String, what: Int = 1, extra: Int = -1004) {
     val route = vodRouting.route ?: return
     streamInfo = reason
     if (reason.isNotBlank()) noticeStats(reason)
+    if (!canUseMuxedSource(route.original) || mustUseDash()) {
+        handlePlayerError(what, extra, afterSameQualityFailed = true)
+        return
+    }
     playUrlOnUi(route.original, null, "合流", resolved = true)
+}
+
+internal fun PlayerActivity.mustUseDash(): Boolean {
+    val r = DashRequest.current(vodRequest())
+    return r.eligible && r.source.qn > DashRoutingPolicy.MUXED_MAX_QN
 }
 
 /** 清单请求只接收发起时固定的参数，完成后由主线程决定是否接入。 */
@@ -145,7 +295,14 @@ internal fun PlayerActivity.awaitDash(url: String): Boolean {
     if (!nativeVod() || vodRouting.resolvedUrl == url) return false
     if (vodRouting.fetchingUrl == url && vodRouting.preparing === player) return true
     val request = DashRequest.current(vodRequest())
-    if (!request.eligible) return false
+    val usable = canUseMuxedSource(url)
+    if (!request.wantsDash(vodRouting.quality.servedMuxed, usable)) {
+        if (!usable) {
+            handlePlayerError(1, -1004)
+            return true
+        }
+        return false
+    }
     val token = ++vodRouting.prepareToken
     vodRouting.fetchingUrl = url
     vodRouting.preparing = player
@@ -160,6 +317,10 @@ internal fun PlayerActivity.awaitDash(url: String): Boolean {
             vodRouting.route = route
             vodRouting.resolvedUrl = url
             currentQuality = route?.tracks?.servedQn ?: vodRouting.quality.muxedDisplay
+            if (route == null && (!usable || mustUseDash())) {
+                handlePlayerError(1, -1004)
+                return@runOnUiThread
+            }
             MPPrepare(url)
         }
     }
@@ -201,8 +362,8 @@ internal fun PlayerActivity.fetchPairs(original: String, before: IjkMediaPlayer)
 internal fun PlayerActivity.resetDashState() = vodRouting.reset()
 
 internal fun PlayerActivity.resolveSupportedQuality(target: Int): Int {
-    val known = vodRouting.heights.keys
-    if (known.isNotEmpty()) return DashRoutingPolicy.resolveQn(target, known.toList())
+    val known = DashRoutingPolicy.confirmedQualities(vodRouting.heights.keys, vodRouting.quality.servedMuxed)
+    if (known.isNotEmpty()) return DashRoutingPolicy.resolveQn(target, known)
     if (DashRoutingPolicy.useDash(target, DashSettings.enabled(), DashSettings.thresholdQn())) return target
     return DashRoutingPolicy.resolveQn(target, qnValueList?.toList().orEmpty())
 }

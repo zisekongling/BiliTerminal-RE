@@ -248,7 +248,7 @@ internal fun PlayerActivity.switchToOnlinePage(pageIndex: Int, newTitle: String)
             playerData.mid = current.mid
             playerData.qn = current.qn
             DashPreloadManager.prepare(DashRequest.current(VodRequest.from(playerData)))
-            PlayerApi.getNativeVod(playerData, false)
+            PlayerApi.getNativeVodForPlayback(playerData, false)
 
             runOnUiThread {
                 if (!valid()) return@runOnUiThread
@@ -639,7 +639,7 @@ internal fun PlayerActivity.doSwitchPage(
     // 切P 后本地视频的目录与落盘去重都要跟着换：每个分P 各有自己的 `.video_meta.json`，
     // 沿用上一P 的目录会把这一P 的位置写进别人的文件
     localMediaDir = localSwitch?.directory
-        ?: if (newVideoUrl.contains("http")) null else File(newVideoUrl).absoluteFile.parentFile
+        ?: if (online != null || newVideoUrl.contains("http")) null else File(newVideoUrl).absoluteFile.parentFile
     // 正在播放的目录随之换人：缓存页的「双文件机会式重封装」据此跳过它（见 CacheAudioRepair）
     CacheAudioRepair.setPlayingDir(localMediaDir)
     lastSavedLocalProgressMs = -1L

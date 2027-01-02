@@ -69,7 +69,7 @@ object PlayerSettingsGroups {
     /** 听歌模式：智能预缓存、歌词来源兜底（可选）、按列表独立断点续听。 */
     const val AUDIO_LISTEN = "audio_listen"
 
-    /** DASH 双流：开关、清晰度阈值、编码偏好、CDN 竞速/切流/拉黑、预热（26.12.16 新增）。 */
+    /** DASH 双轨设置与 CDN 历史优选；低吞吐不再主动测速换线。 */
     const val DASH = "dash"
 
     /**
@@ -759,13 +759,7 @@ object PlayerSettingsGroups {
                 context.getString(R.string.desc_player_dash_prefer_hevc), "false", { DashSettings.preferHevc() }),
             dashSwitch(
                 context.getString(R.string.setting_player_dash_cdn_race), DashSettings.KEY_CDN_RACE,
-                context.getString(R.string.desc_player_dash_cdn_race), "true", { DashSettings.cdnRace() }),
-            dashInput(
-                context.getString(R.string.setting_player_dash_switch_kbps), DashSettings.KEY_SWITCH_KBPS,
-                context.getString(R.string.desc_player_dash_switch_kbps), "200", { DashSettings.switchKbps() }),
-            dashInput(
-                context.getString(R.string.setting_player_dash_blacklist_sec), DashSettings.KEY_BLACKLIST_SEC,
-                context.getString(R.string.desc_player_dash_blacklist_sec), "300", { DashSettings.blacklistSeconds() })
+                context.getString(R.string.desc_player_dash_cdn_race), "true", { DashSettings.cdnPreference() })
         )
     }
 

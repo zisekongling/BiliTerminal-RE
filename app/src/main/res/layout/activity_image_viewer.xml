@@ -55,22 +55,44 @@
         （手表紧凑档，与 dimens 的 dialog_item_min_height 同口径），拇指仍点得到。
         外边距 1dp + 内缩 7dp = 可见底距屏边仍是 8dp，贴角位置与改前一致。
     -->
-    <ImageButton
-        android:contentDescription="@string/a11y_image_viewer_download"
-        android:id="@+id/btn_download"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:alpha="0.55"
-        android:padding="12dp"
-        android:background="@drawable/background_media_button_float"
-        android:scaleType="fitCenter"
-        app:srcCompat="@drawable/icon_download_overlay"
+    <!-- 普通图片只有原下载键。评论图片单独留出底栏，以免盖住二维码。 -->
+    <LinearLayout
+        android:id="@+id/image_actions"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:baselineAligned="false"
         android:layout_alignParentBottom="true"
         android:layout_alignParentEnd="true"
         android:layout_alignParentRight="true"
         android:layout_marginEnd="1dp"
         android:layout_marginRight="1dp"
-        android:layout_marginBottom="1dp" />
+        android:layout_marginBottom="1dp">
+
+        <ImageButton
+            android:id="@+id/btn_share"
+            android:contentDescription="@string/reply_card_share"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:padding="12dp"
+            android:background="@drawable/background_media_button_float"
+            android:scaleType="fitCenter"
+            android:visibility="gone"
+            app:srcCompat="@drawable/icon_share"
+            app:tint="@color/overlay_icon" />
+
+        <ImageButton
+            android:contentDescription="@string/a11y_image_viewer_download"
+            android:id="@+id/btn_download"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:alpha="0.55"
+            android:padding="12dp"
+            android:background="@drawable/background_media_button_float"
+            android:scaleType="fitCenter"
+            app:srcCompat="@drawable/icon_download_overlay" />
+
+    </LinearLayout>
 
     <TextView
         android:id="@+id/text_page"
@@ -89,8 +111,8 @@
         android:layout_marginBottom="8dp"
         android:layout_alignParentStart="true"
         android:layout_alignParentLeft="true"
-        android:layout_toStartOf="@id/btn_download"
-        android:layout_toLeftOf="@id/btn_download"
+        android:layout_toStartOf="@id/image_actions"
+        android:layout_toLeftOf="@id/image_actions"
         android:layout_marginLeft="8dp"
         android:layout_alignParentBottom="true" />
 

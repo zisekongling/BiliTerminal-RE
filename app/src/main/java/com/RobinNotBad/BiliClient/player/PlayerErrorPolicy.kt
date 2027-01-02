@@ -147,9 +147,9 @@ object PlayerErrorPolicy {
      * 只给在线视频重试：本地文件的失败原因（文件没了 / 编码不支持）重建播放器也解决不了，
      * 重试两次只是让用户多等一轮才看到引导。预算按「真的播起来一段」归还，见播放器的看门狗。
      */
-    @JvmStatic
-    fun shouldAutoRetry(isOnline: Boolean, used: Int): Boolean =
-        isOnline && used >= 0 && used < MAX_AUTO_RETRY
+    @JvmStatic @JvmOverloads
+    fun shouldAutoRetry(isOnline: Boolean, used: Int, rejectedGateBudgetSpent: Boolean = false): Boolean =
+        isOnline && !rejectedGateBudgetSpent && used >= 0 && used < MAX_AUTO_RETRY
 
     /**
      * 第 [attempt] 次自动重试前等多久（从 1 开始）。
@@ -165,10 +165,14 @@ object PlayerErrorPolicy {
      *
      * 只给在线点播（非直播、非听视频）换：直播没有清晰度可换，本地/听视频换档也解决不了。
      */
-    @JvmStatic
+    @JvmStatic @JvmOverloads
     fun shouldAutoSwitchQuality(what: Int, extra: Int, isOnline: Boolean, isLive: Boolean,
-                                isAudioOnly: Boolean, used: Int): Boolean =
-        isOnline && !isLive && !isAudioOnly && isQualityUnsupported(what, extra) &&
+                                isAudioOnly: Boolean, used: Int, afterSameQualityFailed: Boolean = false,
+                                sourceRejectedBeforePrepare: Boolean = false): Boolean =
+        isOnline && !isLive && !isAudioOnly &&
+            (isQualityUnsupported(what, extra) || (afterSameQualityFailed &&
+                ((what == -10000 && extra == 0) || (what == WHAT_UNKNOWN && extra == -10000) ||
+                    (sourceRejectedBeforePrepare && what == WHAT_UNKNOWN && extra == EXTRA_ACCESS)))) &&
             used >= 0 && used < MAX_AUTO_QUALITY_FALLBACK
 
     /**

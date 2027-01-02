@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.activity.message.MessageActivity
+import com.RobinNotBad.BiliClient.activity.reply.ReplyInfoActivity
 import com.RobinNotBad.BiliClient.activity.search.SearchActivity
 import com.RobinNotBad.BiliClient.activity.user.HistoryActivity
 import com.RobinNotBad.BiliClient.activity.user.WatchLaterActivity
@@ -52,6 +53,15 @@ object DeepLinkDispatcher {
                 } else {
                     BiliTerminal.jumpToVideo(context, target.aid)
                 }
+            }
+
+            is DeepLinkRoute.Target.VideoComment -> {
+                context.startActivitySafe(Intent(context, ReplyInfoActivity::class.java).apply {
+                    putExtra("oid", target.aid)
+                    putExtra("type", 1)
+                    putExtra("rpid", target.root)
+                    putExtra(ReplyInfoActivity.EXTRA_SHARED_REPLY, target.rpid)
+                })
             }
 
             is DeepLinkRoute.Target.Article -> BiliTerminal.jumpToArticle(context, target.cvid)

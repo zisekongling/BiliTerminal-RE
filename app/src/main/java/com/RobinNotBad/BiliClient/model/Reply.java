@@ -76,6 +76,8 @@ public class Reply implements Serializable {
     /** 译文请求是否在途（用于禁用按钮、防连点）。 */
     public boolean translationLoading;
     public ArrayList<String> pictureList = new ArrayList<>();
+    /** 保留服务端表情元数据，静态分享图不依赖已挂载到 View 的 Drawable。 */
+    public ArrayList<Emote> emoteList = new ArrayList<>();
     public int likeCount;
     public boolean upLiked;
     public boolean upReplied;
@@ -144,7 +146,6 @@ public class Reply implements Serializable {
         parseAction(replyJson.optInt("action", 0));
 
         if (content.has("emote") && !content.isNull("emote")) {
-            ArrayList<Emote> emoteList = new ArrayList<>();
             JSONObject emoteJson = content.getJSONObject("emote");
             ArrayList<String> emoteKeys = JsonUtil.getJsonKeys(emoteJson);
 
@@ -189,17 +190,18 @@ public class Reply implements Serializable {
         this.upReplied = upAction.getBoolean("reply");
 
 
-        if (isRoot) {
-            if (content.has("pictures") && !content.isNull("pictures")) {
-                ArrayList<String> pictureList = new ArrayList<>();
-                JSONArray pictures = content.getJSONArray("pictures");
-                for (int j = 0; j < pictures.length(); j++) {
-                    JSONObject picture = pictures.getJSONObject(j);
-                    pictureList.add(picture.getString("img_src"));
-                }
-                this.pictureList = pictureList;
+        // 楼中楼也可能携带图片，图片解析不应依赖是否为根评论。
+        JSONArray pictures = content.optJSONArray("pictures");
+        if (pictures != null) {
+            for (int j = 0; j < pictures.length(); j++) {
+                JSONObject picture = pictures.optJSONObject(j);
+                if (picture == null) continue;
+                String url = picture.optString("img_src", "");
+                if (!url.isEmpty()) this.pictureList.add(url);
             }
+        }
 
+        if (isRoot) {
             this.childCount = replyJson.getInt("rcount");
 
             if (replyJson.has("replies") && !replyJson.isNull("replies")) {

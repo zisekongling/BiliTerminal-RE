@@ -18,11 +18,24 @@ class ReplyCardTest {
         val body = mutableListOf<String>()
         val pixels = IntArray(246 * 246) { -1 }
         var logo = false
+        val availableEmotes = mutableSetOf<String>()
+        val drawnAssets = mutableListOf<Triple<String, Boolean, List<Int>>>()
+        val drawnText = mutableListOf<String>()
+        val metricRuns = mutableListOf<Triple<String, Int, Int>>()
+        override fun hasEmote(url: String) = url in availableEmotes
+        override fun asset(url: String, emote: Boolean, x: Int, y: Int, w: Int, h: Int): Boolean {
+            assertTrue(x >= 92 && x + w <= 986)
+            assertTrue(y > 280 && y + h < height - 370)
+            drawnAssets.add(Triple(url, emote, listOf(x, y, w, h)))
+            return emote || url != "missing"
+        }
         override fun width(text: String, size: Int, bold: Boolean) = text.length * size.toFloat()
         override fun start(height: Int) { this.height = height }
         override fun logo(x: Int, y: Int, side: Int) { logo = true }
         override fun image(avatar: Boolean, x: Int, y: Int, w: Int, h: Int, radius: Int) = false
         override fun text(value: String, x: Int, baseline: Int, size: Int, color: Int, bold: Boolean) {
+            drawnText.add(value)
+            if (value.contains("人赞过") || value.endsWith("条回复")) metricRuns.add(Triple(value, x, size))
             if (!bold && x == 92) {
                 assertTrue(baseline < height - 410)
                 body.add(value)
@@ -45,6 +58,59 @@ class ReplyCardTest {
         val url = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(raw))).text
         assertEquals("https://www.bilibili.com/video/av123456/", url)
         assertEquals(DeepLinkRoute.Target.Video(aid = 123456), DeepLinkRoute.resolve(DeepLinkInput.extractLink(url)))
+    }
+
+    @Test fun sharedQrRoundTripsToTheExactRootAndChildIds() {
+        // Large real-world IDs must survive QR encoding, decoding and the same route used by scanner.
+        val target = DeepLinkRoute.Target.VideoComment(video.aid, Long.MAX_VALUE - 1, Long.MAX_VALUE)
+        val page = Page()
+        card("分享楼中楼").copy(comment = target).draw(page)
+        val url = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(
+            RGBLuminanceSource(246, 246, page.pixels)))).text
+        assertEquals(target.url, url)
+        assertEquals(target, DeepLinkRoute.resolve(DeepLinkInput.extractLink(url)))
+        assertTrue(page.drawnText.contains("使用哔哩终端扫码查看评论"))
+        assertFalse(url.contains("token"))
+    }
+
+    @Test fun rootCommentQrAndMismatchedVideoFallback() {
+        val root = DeepLinkRoute.Target.VideoComment(video.aid, 99, 99)
+        val page = Page()
+        card("主评论").copy(comment = root).draw(page)
+        assertEquals(root, DeepLinkRoute.resolve(QRCodeReader().decode(
+            BinaryBitmap(HybridBinarizer(RGBLuminanceSource(246, 246, page.pixels)))).text))
+        val other = Page()
+        card("其他视频").copy(comment = root.copy(aid = 987)).draw(other)
+        val url = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(
+            RGBLuminanceSource(246, 246, other.pixels)))).text
+        assertEquals(video.url, url)
+    }
+
+    @Test fun rootAndThreadReplyCountsShowAlongsideLikesWithoutChangingQr() {
+        val baseline = Page()
+        card("原评论").draw(baseline)
+        val root = Page()
+        card("原评论").copy(replies = ReplyCard.ReplyCount(24)).draw(root)
+        assertTrue(root.drawnText.contains("24 条回复"))
+        assertTrue(root.drawnText.contains("♥  3 人赞过"))
+        assertArrayEquals(baseline.pixels, root.pixels)
+        val child = Page()
+        card("楼中楼").copy(replies = ReplyCard.ReplyCount(24, entireThread = true)).draw(child)
+        assertTrue(child.drawnText.contains("楼层共 24 条回复"))
+        val zero = Page()
+        card("暂时无人回复").copy(replies = ReplyCard.ReplyCount(0)).draw(zero)
+        assertTrue(zero.drawnText.contains("0 条回复"))
+        val unknown = Page()
+        card("未知").copy(replies = ReplyCard.ReplyCount(-1)).draw(unknown)
+        assertTrue(unknown.drawnText.none { it.endsWith("条回复") })
+    }
+
+    @Test fun maximumCountsKeepMetricsSeparatedAndInsideCard() {
+        val page = Page()
+        card("正文").copy(likes = Int.MAX_VALUE, replies = ReplyCard.ReplyCount(Int.MAX_VALUE, true)).draw(page)
+        val (left, right) = page.metricRuns
+        assertTrue(left.second + page.width(left.first, left.third, true) + 30 <= right.second)
+        assertTrue(right.second + page.width(right.first, right.third, true) <= 986)
     }
 
     @Test fun themesChangeInkAndBackgroundButNotVideo() {
@@ -87,6 +153,40 @@ class ReplyCardTest {
     @Test(expected = ReplyCard.TooLong::class)
     fun excessiveHeightDoesNotProducePartialImage() {
         card("行\n".repeat(100)).draw(Page())
+    }
+
+    @Test fun inlineEmotesAndAttachmentsUseTheirOwnAssetsWithoutBreakingQr() {
+        val page = Page()
+        page.availableEmotes.add("smile")
+        card("你好[微笑]再见[微笑][未加载]").copy(
+            emotes = listOf(ReplyCard.Emote("[微笑]", "smile", 2),
+                ReplyCard.Emote("[未加载]", "missingEmote", 1)),
+            pictures = listOf("picture1", "picture2")
+        ).draw(page)
+        assertEquals(listOf("smile", "smile", "picture1", "picture2"), page.drawnAssets.map { it.first })
+        assertEquals(listOf(true, true, false, false), page.drawnAssets.map { it.second })
+        assertTrue(page.drawnText.joinToString("").contains("[未加载]"))
+        assertFalse(page.drawnText.joinToString("").contains("[微笑]"))
+        assertEquals("https://www.bilibili.com/video/av123456/", QRCodeReader().decode(
+            BinaryBitmap(HybridBinarizer(RGBLuminanceSource(246, 246, page.pixels)))).text)
+    }
+
+    @Test fun imageOnlyAndNinePicturesFitWithFailurePlaceholder() {
+        val page = Page()
+        card("").copy(pictures = listOf("missing") + (2..9).map { "picture$it" }).draw(page)
+        assertEquals(9, page.drawnAssets.size)
+        assertTrue(page.drawnText.contains("图片加载失败"))
+        assertTrue(page.height <= 3200)
+        assertEquals(3, page.drawnAssets.map { it.third[1] }.distinct().size)
+    }
+
+    @Test fun emoteAtLineBoundaryMovesAsOneElement() {
+        val page = Page()
+        page.availableEmotes.add("smile")
+        card("春".repeat(18) + "[笑]").copy(
+            emotes = listOf(ReplyCard.Emote("[笑]", "smile", 2))
+        ).draw(page)
+        assertEquals(92, page.drawnAssets.single().third[0])
     }
 
     @Test fun strictRolesReplaceGradientWithoutChangingTheQr() {

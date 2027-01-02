@@ -54,8 +54,7 @@ internal object PlayerSettingsPlan {
         group(Page.QUALITY, Fold.DASH,
             DashSettings.KEY_ENABLED to "dash", DASH_NOTE to "cloud",
             DashSettings.KEY_THRESHOLD_QN to "threshold", DashSettings.KEY_PREFER_HEVC to "hevc",
-            DashSettings.KEY_CDN_RACE to "race", DashSettings.KEY_SWITCH_KBPS to "bandwidth",
-            DashSettings.KEY_BLACKLIST_SEC to "timeout")
+            DashSettings.KEY_CDN_RACE to "race")
         group(Page.SOUND, null,
             K.PLAYER_BACKGROUND to "background", K.PLAYBACK_NOTIFICATION to "notification",
             K.PLAYER_BG_AUTO_AUDIO to "backgroundAudio", SharedPreferencesUtil.PLAYER_MEDIA_SESSION_ENABLE to "media",

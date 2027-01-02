@@ -6,7 +6,6 @@ import android.view.View
 import androidx.annotation.NonNull
 
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.adapter.favorite.UserFavoriteFolderAdapter
 import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.model.FavoriteFolder
@@ -15,7 +14,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 /**
  * 用户主页-收藏夹页：查看目标用户的公开收藏夹列表（私密收藏夹已在 API 层自动过滤）
  */
-class UserFavoriteFragment : RefreshListFragment() {
+class UserFavoriteFragment : UserProfileListFragment() {
 
     private var mid: Long = 0
     private var folderList: ArrayList<FavoriteFolder> = ArrayList()
@@ -44,7 +43,7 @@ class UserFavoriteFragment : RefreshListFragment() {
         folderList = ArrayList()
         // 注册下拉刷新：基类默认禁用且此前未注册，失败后只能退出重进；失败空态靠它重试
         setOnRefreshListener { loadFirstPage() }
-        loadFirstPage()
+        armInitialLoad { loadFirstPage() }
     }
 
     /** 重拉第一页：首屏与下拉刷新都走这里。 */

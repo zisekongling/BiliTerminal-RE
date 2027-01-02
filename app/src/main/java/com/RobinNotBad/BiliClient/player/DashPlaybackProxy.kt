@@ -24,11 +24,11 @@ import java.nio.charset.StandardCharsets
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLException
 
 /**
  * 双轨回环代理：由同一 IJK 实例读取 MPD 或兼容 HLS 清单，复用两路 DASH 媒体文件。
@@ -37,12 +37,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 播放器的 FFmpeg 只跟 127.0.0.1 的明文 http 说话，不再自己走 TLS。
  * 签名 URL 与 Cookie 都不写进 MPD（MPD 里只有本地地址），也不接受客户端传来的地址。
  *
- * 26.12.16 增强（用户要求的「本地流媒体代理」）：
- * - 起播时对主/备 CDN 做首包 TTFB 竞速，选最快的那个；
- * - PCDN 节点（*.mcdn.bilivideo.cn 这类）排到普通 CDN 之后；
- * - 某节点失败 / 太慢就临时拉黑（默认 5 分钟，跨视频共享）；
- * - 播放中途当前节点吞吐掉到阈值以下时，把下一段 Byte Range 切到备用 CDN 续传，播放器无感；
- * - 若带了预热前缀（[DashPreload]），首段字节直接从内存吐出，首帧只等解码不等网络。
+ * CDN 按上次同网络实际播放结果，建立本次固定优先顺序。
+ * 不并发探测备线；只有真正 HTTP/读失败才按顺序回退。
+ * 仍保持现有范围、长度、重叠字节与强标签校验，以及已有预读/两轨索引。
  *
  * 参考 cyq114514/Re-BiliTerminal 的 DashPlaybackProxy 思路改写：请求头改走本仓的 PlayerRequestPolicy，
  * 候选地址由调用方传入（主地址 + backupUrl 列表）。
@@ -57,16 +54,68 @@ class DashPlaybackProxy(
     client: OkHttpClient? = null,
     private val resumeMs: Long = 0L,
     cacheDir: File? = null,
-    private val liveFlv: Boolean = false
+    private val liveFlv: Boolean = false,
+    historyProfile: String? = null,
+    preferHistoricalCdn: Boolean = runCatching { DashSettings.cdnPreference() }.getOrDefault(true)
 ) : Closeable {
     /** 保留既有点播 Java 调用签名，直播模式只能通过新增参数显式开启。 */
     constructor(video: List<String>, audio: List<String>, durationMs: Long, cookies: String?,
                 preload: DashPreload?, muxed: Boolean, client: OkHttpClient?, resumeMs: Long, cacheDir: File?) :
         this(video, audio, durationMs, cookies, preload, muxed, client, resumeMs, cacheDir, false)
 
+    constructor(video: List<String>, audio: List<String>, durationMs: Long, cookies: String?,
+                preload: DashPreload?, muxed: Boolean, client: OkHttpClient?, resumeMs: Long, cacheDir: File?,
+                liveFlv: Boolean) : this(video, audio, durationMs, cookies, preload, muxed, client, resumeMs, cacheDir,
+                    liveFlv, null)
+
+    private val injectedProfile = historyProfile != null
+    private val cdnProfile = if (preferHistoricalCdn && !liveFlv) historyProfile ?: PlaybackNetworkProfile.current() else null
+    private fun historyEligible(url: HttpUrl): Boolean = NetWorkUtil.isBilibiliHost(url.host()) &&
+        url.username().isEmpty() && url.password().isEmpty() && url.fragment() == null
+
+    private fun ranked(sources: List<HttpUrl>): List<HttpUrl> {
+        if (cdnProfile == null) return sources
+        // Unknown/custom origins remain in their original slots and never receive CDN
+        // history. A mixed list must not prevent learning/prioritizing its trusted candidates.
+        val trusted = sources.filter(::historyEligible)
+        val sorted = if (injectedProfile) PlaybackCdnHistory.order(trusted, cdnProfile)
+        else PlaybackNetworkProfile.rank(trusted, cdnProfile)
+        val next = sorted.iterator()
+        return sources.map { if (historyEligible(it)) next.next() else it }
+    }
+
     private val http = client ?: sharedMediaClient()
     private val ownsPool = false
+    // 只记拒绝类型，不留跳转目标或签名；同一会话不能把拒绝过的地址交给 native 绕行。
+    @Volatile internal var muxedRedirectRejected: Boolean = false
+        private set
+    // A TLS verification failure is not an unsupported byte range. Never hand the
+    // failed original URL to native TLS just because Java did not obtain bytes.
+    @Volatile internal var muxedTlsFailed: Boolean = false
+        private set
+    internal val canFallbackMuxedDirect: Boolean get() = !muxedRedirectRejected && !muxedTlsFailed
+
+    private fun noteMuxedTlsFailure(failure: IOException, call: Call) {
+        if (!muxed || readAhead == null || closing || call.isCanceled() ||
+            Thread.currentThread().isInterrupted) return
+        // Wrapped handshake/protocol verification failures are still TLS failures.
+        var cause: Throwable? = failure
+        repeat(8) {
+            if (cause is SSLException) {
+                muxedTlsFailed = true
+                return
+            }
+            cause = cause?.cause
+        }
+    }
+    // The ordinary MP4 start consumes the same length probe as forward(), before IJK
+    // can observe a local 502. A real 200 / bounded first block is transferred exactly once.
+    private val startLock = Any()
+    @Volatile private var startupCheck: MuxedStartupResult? = null
+    private var startupResponse: OpenResult? = null
+
     private val activeCalls = mutableSetOf<Call>()
+    @Volatile private var closing = false
     private val server: ServerSocket
     private val path = "/" + UUID.randomUUID() + "/"
     private val base: String
@@ -77,9 +126,31 @@ class DashPlaybackProxy(
         val initial: TrackPrefix?
     ) {
         val sources = candidates(urls)
+        // Ranking is a session snapshot. An observation made by another session must
+        // never switch the current healthy stream or resurrect an old signed URL.
+        private val rankedSources = ranked(sources)
+        private val stableOrder = rankedSources.map { sources.indexOf(it) to it }
+        val evidence = cdnProfile?.let { profile ->
+            // Canonical endpoint eligibility is resolved once per playback track,
+            // not every accepted range or cached response.
+            val allowed = sources.filter(::historyEligible).toHashSet()
+            if (allowed.isEmpty()) null else CdnPlaybackEvidence(profile, allowed::contains)
+        }
         val connected = AtomicBoolean()
-        val raced = AtomicBoolean()
-        @Volatile var preferred = -1
+        @Volatile private var preferred = -1
+        @Volatile private var preferredOrder = stableOrder
+
+        fun prefer(index: Int) {
+            if (preferred == index) return
+            synchronized(this) {
+                if (preferred == index) return
+                // Usual healthy ranges return the existing immutable list; rebuild
+                // only on an actual selected-node change (including cold selection).
+                preferredOrder = if (stableOrder.firstOrNull()?.first == index) stableOrder
+                    else stableOrder.filter { it.first == index } + stableOrder.filter { it.first != index }
+                preferred = index
+            }
+        }
         // 缓存了跨窗口索引时，不能先把旧前缀/长度交出去：先核对其表示身份。
         val inheritedIndex = initial?.hls?.takeIf {
             !muxed && !liveFlv && it.usable(sources, initial.total, durationMs, type == "audio", System.nanoTime())
@@ -89,9 +160,6 @@ class DashPlaybackProxy(
         @Volatile var indexSnapshot: HlsIndexSnapshot? = null
         // 只允许初次完整而且每次都用同一确切 URL + 明确强 ETag 的索引数据形成计划。
         private var indexProvenance = sources.size == 1 && (initial == null || initial.hls != null) && !muxed && !liveFlv
-        val racers = Executors.newFixedThreadPool(3) { task ->
-            Thread(task, "ijk-race-$type").apply { isDaemon = true }
-        }
 
         private val strongTags = HashMap<HttpUrl, String>()
         private val mismatchedSources = HashSet<HttpUrl>()
@@ -126,10 +194,25 @@ class DashPlaybackProxy(
             return if (total >= bytes.size && bytes.isNotEmpty()) TrackPrefix(bytes, total, indexSnapshot) else null
         }
 
-        fun ordered(): List<Pair<Int, HttpUrl>> = orderCandidates(sources, preferred)
+        @Volatile private var pinnedOrder: List<Pair<Int, HttpUrl>>? = null
+
+        // 合流文件在一个会话内始终读同一份实体；只在首个有效响应前接力，不跨镜像拼字节。
+        fun acceptStartMirror(candidate: HttpUrl): Boolean {
+            if (!startupMirrorsOnly) return true
+            pinnedOrder?.let { return it[0].second == candidate }
+            return synchronized(this) {
+                if (pinnedOrder == null) pinnedOrder = listOf(sources.indexOf(candidate) to candidate)
+                pinnedOrder!![0].second == candidate
+            }
+        }
+
+        fun ordered(): List<Pair<Int, HttpUrl>> = pinnedOrder ?: preferredOrder
 
         override fun toString() = type
     }
+
+    // 仅带磁盘预读的合流点播使用冷备；DASH、直播和竖屏播放器仍保持原有策略。
+    private val startupMirrorsOnly = muxed && cacheDir != null && video.size > 1
 
     private val video = Track(if (liveFlv) "live-flv" else "video", video, preload?.video)
     private val audio = Track("audio", audio, preload?.audio)
@@ -157,8 +240,6 @@ class DashPlaybackProxy(
         trackPlaylist(this.audio, "audio.m4a", start)
     }
     private val sockets: MutableSet<Socket> = Collections.newSetFromMap(ConcurrentHashMap())
-    /** 音视频轨共享换线冷却，避免弱网下两路轮番重连。 */
-    @Volatile private var lastCdnSwitchNs: Long? = null
 
 
     init {
@@ -281,7 +362,7 @@ class DashPlaybackProxy(
             track.seedIndexTag(saved)
             val deadline = ProbeDeadline().apply { timeout(2500, TimeUnit.MILLISECONDS); enter() }
             try {
-                val response = openOne(saved.source, "bytes=0-0", track, deadline::attach) ?: return null
+                val response = openOne(saved.source, "bytes=0-0", track, onCall = deadline::attach) ?: return null
                 response.use {
                     if (deadline.expired || it.url != saved.source || it.response.code() != 206 ||
                         it.bodyStart != 0L || it.bodyLast != 0L || it.total != saved.total ||
@@ -366,7 +447,7 @@ class DashPlaybackProxy(
         val end = offset + minOf(DashHlsPlaylist.NEXT_HEADER.toLong(), track.length - offset) - 1L
         for ((_, candidate) in track.ordered()) {
             if (server.isClosed || deadline.expired) return null
-            val opened = openOne(candidate, "bytes=$offset-$end", track, deadline::attach) ?: continue
+            val opened = openOne(candidate, "bytes=$offset-$end", track, onCall = deadline::attach) ?: continue
             opened.use {
                 if (it.response.code() != 206 || it.bodyStart != offset || it.total != track.length) return@use
                 val input = it.response.body()?.byteStream() ?: return@use
@@ -396,7 +477,8 @@ class DashPlaybackProxy(
 
     /** 一次成功打开的上游响应：响应体从 [bodyStart] 这个绝对偏移开始（服务端可能忽略 Range 返回 200）。 */
     private inner class OpenResult(val response: Response, private val call: Call, val url: HttpUrl, val candidate: HttpUrl,
-                                   var bodyStart: Long, val bodyLast: Long, val total: Long, val strongTag: String?) : Closeable {
+                                   var bodyStart: Long, val bodyLast: Long, val total: Long, val strongTag: String?,
+                                    val firstByteMs: Long) : Closeable {
         private val closed = AtomicBoolean()
         val seamToken = Any()
         override fun close() {
@@ -415,18 +497,24 @@ class DashPlaybackProxy(
         if (ownsPool && lastAfterClose) http.connectionPool().evictAll()
     }
 
-    private fun hasMediaBytes(response: Response): Boolean {
+    private fun hasMediaBytes(response: Response, call: Call? = null): Boolean {
         val body = response.body() ?: return false
         return try {
             body.source().request(1)
         } catch (e: IOException) {
+            if (call != null) noteMuxedTlsFailure(e, call)
             false
         }
     }
 
     /** 打开一个候选地址（含最多 3 跳同域 https 重定向）。 */
-    private fun openOne(url: HttpUrl, range: String?, track: Track,
-                        onCall: ((Call) -> Unit)? = null): OpenResult? {
+    private fun openOne(url: HttpUrl, range: String?, track: Track, metadataOnly: Boolean = false,
+                        onUnsupportedProbe: (() -> Unit)? = null, onCall: ((Call) -> Unit)? = null,
+                         onActualFailure: ((HttpUrl) -> Unit)? = null): OpenResult? {
+        val started = System.nanoTime()
+        fun failed() {
+            if (!server.isClosed && !Thread.currentThread().isInterrupted) onActualFailure?.invoke(url)
+        }
         var u = url
         var hop = 0
         while (hop <= 3) {
@@ -444,22 +532,25 @@ class DashPlaybackProxy(
             try {
                 onCall?.invoke(call)
                 response = call.execute()
-                if ((response.code() == 200 || (!liveFlv && response.code() == 206)) && hasMediaBytes(response)) {
+                if (metadataOnly && (response.code() == 400 || response.code() == 416)) onUnsupportedProbe?.invoke()
+                if ((response.code() == 200 || (!liveFlv && response.code() == 206)) && hasMediaBytes(response, call)) {
                     val rawTag = response.header("ETag")
                     val tag = strongETag(rawTag) ?: expectedTag?.takeIf { rawTag == null && response.code() == 206 }
+                    val firstByteMs = (System.nanoTime() - started) / 1_000_000L
                     val opened = if (response.code() == 200) {
                         val total = response.body()?.contentLength() ?: -1L
-                        OpenResult(response, call, u, url, 0L, if (total > 0) total - 1 else -1, total, tag)
+                        OpenResult(response, call, u, url, 0L, if (total > 0) total - 1 else -1, total, tag, firstByteMs)
                     } else {
                         val request = MediaRange.parse(range) ?: return null
                         val bounds = MediaRange.responseBounds(
                             response.header("Content-Range"), request.start, response.body()?.contentLength() ?: -1L
                         )
                         if (bounds != null && (request.end == null || bounds.last <= request.end))
-                            OpenResult(response, call, u, url, request.start, bounds.last, bounds.total, tag) else null
+                            OpenResult(response, call, u, url, request.start, bounds.last, bounds.total, tag, firstByteMs) else null
                     }
                     if (opened != null && (track.length <= 0 || opened.total == track.length) &&
-                        (liveFlv || track.acceptsTag(u, tag, rawTag, expectedTag, response.code()))) {
+                        (liveFlv || track.acceptsTag(u, tag, rawTag, expectedTag, response.code())) &&
+                        (metadataOnly && response.code() == 206 || track.acceptStartMirror(url))) {
                         track.recordIndexProvenance(u, rawTag)
                         transferred = true // 由使用响应体的调用方负责关闭。
                         return opened
@@ -469,12 +560,25 @@ class DashPlaybackProxy(
                 val next = if (response.isRedirect && location != null) u.resolve(location) else null
                 if (next == null || !next.isHttps || !NetWorkUtil.isBilibiliHost(next.host()) ||
                     (liveFlv && !liveFlvHopAllowed(next))) {
+                    if (muxed && response.isRedirect) {
+                        muxedRedirectRejected = true
+                        // Do not try this denied candidate again inside a fallback probe,
+                        // a seek, or a real Range in the same ordinary MP4 session.
+                        if (readAhead != null) track.rejectRepresentation(url)
+                    }
                     Logu.w("ijk-proxy", "$track HTTP ${response.code()}")
+                    // A one-byte probe may be unsupported; that is not evidence a real
+                    // media route is bad until its actual bounded request also fails.
+                    if (!call.isCanceled() && !(metadataOnly && response.code() in listOf(400, 416))) failed()
                     return null
                 }
                 u = next
             } catch (e: IOException) {
                 if (!server.isClosed) Logu.w("ijk-proxy", "$track ${e.javaClass.simpleName}")
+                if (!call.isCanceled()) {
+                    noteMuxedTlsFailure(e, call)
+                    failed()
+                }
                 return null
             } finally {
                 if (!transferred) {
@@ -483,27 +587,16 @@ class DashPlaybackProxy(
             }
             hop++
         }
+        if (muxed) {
+            muxedRedirectRejected = true
+            if (readAhead != null) track.rejectRepresentation(url)
+        }
+        failed()
         return null
     }
 
-    /** 候选排序：非黑名单、非 PCDN 的普通 CDN 在前；上次命中的优先；黑名单排最后。 */
-    private fun orderCandidates(urls: List<HttpUrl>, preferred: Int): List<Pair<Int, HttpUrl>> {
-        val ordered = ArrayList<Pair<Int, HttpUrl>>()
-        if (preferred in urls.indices) ordered.add(preferred to urls[preferred])
-        for (i in urls.indices) if (i != preferred) ordered.add(i to urls[i])
-        return ordered.sortedBy { (i, u) ->
-            val host = u.host()
-            when {
-                isBlacklisted(host) -> 3
-                isPcdn(host) -> 2
-                i == preferred -> 0
-                else -> 1
-            }
-        }
-    }
-
     private fun select(track: Track, index: Int, result: OpenResult, started: Long): OpenResult {
-        track.preferred = index
+        track.prefer(index)
         if (track.connected.compareAndSet(false, true) || index > 0) {
             val elapsed = (System.nanoTime() - started) / 1_000_000
             Logu.i("ijk-proxy", "$track #$index HTTP ${result.response.code()} ms=$elapsed")
@@ -511,74 +604,17 @@ class DashPlaybackProxy(
         return result
     }
 
-    private fun openSequential(range: String?, track: Track, started: Long): OpenResult? {
+    private fun openSequential(range: String?, track: Track, started: Long, metadataOnly: Boolean = false,
+                               onUnsupportedProbe: (() -> Unit)? = null,
+                               deadline: ProbeDeadline? = null,
+                               onActualFailure: ((HttpUrl) -> Unit)? = null): OpenResult? {
         for ((index, url) in track.ordered()) {
-            val result = openOne(url, range, track) ?: continue
+            if (server.isClosed || deadline?.expired == true) break
+            val result = openOne(url, range, track, metadataOnly, onUnsupportedProbe,
+                onCall = deadline?.let { it::attach }, onActualFailure = onActualFailure) ?: continue
             return select(track, index, result, started)
         }
         return null
-    }
-
-    /** 首次为每条轨道独立竞速。成功、全部结束、超时和释放都只能移交一个响应。 */
-    private fun openWithRace(range: String?, track: Track, started: Long): OpenResult? {
-        if (!DashSettings.cdnRace() || track.sources.size <= 1 || !track.raced.compareAndSet(false, true)) {
-            return openSequential(range, track, started)
-        }
-        val ordered = track.ordered()
-        val candidates = ordered.filterNot { isBlacklisted(it.second.host()) }.ifEmpty { ordered }.take(3)
-        if (candidates.size <= 1) return openSequential(range, track, started)
-        val ready = CountDownLatch(1)
-        val calls = ArrayList<Pair<Int, Call>>()
-        var selected: Pair<Int, OpenResult>? = null
-        var finished = false
-        var remaining = candidates.size
-        for ((index, url) in candidates) {
-            track.racers.execute {
-                try {
-                    val result = openOne(url, range, track) { call ->
-                        val cancel = synchronized(calls) {
-                            if (!finished) calls.add(index to call)
-                            finished
-                        }
-                        if (cancel) call.cancel()
-                    } ?: return@execute
-                    val keep = synchronized(calls) {
-                        if (finished || selected != null) false else {
-                            selected = index to result
-                            ready.countDown()
-                            true
-                        }
-                    }
-                    if (!keep) result.close()
-                } catch (e: Exception) {
-                    if (!server.isClosed) Logu.w("ijk-proxy", "$track 竞速异常 ${e.javaClass.simpleName}")
-                } finally {
-                    synchronized(calls) {
-                        remaining--
-                        if (remaining == 0) ready.countDown()
-                    }
-                }
-            }
-        }
-        try {
-            ready.await(3, TimeUnit.SECONDS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
-        val winner = synchronized(calls) {
-            finished = true
-            selected
-        }
-        val stopping = server.isClosed || Thread.currentThread().isInterrupted
-        for ((index, call) in calls) {
-            if (stopping || index != winner?.first) runCatching { call.cancel() }
-        }
-        if (stopping) {
-            winner?.second?.close()
-            return null
-        }
-        if (winner == null) return openSequential(range, track, started)
-        return select(track, winner.first, winner.second, started)
     }
 
     /**
@@ -615,8 +651,90 @@ class DashPlaybackProxy(
         }
     }
 
+    private inner class StartupMetadata(val total: Long, val retained: OpenResult?)
+    private fun loadStartupMetadata(track: Track, start: Long, endReq: Long?, started: Long,
+                                    deadline: ProbeDeadline? = null,
+                                    onActualFailure: ((HttpUrl) -> Unit)? = null): StartupMetadata? {
+        var tinyRangeRejected = false
+        val probe = openSequential("bytes=0-0", track, started, metadataOnly = true,
+            onUnsupportedProbe = { tinyRangeRejected = true }, deadline = deadline,
+            onActualFailure = onActualFailure)
+        val first = probe ?: if (tinyRangeRejected && muxed && start == 0L && endReq != 0L) {
+            val bound = minOf(endReq ?: Long.MAX_VALUE, firstFetchSpan() - 1L)
+            openSequential("bytes=0-$bound", track, started, deadline = deadline,
+                onActualFailure = onActualFailure)
+        } else return null
+        first ?: return null
+        val total = first.total
+        if (probe == null || first.response.code() == 200) return StartupMetadata(total, first)
+        try {
+            // The byte was already requested by hasMediaBytes; consume it to return the socket
+            // to the shared pool. Do not pin the representation until real media is opened.
+            runCatching { first.response.body()?.byteStream()?.read() }
+        } finally { first.close() }
+        return StartupMetadata(total, null)
+    }
+
+    internal enum class MuxedStartupResult {
+        READY, REJECTED, TLS_FAILED, UNAVAILABLE, CANCELLED;
+        // The legacy direct compatibility path is only for non-security, non-TLS
+        // unavailability. Cancellation or a ready relay must not start it.
+        val allowsDirectFallback: Boolean get() = this == UNAVAILABLE
+    }
+
+    /** IO thread only; the caller must not call prepareAsync until READY.
+     * This is the existing initial Range probe moved earlier, not a second probe.
+     * A single budget applies to all mirrors and their redirects. close() cancels
+     * exactly this session's calls, including a probe blocked waiting for bytes.
+     */
+    @Synchronized internal fun prepareMuxedStartup(): MuxedStartupResult {
+        check(muxed && readAhead != null && !liveFlv)
+        if (server.isClosed) return MuxedStartupResult.CANCELLED
+        synchronized(startLock) { startupCheck?.let { return it } }
+        val deadline = ProbeDeadline()
+        deadline.timeout(18_000L, TimeUnit.MILLISECONDS)
+        deadline.enter()
+        var metadata: StartupMetadata? = null
+        try {
+            metadata = loadStartupMetadata(video, 0L, null, System.nanoTime(), deadline,
+                onActualFailure = video.evidence?.let { evidence ->
+                    { url -> if (!deadline.expired && !closing) evidence.failed(url) }
+                })
+        } catch (e: Exception) {
+            if (!server.isClosed) Logu.w("ijk-proxy", "MP4 startup probe: " + e.javaClass.simpleName)
+            // No verified HTTP bytes; this is a source/network error, not a decoder error.
+        } finally {
+            if (deadline.exit()) {
+                runCatching { metadata?.retained?.close() }
+                metadata = null
+            }
+        }
+        val outcome = synchronized(startLock) {
+            if (server.isClosed) MuxedStartupResult.CANCELLED
+            else if (metadata != null) {
+                video.length = metadata!!.total
+                startupResponse = metadata!!.retained
+                MuxedStartupResult.READY
+            } else if (muxedRedirectRejected) MuxedStartupResult.REJECTED
+            else if (muxedTlsFailed) MuxedStartupResult.TLS_FAILED
+            else MuxedStartupResult.UNAVAILABLE
+        }.also { startupCheck = it }
+        if (outcome == MuxedStartupResult.CANCELLED) runCatching { metadata?.retained?.close() }
+        return outcome
+    }
+
+    private fun takeStartupResponse(): OpenResult? = synchronized(startLock) {
+        startupResponse.also { startupResponse = null }
+    }
+
     private fun forward(track: Track, range: String?, out: OutputStream, peer: Socket, input: InputStream, generation: Long) {
         val started = System.nanoTime()
+        val failed: ((HttpUrl) -> Unit)? = track.evidence?.let { evidence ->
+            { url ->
+                if (!closing && generation == demand.epoch &&
+                    !Thread.currentThread().isInterrupted && waitingForBody(peer, input)) evidence.failed(url)
+            }
+        }
         val requested = MediaRange.parse(range)
         if (requested == null) {
             write(out, "HTTP/1.1 416 Range Not Satisfiable\r\nConnection: close\r\n\r\n")
@@ -625,29 +743,30 @@ class DashPlaybackProxy(
         val start = requested.start
         val endReq = requested.end
         var total = track.length
-        var reused: OpenResult? = null
-        if (total <= 0 && readAhead != null && track === video) {
-            // 磁盘预读要独占生产者连接，仍先探 1 字节拿总长。探测只走单线（1 字节不值得多线竞速），
-            // 读完那 1 字节再关，让 OkHttp 把连接放回池里给后续拉流复用，不再重新握手。
-            val probe = openSequential("bytes=0-0", track, started)
-            if (probe == null) {
+        // If the first request seeks elsewhere, don't run a retained bounded first-block
+        // response down to EOF just to skip megabytes. The known length is still valid.
+        var reused: OpenResult? = if (track === video && muxed) takeStartupResponse() else null
+        if (reused != null && start > 0L && total > 0L) {
+            reused.close()
+            reused = null
+        }
+        if (total <= 0 && reused == null && readAhead != null && track === video) {
+            val first = loadStartupMetadata(track, start, endReq, started, onActualFailure = failed)
+            if (first == null) {
                 write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
                 return
             }
-            total = probe.total
+            total = first.total
             track.length = total
-            if (probe.response.code() == 200) reused = probe else {
-                runCatching { probe.response.body()?.byteStream()?.read() }
-                probe.close()
-            }
-        } else if (total <= 0) {
+            reused = first.retained
+        } else if (total <= 0 && reused == null) {
             // 未知总长时首个请求直接用客户端起点和有界终点打开上游：206 的 Content-Range 同时给出总长，
             // 响应体就是要发给播放器的正式数据，直接接着读即可，
             // 不再「1 字节探测 → 关连接 → 重新握手」白等一轮 RTT。
             val span = firstFetchSpan()
             val spanEnd = endReq ?: (if (start > Long.MAX_VALUE - span) Long.MAX_VALUE
             else start + span - 1)
-            val opened = openWithRace("bytes=$start-$spanEnd", track, started)
+            val opened = openSequential("bytes=$start-$spanEnd", track, started, onActualFailure = failed)
             if (opened == null) {
                 write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
                 return
@@ -660,9 +779,16 @@ class DashPlaybackProxy(
             if (total <= 0) {
                 // Origin ignores ranges and streams without a length. A normal 200 is readable
                 // sequentially; don't fabricate a 206 or a Content-Length for a seek.
-                val response = reused?.response ?: return
+                val opened = reused ?: return
+                val response = opened.response
                 write(out, "HTTP/1.1 200 OK\r\nConnection: close\r\nAccept-Ranges: none\r\n\r\n")
-                response.body()?.byteStream()?.let { copyPlain(it, out) }
+                response.body()?.byteStream()?.let { body ->
+                    val accepted: ((Long, Long) -> Unit)? = track.evidence?.let { evidence ->
+                        { bytes, readNs -> evidence.accepted(opened.candidate, 0L, bytes, readNs,
+                            opened.firstByteMs, false, generation) }
+                    }
+                    copyPlain(body, out, accepted)
+                }
                 return
             }
             if (start >= total) {
@@ -682,7 +808,7 @@ class DashPlaybackProxy(
             val first = when {
                 reused != null -> reused
                 upstreamStart > end || cache != null -> null
-                else -> openInitial(upstreamStart, end, track, seam, started) ?: run {
+                else -> openInitial(upstreamStart, end, track, seam, started, failed) ?: run {
                     write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
                     return
                 }
@@ -714,14 +840,21 @@ class DashPlaybackProxy(
                             consumerPos += len
                         }
                     }
-                    next = cache.transfer(upstreamStart, end, total, consumer) { from, to, sink ->
-                        // 磁盘生产者跨批次相邻时同样检查边界；不把预读失败当解码器缺口。
-                        streamRange(sink, track, from, to, total, seam = producerSeam)
+                    try {
+                        next = cache.transfer(upstreamStart, end, total, consumer) { from, to, sink ->
+                            // 预读只记经后续真实消费者确认的字节，不给探测/未消费预读打分。
+                            streamRange(sink, track, from, to, total, seam = producerSeam,
+                                observation = Observation.CACHE, generation = generation)
+                        }
+                    } finally {
+                        track.evidence?.deliveredFromCache(generation, upstreamStart, consumerPos)
                     }
                 } else if (first != null) {
-                    next = pumpWithBackup(out, track, upstreamStart, end, total, first, retry, seam)
+                    next = pumpWithBackup(out, track, upstreamStart, end, total, first, retry, seam,
+                        Observation.DEMAND, generation, failed)
                 }
-                if (!server.isClosed && next <= end) next = streamRange(out, track, next, end, total, retry, seam)
+                if (!server.isClosed && next <= end) next = streamRange(out, track, next, end, total, retry, seam,
+                    Observation.DEMAND, generation, failed)
                 out.flush()
                 // 完整的 Range 才能补账；断流只在消费者还等着响应时生效。
                 if (!server.isClosed && (next > end || ticket != null && waitingForBody(peer, input))) {
@@ -811,17 +944,18 @@ class DashPlaybackProxy(
 
     /** 只在实际接续时把请求起点往前挪至已知边界；不新增一个独立探测请求。 */
     private fun openContinuous(candidate: HttpUrl, start: Long, end: Long, track: Track, seam: StreamSeam,
-                               onCall: ((Call) -> Unit)? = null, probe: Boolean = false): OpenResult? {
+                               onCall: ((Call) -> Unit)? = null,
+                               onActualFailure: ((HttpUrl) -> Unit)? = null): OpenResult? {
         if (track.inconsistent(candidate)) return null
         val overlap = seam.overlap(start)
         var exact = overlap == 0 || seam.canUseExact(candidate, start)
         repeat(2) {
             val requestStart = if (exact) start else start - overlap
-            val opened = openOne(candidate, "bytes=$requestStart-$end", track, onCall) ?: return null
+            val opened = openOne(candidate, "bytes=$requestStart-$end", track, onCall = onCall,
+                onActualFailure = onActualFailure) ?: return null
             var accepted = false
             try {
                 if (opened.bodyLast < start) return null
-                if (probe && opened.response.code() != 206) return null
                 // 转向新 URI 时旧强标签失效；仅这类定位变化才可能补发一次带重叠的请求。
                 if (exact && overlap > 0 && !seam.verifiesExact(opened, start)) {
                     exact = false
@@ -852,10 +986,11 @@ class DashPlaybackProxy(
         return null
     }
 
-    private fun openInitial(start: Long, end: Long, track: Track, seam: StreamSeam, started: Long): OpenResult? {
-        if (!seam.hasBytesAt(start)) return openWithRace("bytes=$start-$end", track, started)
+    private fun openInitial(start: Long, end: Long, track: Track, seam: StreamSeam, started: Long,
+                            onActualFailure: ((HttpUrl) -> Unit)? = null): OpenResult? {
+        if (!seam.hasBytesAt(start)) return openSequential("bytes=$start-$end", track, started, onActualFailure = onActualFailure)
         for ((index, candidate) in track.ordered()) {
-            val opened = openContinuous(candidate, start, end, track, seam) ?: continue
+            val opened = openContinuous(candidate, start, end, track, seam, onActualFailure = onActualFailure) ?: continue
             return select(track, index, opened, started)
         }
         return null
@@ -875,7 +1010,9 @@ class DashPlaybackProxy(
      * [pumpWithBackup] 管理同一条连续响应内的慢速交接；提前 EOF 或读失败才需要重新打开 Range。
      */
     private fun streamRange(out: OutputStream, track: Track, startPos: Long, endInc: Long,
-                            total: Long, retry: RetryOrder = RetryOrder(), seam: StreamSeam = StreamSeam()): Long {
+                            total: Long, retry: RetryOrder = RetryOrder(), seam: StreamSeam = StreamSeam(),
+                            observation: Observation = Observation.NONE, generation: Long = -1L,
+                            onActualFailure: ((HttpUrl) -> Unit)? = null): Long {
         var pos = startPos
         var attempts = 0
         while (pos <= endInc && attempts < 8 && !server.isClosed) {
@@ -884,15 +1021,16 @@ class DashPlaybackProxy(
             var r: OpenResult? = null
             var idx = -1
             for ((i, u) in pool) {
-                r = openContinuous(u, pos, endInc, track, seam)
+                r = openContinuous(u, pos, endInc, track, seam, onActualFailure = onActualFailure)
                 if (r != null && r.total == total) { idx = i; break }
                 r?.close()
                 r = null
             }
             if (r == null) break
-            track.preferred = idx
+            track.prefer(idx)
             try {
-                pos = pumpWithBackup(out, track, pos, endInc, total, r, retry, seam)
+                pos = pumpWithBackup(out, track, pos, endInc, total, r, retry, seam,
+                    observation, generation, onActualFailure)
             } finally {
                 runCatching { r.close() }
             }
@@ -901,85 +1039,33 @@ class DashPlaybackProxy(
         return pos
     }
 
-    /** 备线实测吞吐探针：已读字节在交接时直接写给播放器，不交接就随连接一起丢弃。 */
-    private class SpeedProbe(val result: OpenResult, val index: Int,
-                             val bytes: ByteArray, val count: Int, val kbps: Long)
+    private enum class Observation { NONE, DEMAND, CACHE }
 
     /**
-     * 低速不是断线。只有备线实测吞吐**明显高于当前线**才交接连接并拉黑旧节点；
-     * 整体弱网下所有线路都慢时保留当前仍在出数据的响应，避免每秒掐断重连反而更卡。
-     * 真正提前 EOF 仍走外层有界重试。
+     * A healthy stream stays on its existing connection even if it is slow.
+     * Only a genuine short read/IO failure enables the existing bounded sequential
+     * continuation. Each alternate still has to prove representation continuity.
      */
     private fun pumpWithBackup(out: OutputStream, track: Track, start: Long,
-                               end: Long, total: Long, first: OpenResult, retry: RetryOrder, seam: StreamSeam): Long {
-        var current = first
-        var pos = start
-        val tried = mutableSetOf<String>()
-        var failures = 0
-        var retryAfterNs: Long? = null
-        try {
-            while (!server.isClosed) {
-                tried.add(current.candidate.host())
-                tried.add(current.url.host())
-                val alternatives = track.ordered().filter { (_, url) ->
-                    url.host() !in tried && !isBlacklisted(url.host())
-                }
-                val last = minOf(end, current.bodyLast)
-                // 206 可能合法地只覆盖首段；也不能把 chunked 响应中超出所声明区间的字节交给播放器。
-                fun finished(next: Long): Long {
-                    if (!server.isClosed && next <= last) retry.cut(current.candidate)
-                    return next
-                }
-                val body = current.response.body()?.byteStream() ?: return finished(pos)
-                try { skipFully(body, pos - current.bodyStart) } catch (_: IOException) { return finished(pos) }
-                val result = pump(out, track, body, pos, last, current.url, alternatives.isNotEmpty() && failures < 3, seam, current)
-                pos = result.first
-                if (!result.second || server.isClosed) return finished(pos)
-
-                val currentKbps = result.third
-                // 返回测速窗口时原响应已经读到 pos。继续同一流时不可再次跳过已交付字节。
-                current.bodyStart = pos
-                val now = System.nanoTime()
-                if (lastCdnSwitchNs?.let { now - it < TimeUnit.SECONDS.toNanos(3) } == true ||
-                    retryAfterNs?.let { now - it < 0 } == true) continue
-                val thresholdKbps = DashSettings.switchKbps().toLong()
-                // 几十 KB/s 下不要求绝对达到 200KB/s，否则永远换不到更快的备线；
-                // 下限取 min(配置阈值, max(60KB/s, 当前*2))，且备线至少比当前快 50%。
-                val minAcceptableKbps = minOf(
-                    thresholdKbps,
-                    maxOf(WeakNetworkPolicy.CRITICAL_MEDIA_KBPS, currentKbps * 2)
-                )
-                // 每轮独立去重，静默节点耗尽预算后下一轮先试其他节点。
-                val offset = failures % alternatives.size
-                val ordered = alternatives.drop(offset) + alternatives.take(offset)
-                val next = boundedProbe(track, ordered, tried.toMutableSet(), pos, end, total, minAcceptableKbps, currentKbps, seam)
-                if (next == null) {
-                    Logu.w("ijk-proxy", "$track 备线均不更快，保留当前连接继续出数据")
-                    // 每条连接最多三轮，间隔至少 2s、4s，期间仍向播放器交付原流。
-                    failures++
-                    retryAfterNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(1L shl failures)
-                    continue
-                }
-                failures = 0
-                retryAfterNs = null
-                val old = current
-                current = next.result
-                // 先接管新响应的关闭责任，消费者恰好退出也不能泄漏已打开的备线。
-                try { out.write(next.bytes, 0, next.count) } finally { old.close() }
-                seam.recordFrom(current, pos, next.bytes, 0, next.count)
-                pos += next.count
-                lastCdnSwitchNs = System.nanoTime()
-                Logu.w("ijk-proxy", "$track 备线 ${next.kbps}KB/s 胜出（当前 ${currentKbps}KB/s），交接并拉黑 ${old.url.host()}")
-                // 测速已消费 probe.count 字节，响应体起点随之推进，避免下轮重复 skip 丢数据。
-                current.bodyStart = pos
-                track.preferred = next.index
-                blacklist(old.url)
-                if (pos > end) return pos
+                               end: Long, total: Long, first: OpenResult, retry: RetryOrder, seam: StreamSeam,
+                               observation: Observation = Observation.NONE, generation: Long = -1L,
+                               onActualFailure: ((HttpUrl) -> Unit)? = null): Long {
+        if (server.isClosed) return start
+        val last = minOf(end, first.bodyLast)
+        val body = first.response.body()?.byteStream() ?: return start
+        try { skipFully(body, start - first.bodyStart) } catch (_: IOException) {
+            if (!server.isClosed) {
+                retry.cut(first.candidate)
+                onActualFailure?.invoke(first.candidate)
             }
-            return pos
-        } finally {
-            if (current !== first) current.close()
+            return start
         }
+        val next = pump(out, track, body, start, last, seam, first, observation, generation)
+        if (!server.isClosed && next <= last) {
+            retry.cut(first.candidate)
+            onActualFailure?.invoke(first.candidate)
+        }
+        return next
     }
 
     /**
@@ -1001,116 +1087,74 @@ class DashPlaybackProxy(
         }
     }
 
-    private fun boundedProbe(track: Track, alternatives: List<Pair<Int, HttpUrl>>, tried: MutableSet<String>,
-                             pos: Long, end: Long, total: Long, floorKbps: Long, currentKbps: Long, seam: StreamSeam): SpeedProbe? {
-        val deadline = ProbeDeadline()
-        // 极慢主线给高延迟备线留出首响和采样时间；全轮上限 900ms，普通链路仍为 450ms。
-        val budgetMs = if (currentKbps <= WeakNetworkPolicy.CRITICAL_MEDIA_KBPS) 900L else 450L
-        deadline.timeout(budgetMs, TimeUnit.MILLISECONDS)
-        deadline.enter()
-        var chosen: SpeedProbe? = null
-        try {
-            for ((index, candidate) in alternatives) {
-                if (server.isClosed || deadline.expired) break
-                if (!tried.add(candidate.host())) continue
-                val opened = openContinuous(candidate, pos, end, track, seam, deadline::attach, probe = true) ?: continue
-                try {
-                    val actualHost = opened.url.host()
-                    if (!((actualHost == candidate.host() || actualHost !in tried) && opened.total == total &&
-                            opened.bodyStart == pos && opened.response.code() == 206 &&
-                            opened.bodyLast == end &&
-                            !isBlacklisted(actualHost))) continue
-                    val probe = probeSpeed(opened, pos, end, index)
-                    if (probe != null && probe.count >= 2048 && probe.kbps >= floorKbps &&
-                        probe.kbps >= currentKbps * 3 / 2) {
-                        chosen = probe
-                        break
-                    }
-                } finally { if (chosen == null) opened.close() }
-            }
-        } finally {
-            if (deadline.exit()) {
-                // 即使测速线程才刚读够 8KiB，已经被超时回调领走的连接也不能移交。
-                chosen?.result?.close()
-                chosen = null
-            }
-        }
-        return chosen
-    }
-
-    /** 从备线同一偏移读一小段测速，最多 8 KiB；不写 out，由调用方决定是否交接。 */
-    private fun probeSpeed(opened: OpenResult, pos: Long, end: Long, index: Int): SpeedProbe? {
-        val input = opened.response.body()?.byteStream() ?: return null
-        val max = minOf(8 * 1024L, end - pos + 1).toInt()
-        val buf = ByteArray(max)
-        val startNs = System.nanoTime()
-        var count = 0
-        while (count < max && !server.isClosed) {
-            val n = try { input.read(buf, count, max - count) } catch (_: IOException) { -1 }
-            if (n <= 0) break
-            count += n
-        }
-        if (server.isClosed) return null
-        val elapsedMs = maxOf(1L, (System.nanoTime() - startNs) / 1_000_000L)
-        val kbps = count * 1000L / elapsedMs / 1024L
-        return SpeedProbe(opened, index, buf, count, kbps)
-    }
-
     /**
-     * 把 [body] 的字节写到 [out]，直到写满到 [endInc] 或上游提前结束。
-     *
-     * 每 500ms 算一次吞吐；连续两个窗口低于阈值就返回 (pos, true, 最近窗口 kbps) 交给调用方评估换 CDN。
+     * Collect only bytes successfully accepted by the current sink. Index/prefix
+     * reads and unconsumed pre-read do not improve the history score. Local
+     * write delays are excluded from the upstream active read timing.
      */
     private fun pump(out: OutputStream, track: Track, body: InputStream,
-                     startPos: Long, endInc: Long, url: HttpUrl, checkSpeed: Boolean, seam: StreamSeam, origin: OpenResult): Triple<Long, Boolean, Long> {
+                     startPos: Long, endInc: Long, seam: StreamSeam, origin: OpenResult,
+                     observation: Observation, generation: Long): Long {
         var pos = startPos
         val buffer = ByteArray(32768)
-        val thresholdKbps = if (checkSpeed) DashSettings.switchKbps().toLong() else 0L
+        val evidence = track.evidence.takeIf { observation != Observation.NONE }
         var readTimeNs = 0L
+        var completedReadNs = 0L
         var windowBytes = 0L
-        var slowStreak = 0
-        var lastKbps = 0L
-        while (pos <= endInc) {
-            val toRead = minOf(buffer.size.toLong(), endInc - pos + 1).toInt()
-            val readStart = System.nanoTime()
-            val n = try {
-                body.read(buffer, 0, toRead)
-            } catch (e: IOException) {
-                -1
-            }
-            if (n <= 0) break
-            // 只计上游读取耗时，out.write 的回环阻塞与 CDN 速度无关。
-            readTimeNs += System.nanoTime() - readStart
-            out.write(buffer, 0, n)
-            seam.recordFrom(origin, pos, buffer, 0, n)
-            pos += n
-            windowBytes += n
-            if (readTimeNs >= 500_000_000L) {
-                val kbps = windowBytes * 1000L / (readTimeNs / 1_000_000L) / 1024L
-                lastKbps = kbps
-                // 持续回报真实吞吐，即使已关闭换线测速，弱网判定仍能反映限速链路。
-                WeakNetworkMonitor.recordMediaKbps(kbps)
-                if (checkSpeed) {
-                    if (kbps < thresholdKbps) slowStreak++ else slowStreak = 0
-                    if (slowStreak >= 2 && pos <= endInc) {
-                        Logu.w("ijk-proxy", "$track 吞吐 ${kbps}KB/s 低于 ${thresholdKbps}KB/s（${url.host()}），评估换 CDN")
-                        return Triple(pos, true, kbps)
-                    }
+        try {
+            // Existing Call/sockets are still cancelled by close; a volatile session
+            // flag avoids taking ServerSocket's close monitor on every media block.
+            while (pos <= endInc && !closing) {
+                val toRead = minOf(buffer.size.toLong(), endInc - pos + 1).toInt()
+                val readStart = System.nanoTime()
+                val n = try { body.read(buffer, 0, toRead) } catch (_: IOException) { -1 }
+                if (n <= 0) break
+                val cost = System.nanoTime() - readStart
+                out.write(buffer, 0, n)
+                seam.recordFrom(origin, pos, buffer, 0, n)
+                pos += n
+                readTimeNs += cost
+                windowBytes += n
+                if (readTimeNs >= 500_000_000L) {
+                    WeakNetworkMonitor.recordMediaKbps(windowBytes * 1000L / (readTimeNs / 1_000_000L) / 1024L)
+                    // Accumulate actual read time only when the existing telemetry
+                    // window ends. Identical total time, no second per-block add.
+                    if (evidence != null) completedReadNs += readTimeNs
+                    readTimeNs = 0L
+                    windowBytes = 0L
                 }
-                readTimeNs = 0L
-                windowBytes = 0L
             }
+        } finally {
+            evidence?.accepted(origin.candidate, startPos, pos,
+                completedReadNs + readTimeNs, origin.firstByteMs, observation == Observation.CACHE, generation)
         }
-        return Triple(pos, false, lastKbps)
+        return pos
     }
 
-    private fun copyPlain(body: InputStream, out: OutputStream) {
+    private fun copyPlain(body: InputStream, out: OutputStream,
+                          accepted: ((Long, Long) -> Unit)? = null) {
         val buffer = ByteArray(32768)
-        while (true) {
-            val n = try { body.read(buffer) } catch (e: IOException) { -1 }
-            if (n <= 0) break
-            out.write(buffer, 0, n)
+        if (accepted == null) {
+            // Live, disabled history or unknown network preserve the old non-metered loop.
+            while (true) {
+                val n = try { body.read(buffer) } catch (_: IOException) { -1 }
+                if (n <= 0) return
+                out.write(buffer, 0, n)
+            }
         }
+        var bytes = 0L
+        var readNs = 0L
+        try {
+            while (true) {
+                val started = System.nanoTime()
+                val n = try { body.read(buffer) } catch (e: IOException) { -1 }
+                if (n <= 0) break
+                val cost = System.nanoTime() - started
+                out.write(buffer, 0, n)
+                bytes += n
+                readNs += cost
+            }
+        } finally { accepted?.invoke(bytes, readNs) }
     }
 
     private fun skipFully(body: InputStream, count: Long) {
@@ -1129,19 +1173,22 @@ class DashPlaybackProxy(
 
     override fun close() {
         // Synchronously stop accepting consumers, but don't do upstream socket/disk I/O on the caller.
+        closing = true
         runCatching { server.close() }
         demand.invalidate()
+        // Scores are process memory only; close does not perform disk or network I/O.
+        video.evidence?.seal()
+        audio.evidence?.seal()
     }
 
     /** Runs exactly once, on the listener thread. Never cancel other sessions sharing an injected client. */
     private fun releaseSession() {
         val remaining = synchronized(activeCalls) { activeCalls.toList() }
         for (call in remaining) runCatching { call.cancel() }
+        runCatching { takeStartupResponse()?.close() }
         for (socket in sockets) runCatching { socket.close() }
         sockets.clear()
         workers.shutdownNow()
-        video.racers.shutdownNow()
-        audio.racers.shutdownNow()
         readAhead?.close()
         if (ownsPool) http.connectionPool().evictAll()
     }
@@ -1224,9 +1271,6 @@ class DashPlaybackProxy(
             Logu.w("ijk-proxy", "拉黑 $host ${seconds}s")
         }
 
-        private fun blacklist(url: HttpUrl) {
-            blacklistHost(url.host(), DashSettings.blacklistSeconds())
-        }
 
         /** 单段静态 MPD：两路 Representation 的 BaseURL 都指向本地回环。 */
         fun manifest(base: String, durationMs: Long): String {

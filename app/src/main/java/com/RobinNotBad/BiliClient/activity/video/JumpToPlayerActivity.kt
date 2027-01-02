@@ -159,7 +159,7 @@ class JumpToPlayerActivity : BaseActivity() {
                     val data = playerData!!
                     // 合流负责进度和兜底，清单独立请求，播放页按相同请求接手。
                     DashPreloadManager.prepare(DashRequest.current(VodRequest.from(data)))
-                    PlayerApi.getNativeVod(data, true)
+                    PlayerApi.getNativeVodForPlayback(data, true)
                 } else if (playerData!!.isBangumi) PlayerApi.getBangumi(playerData!!)
                 // 第三个参数：只有真正起播（download == 0）才按「本次请求的 cid」补续播进度兜底
                 // （多P 投稿反馈 #517）；下载取流、详情页预取、播放器内切 P 都不传，不新增请求。
