@@ -60,6 +60,7 @@ internal class ReplyCardBitmap(private val context: Context, private val card: R
         val emotes = card.emotes.filter { it.name.isNotEmpty() && card.body.contains(it.name) }
             .map { it.url }.distinct().take(24).map { true to it }
         val pictures = card.pictures.distinct().take(9).map { false to it }
+        val (picW, picH) = ReplyCard.imageSlotSize(card.pictures.size)
         // 交错排队，图片和表情都能尽快启动；每批最多四张，并共享总截止时间。
         val requests = (0 until maxOf(emotes.size, pictures.size)).flatMap { i ->
             listOfNotNull(emotes.getOrNull(i), pictures.getOrNull(i))
@@ -74,7 +75,7 @@ internal class ReplyCardBitmap(private val context: Context, private val card: R
                     val raw = assetUrl(source) ?: continue
                     val url = if (emote) raw else GlideUtil.url_hq(raw)
                     val target = manager.asBitmap().load(url).disallowHardwareConfig()
-                        .skipMemoryCache(true).fitCenter().submit(if (emote) 128 else 894, if (emote) 128 else 380)
+                        .skipMemoryCache(true).fitCenter().submit(if (emote) 128 else picW, if (emote) 128 else picH)
                     targets.add((emote to source) to target)
                 }
                 for ((key, target) in targets) {

@@ -573,11 +573,15 @@ public class PlayerApi {
             // 只有响应没有合流时才改取官方双轨；风控、付费、地域与其它非零业务错误原样上抛。
             if (e.code != 0) throw e;
         }
-        if (!com.RobinNotBad.BiliClient.player.DashSettings.INSTANCE.enabled())
+        if (!com.RobinNotBad.BiliClient.player.DashSettings.INSTANCE.enabled()) {
+            data.timeStamp = 0;
             throw new NoPlayUrlException("没有可播放的完整合流视频");
+        }
         data.videoUrl = DashRoutingPolicy.DASH_ONLY_SOURCE;
         data.servedMuxedQn = 0;
         data.videoUrlCandidates = new ArrayList<>();
+        // 不完整合流已写入的 timeStamp 必须清零，防止关闭 DASH 或下载复读时 10 分钟内误命中占位地址。
+        data.timeStamp = 0;
     }
 
     private static void getVideo(PlayerData playerData, boolean download, boolean resolvePageProgress, int muxedQn)

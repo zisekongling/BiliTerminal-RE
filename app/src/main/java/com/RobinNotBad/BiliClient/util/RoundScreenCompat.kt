@@ -41,7 +41,7 @@ object RoundScreenCompat {
         val longSide = maxOf(widthPx, heightPx).toFloat()
         if (shortSide / longSide < MIN_ROUND_RATIO) return false
         if (shortSide / density > MAX_SHORT_EDGE_DP) return false
-        val tokens = brandHints.lowercase().split(Regex("[^a-z0-9-]+"))
+        val tokens = brandHints.lowercase(java.util.Locale.ROOT).split(Regex("[^a-z0-9-]+"))
         return tokens.any { it in ROUND_WATCH_MODELS }
     }
 
@@ -53,7 +53,7 @@ object RoundScreenCompat {
 
     private fun deviceBrandHints(): String = listOf(
         Build.MANUFACTURER, Build.BRAND, Build.MODEL, Build.DEVICE, Build.PRODUCT
-    ).joinToString(" ").lowercase()
+    ).joinToString(" ").lowercase(java.util.Locale.ROOT)
 
     private fun displaySpecs(context: Context): Triple<Int, Int, Float> {
         val metrics = DisplayMetrics()

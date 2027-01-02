@@ -475,11 +475,10 @@ class ReplyInfoActivity : BaseActivity() {
 
     @SuppressLint("NotifyDataSetChanged")
     private fun refresh() {
-        page = 1
+        val previousPage = page
         refreshing = true
         refreshLayout.isRefreshing = true
-        // 整表刷新：上一轮的 rpid 全部作废，否则第一页会被自己历史记录判成"重复"
-        loadedRpids.clear()
+        // 仅在真正替换列表时清空 loadedRpids，避免刷新失败保留旧列表时去重集合被提前清零。
 
         TerminalContext.getInstance().getReply(type, oid, rpid).observe(this) { rootReplyResult ->
             rootReplyResult.onSuccess { rootReply ->
@@ -493,9 +492,14 @@ class ReplyInfoActivity : BaseActivity() {
                 CenterThreadPool.observe(future, loaded@{ initial ->
                     if (isFinishing || isDestroyed) return@loaded
                     val result = initial.status
-                    page = initial.lastPage
-                    if (result != -1 || sharedTarget != null) {
+                    val targetFound = sharedTarget?.let { target ->
+                        list.any { target.matches(it.oid, it.root, it.rpid) } ||
+                            target.matches(rootReply.oid, rootReply.root, rootReply.rpid)
+                    } == true
+                    if (result != -1 || (sharedTarget != null && (targetFound || replyList.isNullOrEmpty()))) {
                         runOnUiThread {
+                            page = initial.lastPage
+                            loadedRpids.clear()
                             ReplyStateStore.instance.observeReplies(listOf(rootReply), account, type.typeCode, oid, read)
                             val visible = ArrayList<Reply>(list.size + 1)
                             visible.add(rootReply)
@@ -524,6 +528,7 @@ class ReplyInfoActivity : BaseActivity() {
                             focusSharedReply()
                         }
                     } else {
+                        page = previousPage
                         onPullDataFailed(IllegalStateException("评论加载失败"))
                     }
                 }, { error ->

@@ -45,6 +45,8 @@ abstract class UserProfileListFragment : RefreshListFragment() {
                 super.announceLoadFailure(error)
             } else if (error != null) {
                 Log.w("UserProfile", "后台分页加载失败", error)
+            } else {
+                Log.w("UserProfile", "后台分页加载失败（无异常详情）")
             }
         }
     }

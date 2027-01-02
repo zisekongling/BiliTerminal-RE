@@ -154,9 +154,8 @@ internal data class ReplyCard(
         var rows = richRows(p, size)
         val extra = if (video == null) 0 else 296
         if (pictures.size > 9) throw TooLong()
-        val imageColumns = if (pictures.size == 1) 1 else if (pictures.size == 2) 2 else 3
-        val imageWidth = (894 - (imageColumns - 1) * 12) / imageColumns
-        val imageHeight = if (imageColumns == 1) 380 else 230
+        val imageColumns = imageColumns(pictures.size)
+        val (imageWidth, imageHeight) = imageSlotSize(pictures.size)
         val galleryHeight = if (pictures.isEmpty()) 0 else
             ((pictures.size + imageColumns - 1) / imageColumns) * (imageHeight + 12) + 20
         fun contentHeight() = rows.sumOf { it.height } + galleryHeight
@@ -258,6 +257,22 @@ internal data class ReplyCard(
                 if (x > start) p.box(741 + start, bottom + 17 + y, x - start, 1, 0, 0x000000)
                 x++
             }
+        }
+    }
+
+    companion object {
+        fun imageColumns(count: Int): Int = when (count) {
+            1 -> 1
+            2 -> 2
+            else -> 3
+        }
+
+        /** 单张附图在卡片中的绘制尺寸（px）；Glide 解码按此取值以控制手表端内存峰值。 */
+        fun imageSlotSize(count: Int): Pair<Int, Int> {
+            val cols = imageColumns(count)
+            val width = (894 - (cols - 1) * 12) / cols
+            val height = if (cols == 1) 380 else 230
+            return width to height
         }
     }
 }
