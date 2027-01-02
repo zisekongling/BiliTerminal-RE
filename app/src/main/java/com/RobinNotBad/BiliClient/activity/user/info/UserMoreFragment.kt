@@ -44,6 +44,9 @@ import com.RobinNotBad.BiliClient.util.UiText
 class UserMoreFragment : Fragment() {
 
     private var mid: Long = 0L
+    private val initialLoadGate = ProfileLoadGate {
+        isAdded && isResumed && view != null && userVisibleHint
+    }
 
     /** 目标用户昵称；取不到就是空串（分享文案回落到「一位 B 站用户」）。 */
     private var userName: String = ""
@@ -108,7 +111,24 @@ class UserMoreFragment : Fragment() {
             noteView?.text = getString(R.string.user_more_self)
         }
 
-        loadRelation()
+        // 主页五个页签会被 ViewPager 一并预建；「更多」最后才显示，不能开场就跟着打两个请求。
+        initialLoadGate.arm { loadRelation() }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun setUserVisibleHint(isVisibleToUser: Boolean) {
+        super.setUserVisibleHint(isVisibleToUser)
+        if (isVisibleToUser) initialLoadGate.tryStart()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        initialLoadGate.tryStart()
+    }
+
+    override fun onDestroyView() {
+        initialLoadGate.cancel()
+        super.onDestroyView()
     }
 
     /** 是不是在看自己的主页。 */

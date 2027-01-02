@@ -18,7 +18,6 @@ import androidx.core.widget.ImageViewCompat
 
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
-import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.ui.widget.RoundSearchBar
 import com.RobinNotBad.BiliClient.adapter.video.UserVideoAdapter
 import com.RobinNotBad.BiliClient.api.UserInfoApi
@@ -42,7 +41,7 @@ private data class SpaceVideoSortOption(@StringRes val labelRes: Int, val order:
  * <p>搜索与排序都会重拉第一页，所以加载结果必须按「代数」丢弃过期响应：连点搜索/排序时
  * 先发的请求可能后回来，不拦的话旧关键词的结果会把新结果覆盖掉。
  */
-class UserVideoFragment : RefreshListFragment() {
+class UserVideoFragment : UserProfileListFragment() {
 
     private var mid: Long = 0
     /** 已从服务端拉取的全部投稿；[videoList] 只放经过年份筛选后的展示结果。 */
@@ -133,7 +132,6 @@ class UserVideoFragment : RefreshListFragment() {
         setOnLoadMoreListener { page -> continueLoading(page) }
         // 注册下拉刷新：基类默认禁用且此前未注册，失败后只能退出重进；空态/失败态靠它重试
         setOnRefreshListener { loadFirstPage() }
-        loadFirstPage()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -147,12 +145,11 @@ class UserVideoFragment : RefreshListFragment() {
         // 主题 / 密度变化会重建页面：EditText 的文字由视图状态自动恢复，`keyword` / `sortOrder` /
         // `selectedYear` 这三个字段不会。不同步的话会出现「输入框里是关键词、列表却是全部投稿」，
         // 或者「筛选条件与列表不一致」。
-        // onViewCreated 那次首屏请求已经发出，这里发现条件不一致就按恢复后的条件重拉一次——
-        // loadFirstPage 会自增代次，旧请求的结果会被丢掉，不会覆盖新结果。
+        // 等视图状态还原完关键词、排序和年份再登记首个请求；此时隐藏页签仍然不会发请求。
+        // loadFirstPage 调用时读取的是上面恢复后的字段，不会先按默认条件拉一轮再重拉。
         val restoredKeyword = keywordInput?.text?.toString()?.trim().orEmpty()
         val restoredOrder = UserInfoApi.normalizeOrder(savedInstanceState?.getString(STATE_SORT_ORDER))
         val restoredYear = savedInstanceState?.getInt(STATE_YEAR, YearFilter.ALL_YEARS) ?: YearFilter.ALL_YEARS
-        val keywordChanged = restoredKeyword != keyword
         val orderChanged = restoredOrder != sortOrder
         val yearChanged = restoredYear != selectedYear
         keyword = restoredKeyword
@@ -166,7 +163,7 @@ class UserVideoFragment : RefreshListFragment() {
         if (orderChanged || yearChanged) {
             updateSortButton()
         }
-        if (keywordChanged || orderChanged || yearChanged) loadFirstPage()
+        armInitialLoad { loadFirstPage() }
     }
 
     // ==================== 搜索栏与排序入口 ====================
@@ -339,7 +336,7 @@ class UserVideoFragment : RefreshListFragment() {
                         if (allLoadedVideos.isEmpty()) {
                             showEmptyView(getString(R.string.text_space_video_empty_failed))
                         } else {
-                            MsgUtil.showMsgLong(getString(R.string.text_load_failed))
+                            announceLoadFailure(null)
                         }
                         return@runOnUiThread
                     }
