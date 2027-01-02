@@ -29,8 +29,22 @@ object RoundListEffectMath {
             if (fixedBottom) 0 else (height * .24f).toInt(),
             // 顶部只覆盖顶栏及其下 12dp 呼吸带（大字顶栏封顶 40%），避免吃掉近三分之一表盘。
             if (title == 0) dp(12) else (title + dp(12)).coerceAtMost(height * 2 / 5),
+            // 底部有固定操作栏或按钮时与渐隐冲突，不支持底部渐隐。
             if (fixedBottom) 0 else dp(30)
         )
+    }
+
+    /** 非满圆局部视口的渐隐高度：从 16dp 放宽至 28dp，同时以视口高度 1/5 封顶保护矮弹层。 */
+    fun nonFullPageFadeLength(viewHeight: Int, density: Float): Int {
+        if (viewHeight <= 0) return 0
+        val cap = (28f * density + 0.5f).toInt()
+        return minOf(viewHeight / 5, cap)
+    }
+
+    /** 渐隐强度随滚动距离渐入/渐出的缓冲行程（至少 20dp，杜绝滑离 1px 瞬切）。 */
+    fun scrollFadeRampPx(fadeLengthPx: Int, density: Float): Int {
+        val minRamp = (20f * density + 0.5f).toInt()
+        return maxOf(fadeLengthPx.coerceAtLeast(0), minRamp)
     }
 
     /**

@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
+import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -113,6 +114,7 @@ class PrivateMsgActivity : BaseActivity(),
             if (canShowCard) add(PrivateUserCardFragment())
         }
         viewPager = findViewById(R.id.viewPager)
+        (viewPager as? SafeViewPager)?.roundScrollingPages = true
         viewPager.offscreenPageLimit = fragments.size
         viewPager.adapter = ViewPagerFragmentAdapter(supportFragmentManager, fragments)
         // 标题随页切换：第 0 页会话名，第 1 页「用户信息」——与视频详情页切评论一致

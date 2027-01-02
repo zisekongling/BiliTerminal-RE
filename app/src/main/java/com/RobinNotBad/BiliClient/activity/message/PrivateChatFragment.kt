@@ -105,7 +105,9 @@ class PrivateChatFragment : Fragment() {
                 }
             }
             val lp = writeMsgBtn.layoutParams as? ViewGroup.MarginLayoutParams
-            val needed = if (writeMsgBtn.visibility == View.VISIBLE) {
+            val hasButton = writeMsgBtn.visibility == View.VISIBLE
+            com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay.setFloatingBottomOverlay(msgView, hasButton)
+            val needed = if (hasButton) {
                 writeMsgBtn.height + (lp?.bottomMargin ?: 0)
             } else {
                 0

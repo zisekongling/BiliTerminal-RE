@@ -105,8 +105,20 @@ class DeviceVideoListActivity : BaseActivity() {
         TextButtonColors.apply(pickBtn)
         com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar.inset(this, pickBtn)
 
-        // Android 13 起本应用只列得到自己保存的视频：这条口径在页内明示，不能只在列表为空时说
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) hintText.visibility = View.VISIBLE
+        // Android 13 起本应用只列得到自己保存的视频：这条口径在页内明示，不能只在列表为空时说；
+        // Android 12 及以下该提示永不显示，改挂到顶栏下让圆屏渐隐能正常从屏幕顶端出发。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            hintText.visibility = View.VISIBLE
+        } else {
+            (recyclerView.layoutParams as? android.widget.RelativeLayout.LayoutParams)?.let { lp ->
+                lp.addRule(android.widget.RelativeLayout.BELOW, R.id.top)
+                recyclerView.layoutParams = lp
+            }
+            (emptyText.layoutParams as? android.widget.RelativeLayout.LayoutParams)?.let { lp ->
+                lp.addRule(android.widget.RelativeLayout.BELOW, R.id.top)
+                emptyText.layoutParams = lp
+            }
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !FileUtil.hasReadStorage(this)) {
             // 6.0 以下安装即授予，checkSelfPermission 恒为 GRANTED，不会走到这里

@@ -175,4 +175,57 @@ class RoundChoiceListMathTest {
         val unchanged = RoundChoiceListMath.compositeArgb(0xFFFFFFFF.toInt(), 0x00000000)
         assertEquals(0xFFFFFFFF.toInt(), unchanged)
     }
+
+    @Test
+    fun smoothFadeCurveHasNoSharpKinkAndSealsBothEnds() {
+        val topColors = RoundChoiceListMath.buildFadeColors(0x001B1B24, RoundChoiceListMath.TOP_FADE_MAX_ALPHA, fromEdge = true)
+        val botColors = RoundChoiceListMath.buildFadeColors(0x001B1B24, RoundChoiceListMath.BOTTOM_FADE_MAX_ALPHA, fromEdge = false)
+        assertEquals(RoundChoiceListMath.FADE_STOP_POSITIONS.size, topColors.size)
+        assertEquals(RoundChoiceListMath.FADE_STOP_POSITIONS.size, botColors.size)
+
+        // 端点与 RGB 完整性：顶部 0xEB -> 0x00，底部 0x00 -> 0xE6（告别旧版半途硬切）
+        assertEquals(RoundChoiceListMath.TOP_FADE_MAX_ALPHA, (topColors.first() ushr 24) and 0xFF)
+        assertEquals(0, (topColors.last() ushr 24) and 0xFF)
+        assertEquals(0x1B1B24, topColors[2] and 0x00FFFFFF)
+        assertEquals(0, (botColors.first() ushr 24) and 0xFF)
+        assertEquals(RoundChoiceListMath.BOTTOM_FADE_MAX_ALPHA, (botColors.last() ushr 24) and 0xFF)
+
+        // 全程单调递减/递增且无突变折角（中段斜率连续柔和）
+        for (i in 1 until topColors.size) {
+            val prevTop = (topColors[i - 1] ushr 24) and 0xFF
+            val curTop = (topColors[i] ushr 24) and 0xFF
+            assertTrue("顶部渐隐应单调递减 i=$i prev=$prevTop cur=$curTop", curTop <= prevTop)
+
+            val prevBot = (botColors[i - 1] ushr 24) and 0xFF
+            val curBot = (botColors[i] ushr 24) and 0xFF
+            assertTrue("底部渐隐应单调递增 i=$i prev=$prevBot cur=$curBot", curBot >= prevBot)
+        }
+
+        // 旧版在 0.58 处前/后段斜率比高达 3.2×；smoothstep 在 0.5 附近过渡平滑
+        val midTop = RoundChoiceListMath.smoothEdgeAlpha(0.5f, RoundChoiceListMath.TOP_FADE_MAX_ALPHA, fromEdge = true)
+        assertTrue("顶部中点应接近半透（实际=$midTop）", midTop in 110..125)
+    }
+
+    @Test
+    fun scrollFadeFactorRampsSmoothlyWithoutOnePixelPop() {
+        assertEquals(0f, RoundChoiceListMath.scrollFadeFactor(0, 40), 0.0001f)
+        assertEquals(0f, RoundChoiceListMath.scrollFadeFactor(-10, 40), 0.0001f)
+
+        // 滑离 1px 时系数应极小，杜绝遮罩瞬间弹出
+        val at1px = RoundChoiceListMath.scrollFadeFactor(1, 40)
+        assertTrue("1px 处系数应小于 0.01，实际=$at1px", at1px > 0f && at1px < 0.01f)
+
+        val mid = RoundChoiceListMath.scrollFadeFactor(20, 40)
+        assertEquals(0.5f, mid, 0.001f)
+
+        assertEquals(1f, RoundChoiceListMath.scrollFadeFactor(40, 40), 0.0001f)
+        assertEquals(1f, RoundChoiceListMath.scrollFadeFactor(120, 40), 0.0001f)
+
+        var prev = -1f
+        for (d in 0..40) {
+            val cur = RoundChoiceListMath.scrollFadeFactor(d, 40)
+            assertTrue("缓入曲线应单调不减 d=$d", cur >= prev)
+            prev = cur
+        }
+    }
 }

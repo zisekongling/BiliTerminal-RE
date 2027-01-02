@@ -20,8 +20,20 @@ class RoundListEffectMathTest {
         val scroll = RoundListEffectMath.edges(400, 84, 2f, false, false)
         assertEquals(RoundListEffectMath.Edges(96, 96, 108, 60), scroll)
         assertEquals(160, RoundListEffectMath.edges(400, 390, 2f, false, true).topFade)
+        // 固定底栏/按钮存在时不支持底部渐隐，bottomFade 与 end 均为 0
         val list = RoundListEffectMath.edges(400, 84, 2f, true, true)
         assertEquals(RoundListEffectMath.Edges(92, 0, 108, 0), list)
+    }
+
+    @Test fun 非满圆渐隐长度放宽至28dp且受矮弹层保护() {
+        // 常规列表（400px，2x 密度）：上限 28dp = 56px < 400 / 5 = 80px
+        assertEquals(56, RoundListEffectMath.nonFullPageFadeLength(400, 2f))
+        // 矮弹层（160px，2x 密度）：受 height / 5 = 32px 保护，不盖住正文
+        assertEquals(32, RoundListEffectMath.nonFullPageFadeLength(160, 2f))
+        assertEquals(0, RoundListEffectMath.nonFullPageFadeLength(0, 2f))
+        // 缓冲行程至少 20dp（2x = 40px），且不短于渐隐带本身
+        assertEquals(40, RoundListEffectMath.scrollFadeRampPx(20, 2f))
+        assertEquals(56, RoundListEffectMath.scrollFadeRampPx(56, 2f))
     }
 
     @Test fun 加载更多提示条显隐不翻转固定底栏判定且多选入口栏始终视为固定底栏() {

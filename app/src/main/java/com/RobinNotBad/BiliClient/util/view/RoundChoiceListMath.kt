@@ -114,6 +114,45 @@ object RoundChoiceListMath {
         return ArcThumb(thumbStart, thumbSpan)
     }
 
+    /** 边缘渐隐统一停靠点（7 点采样 smoothstep，消除旧版 0.58 折角与底边硬切）。 */
+    val FADE_STOP_POSITIONS = floatArrayOf(0f, 0.16f, 0.34f, 0.52f, 0.70f, 0.86f, 1f)
+
+    /** 顶部渐隐最大不透明度（约 92%，对齐设置项顶部护字与通透感）。 */
+    const val TOP_FADE_MAX_ALPHA = 0xEB
+
+    /** 底部渐隐最大不透明度（约 90%，告别底边仅淡到 36%/48% 的悬崖硬切）。 */
+    const val BOTTOM_FADE_MAX_ALPHA = 0xE6
+
+    /**
+     * 按 smoothstep 曲线计算渐隐带归一化位置 [progress]（0 = 上/顶侧，1 = 下/底侧）处的遮罩 alpha。
+     * @param fromEdge true 表示顶部（屏顶最实 → 内沿全透）；false 表示底部（内沿全透 → 屏底最实）。
+     */
+    fun smoothEdgeAlpha(progress: Float, maxAlpha: Int, fromEdge: Boolean): Int {
+        val u = progress.coerceIn(0f, 1f)
+        val eased = u * u * (3f - 2f * u)
+        val weight = if (fromEdge) 1f - eased else eased
+        return (weight * maxAlpha.coerceIn(0, 255) + 0.5f).toInt().coerceIn(0, 255)
+    }
+
+    /** 生成与 [FADE_STOP_POSITIONS] 一一对应的渐变色数组；[rgb] 的高 8 位会被替换。 */
+    fun buildFadeColors(rgb: Int, maxAlpha: Int, fromEdge: Boolean): IntArray {
+        val base = rgb and 0x00FFFFFF
+        return IntArray(FADE_STOP_POSITIONS.size) { i ->
+            val a = smoothEdgeAlpha(FADE_STOP_POSITIONS[i], maxAlpha, fromEdge)
+            base or (a shl 24)
+        }
+    }
+
+    /**
+     * 按距顶/底剩余滚动距离平滑计算渐隐强度 [0f, 1f]，消灭滑离 1px 时遮罩瞬间弹出的生硬感。
+     */
+    fun scrollFadeFactor(distancePx: Int, rampPx: Int): Float {
+        if (distancePx <= 0) return 0f
+        if (rampPx <= 0) return 1f
+        val u = (distancePx.toFloat() / rampPx.toFloat()).coerceIn(0f, 1f)
+        return u * u * (3f - 2f * u)
+    }
+
     /** 顶栏遮罩模式：纯色主题走主题底色渐变，壁纸/光晕/液态玻璃走 DST_OUT 透明渐隐。 */
     enum class ScrimMode {
         SOLID_THEME,

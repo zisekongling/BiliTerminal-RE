@@ -7,6 +7,7 @@ import androidx.viewpager.widget.ViewPager
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
+import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -22,6 +23,7 @@ class LoginActivity : BaseActivity() {
         val from_setup = intent.getBooleanExtra("from_setup", false)
 
         val viewPager = findViewById<ViewPager>(R.id.viewPager)
+        (viewPager as? SafeViewPager)?.roundScrollingPages = true
         val fragmentList = ArrayList<androidx.fragment.app.Fragment>()
         fragmentList.add(QRLoginFragment.newInstance(from_setup))
         fragmentList.add(

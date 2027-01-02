@@ -83,6 +83,12 @@ object RoundChoiceListOverlay {
         floatingBottomOwners[view] = true
     }
 
+    internal fun hasFloatingBottomOverlay(view: View): Boolean = floatingBottomOwners.containsKey(view)
+
+    internal fun setFloatingBottomOverlay(view: RecyclerView, enabled: Boolean) {
+        if (enabled) floatingBottomOwners[view] = true else floatingBottomOwners.remove(view)
+    }
+
     internal fun setFloatingBottomInset(view: RecyclerView, insetPx: Int) {
         val inset = insetPx.coerceAtLeast(0)
         if ((floatingBottomInsets[view] ?: 0) == inset) return
@@ -175,6 +181,7 @@ object RoundChoiceListOverlay {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 syncAdapterObserver(state)
                 applyListTransforms(state)
+                updateListFadeFactors(state)
                 state.scrollbarOverlay.invalidate()
             }
         }
@@ -297,6 +304,7 @@ object RoundChoiceListOverlay {
         }
         val scrollListener = ViewTreeObserver.OnScrollChangedListener {
             applyContainerTransforms(state)
+            updateScrollFadeFactors(state)
             state.scrollbarOverlay.invalidate()
         }
         val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
@@ -472,6 +480,7 @@ object RoundChoiceListOverlay {
 
     private interface FadeController {
         fun updateHeights(topHeightPx: Int, bottomHeightPx: Int)
+        fun updateFactors(topFactor: Float, bottomFactor: Float)
     }
 
     private fun installFadeController(
@@ -729,6 +738,7 @@ object RoundChoiceListOverlay {
         var dataObserver: RecyclerView.AdapterDataObserver? = null
         var refreshTask: Runnable? = null
         var refreshPending = false
+        var bottomFadePx = 0
     }
 
     private class ScrollState(
@@ -751,6 +761,7 @@ object RoundChoiceListOverlay {
         var childLayoutListener: View.OnLayoutChangeListener? = null
         var refreshTask: Runnable? = null
         var refreshPending = false
+        var bottomFadePx = 0
     }
 
     /** 设置、菜单、推荐、翻页详情共用同一套窗口避让、首末留白和刷新圈定位。 */
@@ -828,7 +839,9 @@ object RoundChoiceListOverlay {
         val edges = state.viewport.sync(
             state.activity, state.parent, state.top, state.recyclerView, state.swipe, behindTitle = state.listEffect
         )
+        state.bottomFadePx = edges.bottomFade
         state.fadeController?.updateHeights(edges.topFade, edges.bottomFade)
+        updateListFadeFactors(state)
     }
 
     private fun syncScrollPaddingAndScrim(state: ScrollState) {
@@ -837,7 +850,93 @@ object RoundChoiceListOverlay {
             state.activity, state.parent, state.top, state.scrollView,
             horizontalInsetRatio = state.horizontalInsetRatio, behindTitle = state.listEffect
         )
+        state.bottomFadePx = edges.bottomFade
         state.fadeController?.updateHeights(edges.topFade, edges.bottomFade)
+        updateScrollFadeFactors(state)
+    }
+
+    internal fun verticalScrollOffset(view: ViewGroup): Int = when (view) {
+        is RecyclerView -> view.computeVerticalScrollOffset().coerceAtLeast(0)
+        is ScrollView, is androidx.core.widget.NestedScrollView -> view.scrollY.coerceAtLeast(0)
+        else -> 0
+    }
+
+    /**
+     * 精确计算容器底部剩余可滚距离（px）：
+     * 对正向 `LinearLayoutManager` 优先用真实末项底边判断，避免变高卡片下 `computeVerticalScrollRange()`
+     * 估算偏小导致底边压着内容时底部渐隐提前消失；其余容器回退标准公式。
+     */
+    internal fun verticalScrollRemaining(view: ViewGroup, offset: Int): Int = when (view) {
+        is RecyclerView -> {
+            val lm = view.layoutManager
+            val count = lm?.itemCount ?: 0
+            if (count == 0) {
+                0
+            } else if (lm is androidx.recyclerview.widget.LinearLayoutManager && !lm.reverseLayout) {
+                val lastPos = lm.findLastVisibleItemPosition()
+                if (lastPos == RecyclerView.NO_POSITION) {
+                    0
+                } else if (lastPos < count - 1) {
+                    Int.MAX_VALUE
+                } else {
+                    val lastChild = lm.findViewByPosition(lastPos)
+                    if (lastChild == null) {
+                        0
+                    } else {
+                        val mb = (lastChild.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
+                        val viewportBottom = view.height - view.paddingBottom
+                        (lastChild.bottom + mb - viewportBottom).coerceAtLeast(0)
+                    }
+                }
+            } else {
+                val extent = view.computeVerticalScrollExtent()
+                val range = view.computeVerticalScrollRange()
+                (range - extent - offset).coerceAtLeast(0)
+            }
+        }
+        is ScrollView, is androidx.core.widget.NestedScrollView -> {
+            val child = view.getChildAt(0) ?: return 0
+            val range = child.height + view.paddingTop + view.paddingBottom
+            (range - view.height - offset).coerceAtLeast(0)
+        }
+        else -> 0
+    }
+
+    private fun updateListFadeFactors(state: ListState) {
+        val controller = state.fadeController ?: return
+        val rv = state.recyclerView
+        val offset = verticalScrollOffset(rv)
+        val remaining = verticalScrollRemaining(rv, offset)
+        // 只有可滚动列表才绘制渐隐；不可滚动时上下全部清零。
+        if (offset <= 0 && remaining <= 0) {
+            controller.updateFactors(0f, 0f)
+            return
+        }
+        val bottomFactor = if (state.bottomFadePx > 0) {
+            val ramp = RoundListEffectMath.scrollFadeRampPx(state.bottomFadePx, rv.resources.displayMetrics.density)
+            RoundChoiceListMath.scrollFadeFactor(remaining, ramp)
+        } else {
+            0f
+        }
+        controller.updateFactors(1f, bottomFactor)
+    }
+
+    private fun updateScrollFadeFactors(state: ScrollState) {
+        val controller = state.fadeController ?: return
+        val sv = state.scrollView
+        val offset = verticalScrollOffset(sv)
+        val remaining = verticalScrollRemaining(sv, offset)
+        if (offset <= 0 && remaining <= 0) {
+            controller.updateFactors(0f, 0f)
+            return
+        }
+        val bottomFactor = if (state.bottomFadePx > 0) {
+            val ramp = RoundListEffectMath.scrollFadeRampPx(state.bottomFadePx, sv.resources.displayMetrics.density)
+            RoundChoiceListMath.scrollFadeFactor(remaining, ramp)
+        } else {
+            0f
+        }
+        controller.updateFactors(1f, bottomFactor)
     }
 
     /** 按条目离屏幕圆心距离做等比缩放与淡出，并用 RowSpacing 闭合行距。 */
@@ -940,9 +1039,6 @@ object RoundChoiceListOverlay {
         if (row.alpha != 1f) row.alpha = 1f
     }
 
-    private fun withAlpha(color: Int, alpha: Int): Int =
-        (color and 0x00FFFFFF) or ((alpha and 0xFF) shl 24)
-
     /**
      * 壁纸/光晕/液态玻璃模式下的透明渐隐容器：
      * 只对内部滚动内容执行 `saveLayer` + `DST_OUT` 顶部/底部渐变擦除，不触碰窗口背景与固定顶栏。
@@ -951,6 +1047,8 @@ object RoundChoiceListOverlay {
         private val mask = EdgeMask()
         private var topFade = 0
         private var bottomFade = 0
+        private var topFactor = 1f
+        private var bottomFactor = 1f
 
         override fun updateHeights(topHeightPx: Int, bottomHeightPx: Int) {
             if (topFade == topHeightPx && bottomFade == bottomHeightPx) return
@@ -959,63 +1057,106 @@ object RoundChoiceListOverlay {
             invalidate()
         }
 
+        override fun updateFactors(topFactor: Float, bottomFactor: Float) {
+            val t = topFactor.coerceIn(0f, 1f)
+            val b = bottomFactor.coerceIn(0f, 1f)
+            if (kotlin.math.abs(this.topFactor - t) < 0.005f && kotlin.math.abs(this.bottomFactor - b) < 0.005f) return
+            this.topFactor = t
+            this.bottomFactor = b
+            invalidate()
+        }
+
         override fun dispatchDraw(canvas: Canvas) {
-            mask.update(height, topFade, bottomFade)
-            mask.draw(canvas, width, 0) { super.dispatchDraw(canvas) }
+            mask.update(height, topFade, bottomFade, solidBgColor = null)
+            mask.draw(canvas, width, 0, topFactor, bottomFactor) { super.dispatchDraw(canvas) }
         }
     }
 
-    /** 设置页和普通列表共用同一条透明度曲线。坐标随视口固定，不跟随正文滚动。 */
+    /**
+     * 设置页和普通列表共用的平滑渐隐内核（7 停靠点 smoothstep，零折角、底边柔和收口）。
+     * - `solidBgColor != null`：纯色无壁纸模式，直接在内容之上叠主题底色渐变（零 `saveLayer` 开销）；
+     * - `solidBgColor == null`：壁纸/光晕/玻璃/自定义卡片背景模式，走 `saveLayer` + `DST_OUT` 透明擦除。
+     * 坐标随视口固定，不跟随正文滚动。
+     */
     internal class EdgeMask {
-        private var height = 0
+        internal var height = 0
         private val dstOut = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-        private val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = dstOut }
-        private val bottomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = dstOut }
-        private var topHeightPx = 0
-        private var bottomHeightPx = 0
+        internal val topPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        internal val bottomPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        internal var topHeightPx = 0
+        internal var bottomHeightPx = 0
+        internal var solidBgColor: Int? = null
+        private var initialized = false
 
-        fun update(height: Int, topHeightPx: Int, bottomHeightPx: Int) {
-            if (this.height == height && this.topHeightPx == topHeightPx && this.bottomHeightPx == bottomHeightPx) return
+        fun update(height: Int, topHeightPx: Int, bottomHeightPx: Int, solidBgColor: Int? = null) {
+            if (initialized &&
+                this.height == height &&
+                this.topHeightPx == topHeightPx &&
+                this.bottomHeightPx == bottomHeightPx &&
+                this.solidBgColor == solidBgColor
+            ) return
+            initialized = true
             this.height = height
             this.topHeightPx = topHeightPx
             this.bottomHeightPx = bottomHeightPx
+            this.solidBgColor = solidBgColor
             rebuildShaders()
         }
 
         private fun rebuildShaders() {
             if (height <= 0) return
+            val mode = if (solidBgColor == null) dstOut else null
+            val rgb = solidBgColor ?: 0
+            topPaint.xfermode = mode
+            bottomPaint.xfermode = mode
             if (topHeightPx > 0) {
                 topPaint.shader = LinearGradient(
                     0f, 0f, 0f, topHeightPx.toFloat(),
-                    intArrayOf(
-                        0xFF000000.toInt(),
-                        0xB3000000.toInt(),
-                        0x00000000
-                    ),
-                    floatArrayOf(0f, 0.58f, 1f),
+                    RoundChoiceListMath.buildFadeColors(rgb, RoundChoiceListMath.TOP_FADE_MAX_ALPHA, fromEdge = true),
+                    RoundChoiceListMath.FADE_STOP_POSITIONS,
                     Shader.TileMode.CLAMP
                 )
             }
             if (bottomHeightPx > 0) {
                 bottomPaint.shader = LinearGradient(
                     0f, (height - bottomHeightPx).toFloat(), 0f, height.toFloat(),
-                    intArrayOf(
-                        0x00000000,
-                        0x7A000000
-                    ),
-                    null,
+                    RoundChoiceListMath.buildFadeColors(rgb, RoundChoiceListMath.BOTTOM_FADE_MAX_ALPHA, fromEdge = false),
+                    RoundChoiceListMath.FADE_STOP_POSITIONS,
                     Shader.TileMode.CLAMP
                 )
             }
         }
 
-        inline fun draw(canvas: Canvas, width: Int, scrollY: Int, content: () -> Unit) {
-            if (width <= 0 || height <= 0 || (topHeightPx <= 0 && bottomHeightPx <= 0)) {
+        inline fun draw(
+            canvas: Canvas,
+            width: Int,
+            scrollY: Int,
+            topFactor: Float = 1f,
+            bottomFactor: Float = 1f,
+            content: () -> Unit
+        ) {
+            val topAlpha = if (topHeightPx > 0) (topFactor.coerceIn(0f, 1f) * 255f + 0.5f).toInt() else 0
+            val bottomAlpha = if (bottomHeightPx > 0) (bottomFactor.coerceIn(0f, 1f) * 255f + 0.5f).toInt() else 0
+            if (width <= 0 || height <= 0 || (topAlpha <= 0 && bottomAlpha <= 0)) {
                 content()
                 return
             }
             val y = scrollY.toFloat()
             val right = width.toFloat()
+            topPaint.alpha = topAlpha
+            bottomPaint.alpha = bottomAlpha
+            if (solidBgColor != null) {
+                // 纯色模式：不建离屏层，直接在内容上方叠底色柔雾（与设置页完全同源）。
+                content()
+                val save = canvas.save()
+                canvas.translate(0f, y)
+                if (topAlpha > 0) canvas.drawRect(0f, 0f, right, topHeightPx.toFloat(), topPaint)
+                if (bottomAlpha > 0) {
+                    canvas.drawRect(0f, (height - bottomHeightPx).toFloat(), right, height.toFloat(), bottomPaint)
+                }
+                canvas.restoreToCount(save)
+                return
+            }
             val save = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 canvas.saveLayer(0f, y, right, y + height, null)
             } else {
@@ -1025,8 +1166,8 @@ object RoundChoiceListOverlay {
             }
             content()
             canvas.translate(0f, y)
-            if (topHeightPx > 0) canvas.drawRect(0f, 0f, right, topHeightPx.toFloat(), topPaint)
-            if (bottomHeightPx > 0) {
+            if (topAlpha > 0) canvas.drawRect(0f, 0f, right, topHeightPx.toFloat(), topPaint)
+            if (bottomAlpha > 0) {
                 canvas.drawRect(0f, (height - bottomHeightPx).toFloat(), right, height.toFloat(), bottomPaint)
             }
             canvas.restoreToCount(save)
@@ -1039,6 +1180,8 @@ object RoundChoiceListOverlay {
         private val bottomPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var topHeightPx = 0
         private var bottomHeightPx = 0
+        private var topFactor = 1f
+        private var bottomFactor = 1f
         private var lastBg = 0
         private var lastW = 0
         private var lastH = 0
@@ -1057,6 +1200,15 @@ object RoundChoiceListOverlay {
             invalidate()
         }
 
+        override fun updateFactors(topFactor: Float, bottomFactor: Float) {
+            val t = topFactor.coerceIn(0f, 1f)
+            val b = bottomFactor.coerceIn(0f, 1f)
+            if (kotlin.math.abs(this.topFactor - t) < 0.005f && kotlin.math.abs(this.bottomFactor - b) < 0.005f) return
+            this.topFactor = t
+            this.bottomFactor = b
+            invalidate()
+        }
+
         private fun rebuildShaders() {
             if (height <= 0 || width <= 0) return
             val bg = ColorScheme.BACKGROUND
@@ -1066,23 +1218,16 @@ object RoundChoiceListOverlay {
             if (topHeightPx > 0) {
                 topPaint.shader = LinearGradient(
                     0f, 0f, 0f, topHeightPx.toFloat(),
-                    intArrayOf(
-                        withAlpha(bg, 0xEB),
-                        withAlpha(bg, 0x8F),
-                        withAlpha(bg, 0x00)
-                    ),
-                    floatArrayOf(0f, 0.58f, 1f),
+                    RoundChoiceListMath.buildFadeColors(bg, RoundChoiceListMath.TOP_FADE_MAX_ALPHA, fromEdge = true),
+                    RoundChoiceListMath.FADE_STOP_POSITIONS,
                     Shader.TileMode.CLAMP
                 )
             }
             if (bottomHeightPx > 0) {
                 bottomPaint.shader = LinearGradient(
                     0f, (height - bottomHeightPx).toFloat(), 0f, height.toFloat(),
-                    intArrayOf(
-                        withAlpha(bg, 0x00),
-                        withAlpha(bg, 0x5C)
-                    ),
-                    null,
+                    RoundChoiceListMath.buildFadeColors(bg, RoundChoiceListMath.BOTTOM_FADE_MAX_ALPHA, fromEdge = false),
+                    RoundChoiceListMath.FADE_STOP_POSITIONS,
                     Shader.TileMode.CLAMP
                 )
             }
@@ -1098,10 +1243,14 @@ object RoundChoiceListOverlay {
             if (lastBg != ColorScheme.BACKGROUND || lastW != width || lastH != height) {
                 rebuildShaders()
             }
-            if (topHeightPx > 0) {
+            val topAlpha = if (topHeightPx > 0) (topFactor * 255f + 0.5f).toInt() else 0
+            val bottomAlpha = if (bottomHeightPx > 0) (bottomFactor * 255f + 0.5f).toInt() else 0
+            if (topAlpha > 0) {
+                topPaint.alpha = topAlpha
                 canvas.drawRect(0f, 0f, width.toFloat(), topHeightPx.toFloat(), topPaint)
             }
-            if (bottomHeightPx > 0) {
+            if (bottomAlpha > 0) {
+                bottomPaint.alpha = bottomAlpha
                 canvas.drawRect(
                     0f, (height - bottomHeightPx).toFloat(),
                     width.toFloat(), height.toFloat(), bottomPaint

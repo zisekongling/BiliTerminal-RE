@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.ui.widget
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.util.AttributeSet
 import android.view.View
@@ -13,7 +14,9 @@ import android.widget.ScrollView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListEffectMath
+import com.RobinNotBad.BiliClient.util.view.RoundChoiceListMath
 
 /** 连同视图自身背景层（含液态玻璃面板）一并按视口渐隐，固定栏、下拉刷新指示器和窗口壁纸位于外层不参与合成。 */
 internal interface RoundEdgeHost {
@@ -66,34 +69,105 @@ open class RoundRecyclerView @JvmOverloads constructor(
 
 /** 按设置页的尺寸扩展滚动区域，不拆卸已挂载的翻页容器，也不移动固定底栏。 */
 class RoundEdges internal constructor(view: View, private val listEffect: Boolean) {
-    private val mask = if (listEffect) RoundChoiceListOverlay.EdgeMask() else null
+    internal val mask = if (listEffect) RoundChoiceListOverlay.EdgeMask() else null
     private val viewport = RoundChoiceListOverlay.Viewport(view.paddingTop, view.paddingBottom)
     internal var hasArcScrollbar = false
         private set
-    private var fullPage = false
+    internal var fullPage = false
     private var clipCleared = false
     private var lockedNoExpand = false
-    private var topFade = 0
-    private var bottomFade = 0
+    internal var topFade = 0
+    internal var bottomFade = 0
+    internal var hasBottomChrome = false
 
     internal inline fun draw(view: ViewGroup, canvas: Canvas, content: () -> Unit) {
         val mask = mask ?: return content()
-        // 固定页签和弹层只在还能滚动的一侧渐隐，首末项仍能完整露出。
+        val density = view.resources.displayMetrics.density
+        val offset = RoundChoiceListOverlay.verticalScrollOffset(view)
+        val remaining = RoundChoiceListOverlay.verticalScrollRemaining(view, offset)
+        // 只有可滚动列表才绘制渐隐；内容不足一屏、不可滚动时不蒙雾。
+        if (offset <= 0 && remaining <= 0) return content()
+
+        val blockBottomFade = hasBottomChrome ||
+            RoundChoiceListOverlay.hasFloatingBottomOverlay(view) ||
+            hasVisibleBottomSibling(view)
+
         val top: Int
         val bottom: Int
+        val topFactor: Float
+        val bottomFactor: Float
         if (!fullPage) {
-            val length = minOf(view.height / 8, (16f * view.resources.displayMetrics.density + .5f).toInt())
+            val length = RoundListEffectMath.nonFullPageFadeLength(view.height, density)
             val covered = (view as? RoundRecyclerView)?.searchFadeHeight ?: 0
-            top = if (view.canScrollVertically(-1)) maxOf(length, covered) else 0
-            bottom = if (view.canScrollVertically(1)) length else 0
+            val ramp = RoundListEffectMath.scrollFadeRampPx(length, density)
+            top = maxOf(length, covered)
+            bottom = if (blockBottomFade) 0 else length
+            // 随滚动距离平滑渐入渐出，彻底消灭滑离顶/底 1px 时遮罩瞬间弹出。
+            topFactor = RoundChoiceListMath.scrollFadeFactor(offset, ramp)
+            bottomFactor = if (bottom > 0) RoundChoiceListMath.scrollFadeFactor(remaining, ramp) else 0f
         } else {
             top = topFade
-            bottom = bottomFade
+            bottom = if (blockBottomFade) 0 else bottomFade
+            // 满圆整页顶部常驻柔和护字带（同设置页）；底部仅在无底栏且下方仍有内容时缓入。
+            topFactor = if (top > 0) 1f else 0f
+            bottomFactor = if (bottom > 0) {
+                RoundChoiceListMath.scrollFadeFactor(
+                    remaining,
+                    RoundListEffectMath.scrollFadeRampPx(bottom, density)
+                )
+            } else {
+                0f
+            }
         }
-        if (top == 0 && bottom == 0) return content()
+        if ((top <= 0 || topFactor <= 0f) && (bottom <= 0 || bottomFactor <= 0f)) return content()
+
+        val solidBgColor = if (!ColorScheme.hasWindowBackdrop() && isSolidBackgroundChain(view, ColorScheme.BACKGROUND)) {
+            ColorScheme.BACKGROUND
+        } else {
+            null
+        }
         // 每次绘制按当前真实高度更新遮罩，避免 expand 后首次重绘沿用旧高度导致底部裁切或错位。
-        mask.update(view.height, top, bottom)
-        mask.draw(canvas, view.width, view.scrollY, content)
+        mask.update(view.height, top, bottom, solidBgColor)
+        mask.draw(canvas, view.width, view.scrollY, topFactor, bottomFactor, content)
+    }
+
+    /** 兜底识别未走 RelativeLayout sync() 的纵向容器下方固定操作栏（如听歌队列管理条）。 */
+    internal fun hasVisibleBottomSibling(view: ViewGroup): Boolean {
+        val parent = view.parent as? LinearLayout ?: return false
+        if (parent.orientation != LinearLayout.VERTICAL) return false
+        var passed = false
+        for (i in 0 until parent.childCount) {
+            val child = parent.getChildAt(i)
+            if (child === view) {
+                passed = true
+                continue
+            }
+            if (passed && child.visibility == View.VISIBLE && child.height > 0 && child.id != R.id.loadMoreTip) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * 判断滚动视图及祖先容器（不含 DecorView）是否全为透明或与窗口背景同色的纯色。
+     * 卡片弹层（如 cardPanel / history_panel / suggestions_panel）带自定义底色时返回 false，
+     * 自动回退 DST_OUT 透明擦除，绝不在异色面板上盖出雾带。
+     */
+    internal fun isSolidBackgroundChain(view: ViewGroup, windowBg: Int): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current.id == android.R.id.content) break
+            val bg = current.background
+            if (bg != null) {
+                if (bg !is ColorDrawable) return false
+                val c = bg.color
+                val alpha = (c ushr 24) and 0xFF
+                if (alpha != 0 && c != windowBg) return false
+            }
+            current = current.parent as? View
+        }
+        return true
     }
 
     internal fun sync(activity: Activity, view: ViewGroup) {
@@ -149,6 +223,7 @@ class RoundEdges internal constructor(view: View, private val listEffect: Boolea
         fullPage = expand
         topFade = spec.topFade
         bottomFade = spec.bottomFade
+        hasBottomChrome = spec.bottomFade == 0
         RoundChoiceListOverlay.syncRoundEdgeScrollbar(activity, view, root)
         hasArcScrollbar = true
     }
