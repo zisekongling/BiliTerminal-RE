@@ -924,6 +924,8 @@ internal fun PlayerActivity.playUrlOnUi(
     }
     val oldPlayer = ijkPlayer
     ijkPlayer = null
+    // 播放器换代：旧代际的掉面票据作废，避免旧恢复作用于新实例（反馈 #751）。
+    surfaceLossTicket = null
     vodRouting.invalidate()
     vodRouting.detach()
     vodRouting.route = route

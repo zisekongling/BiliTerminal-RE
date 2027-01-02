@@ -12,6 +12,13 @@
 
 ## 1. 当前版本状态
 
+- **27.01.02 反馈 #751：遮盖息屏后亮屏花屏——Surface 恢复票据与 DASH 兼容窗口重挂恢复（L0 待 CI，L2 待真机人工）**：
+  - **现象与定位**：OPPO Watch X（OWW231，26.12.14，无日志）遮盖息屏后马上亮屏出现 2~3 秒花屏；该版本默认后台播放/自动听视频均关，`onPause` 走 PAUSE 分支保留旧 IJK 实例；`onResume`（`RESUME_VOD`，先于 `surfaceCreated`）允许 Surface 未挂回就 `start()`，随后 `onSurfaceReattached` 才对旧解码器 `attachSurface(new)` + `seekTo(video_now)`。HEAD 上 `SEEK_CURRENT` 对 `usesDashWindow`（32 位进程兼容 HLS 窗口）跳过 seek 且无后续——该路线 `currentPosition` 是窗口内相对位置，不能拿全局 `video_now` 直接 `seekTo`（`seekToVideo` 的既有分流：窗口走 `restartDashWindow`，非窗口才 `seekTo`）。
+  - **改法（按维护者评审口径）**：主线继续允许 Surface 未挂回就 `start()`，不加等待闸门/黑遮罩/固定 2 秒重建；新增播放器代际 + Surface 代际与「真实掉面」票据：`PlayerSurfaceBinder` 记录 `surfaceGeneration` / `lossGeneration` / attach 快照，`onSurfaceLost` 且当前代际挂过 Surface 时生成 `SurfaceLossTicket`（`release()` 清理不算掉面）；`onSurfaceReattached` 由新增纯策略 `SurfaceLossRecoveryPolicy` 消费——仅「代际一致 + 窗口路线 + 新 Surface 真正可用」时调既有 `restartDashWindow(video_now, play = isPlaying || ticket.play)` 重开窗口；暂停态（无起播意图）不重建窗口，沿用既有 `REPAINT_PAUSED` 补绘（重建会让 `onPrepared` 后停在黑帧）；其余（非窗口路线、直播、听视频、报错、播完、换代）丢弃或保留票据；`playUrlOnUi` / `onDestroy` 换代即作废票据。
+  - **机理说明（待真机确认）**：随包 IJK 库在 `setDisplay(new)` 换 Surface 时置 `surface_need_reconfigure` 并由 MediaCodec 管线重配（26.12.14 与 HEAD 的 ARM64 库符号/逻辑一致，blob 不同；仅核了 arm64），换面重配后参考帧丢失、等下一个 IDR 与「2~3 秒恢复」量级吻合；原反馈无日志，花屏根因仍需真机录屏/日志确证，本修复先补齐代码侧已证实的窗口恢复空洞。
+  - **单测**：新增 `SurfaceLossRecoveryPolicyTest`（11 例：窗口路线返回 `RESTART_DASH_WINDOW` 而非 `SEEK_CURRENT`、换代丢票、非真实掉面/非窗口/直播/听视频/报错/播完丢弃、Surface 未可用 HOLD、票据字段）。
+  - **未验证（L2，交人工）**：真机（优先 32 位 `兼容=true` 场景）遮盖息屏→亮屏：日志应只见一次 `DASH 定位` 窗口重建、无全局 `seekTo`、首次/重复 `onSurfaceReattached` 不重建；花屏是否消失以录屏为准；非窗口路线若仍见瞬时脏帧再单独评估。
+
 - **反馈 #782 候选修复：用户主页首屏并发与可选公告拖垮动态页（L0 部分通过，L2 待真机人工）**：
   - **根因链**：`UserInfoActivity` 用 `offscreenPageLimit = fragmentList.size` 预建全部五个页签，各页签创建后立即发首屏请求；动态页自己又会依次请求资料卡、空间公告、空间资料和空间动态。空间公告只是附加文字，失败却会中断 `getUserInfo`，导致动态列表请求尚未发出就进入 `loadFail(e)`；`IOException` 被统一显示成「网络错误」。与此同时，其它预加载页签的失败也会通过全局提示冒到正在看的动态页上；匿名抽查公开接口显示 UP 主与多位评论者的公告、空间动态接口本身都能正常返回，代码也没有按搜索来源或评论者身份分流。
   - **改法**：纳入 PR #263 的公告容错（公告超时、IO、坏 JSON 只省略公告；主资料卡与动态失败仍照常上报）；新增 `ProfileLoadGate` 与 `UserProfileListFragment`，五个主页页签只在首次真正可见时放行首屏请求，切走再切回不自动重拉、下拉刷新不变；列表基类拆出 `announceLoadFailure`，隐藏或已划走的页签不再弹全局错误提示。

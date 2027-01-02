@@ -273,6 +273,8 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
     saveLocalProgressNow("销毁兜底")
     savePlaySessionNow("销毁兜底")
     destroyed = true
+    // 页面销毁：掉面票据随播放器代际一起作废（反馈 #751）。
+    surfaceLossTicket = null
     runCatching { speakerWarnDialog?.dismiss() }
     speakerWarnDialog = null
     awaitingSpeakerConfirm = false

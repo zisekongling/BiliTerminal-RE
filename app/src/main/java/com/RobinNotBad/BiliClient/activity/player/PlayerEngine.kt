@@ -86,7 +86,7 @@ internal fun PlayerActivity.createIjkPlayerOrBail(): IjkMediaPlayer? {
         return null
     }
     return try {
-        IjkMediaPlayer()
+        IjkMediaPlayer().also { playerGeneration++ }
     } catch (t: Throwable) {
         // 库加载成功、但构造内部（initNativeOnce 等）仍抛 Throwable：按"不可用"处理
         IjkNativeLibs.reportCreateFailure(this, t)
@@ -261,6 +261,8 @@ internal fun PlayerActivity.setDisplay() {
 /** 把 IjkMediaPlayer 挂到当前 surface 上（SurfaceView 与 TextureView 两种模式）。 */
 internal fun PlayerActivity.attachSurface(target: SurfaceTarget) {
     val player = ijkPlayer ?: return
+    // 记录「这块 Surface 挂给了哪个播放器代际」：真实掉面票据只在代际匹配时才允许消费（反馈 #751）。
+    surfaceBinder?.noteAttached(playerGeneration)
     when (target) {
         is SurfaceTarget.Holder -> {
             Logu.v("surface", "挂载 SurfaceHolder")
