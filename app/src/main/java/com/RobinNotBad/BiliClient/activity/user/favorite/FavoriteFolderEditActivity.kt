@@ -15,21 +15,26 @@ import android.widget.TextView
 
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.adapter.video.VideoBatchDialog
 import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FavoriteFolderCachePolicy
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 
 import com.google.android.material.card.MaterialCardView
 
+import java.util.concurrent.atomic.AtomicBoolean
+
 /**
  * 收藏夹管理页（长按收藏夹卡进入）。
  *
  * 页面分三块，默认收藏夹只留中间那块：
  * 1. 信息编辑（名称/简介/隐私 + 保存）——默认收藏夹不能改，整块隐藏；
- * 2. 内容管理（批量删除内容 / 清空失效内容）——与改名无关，默认收藏夹同样可用；
+ * 2. 内容管理（缓存全部视频 / 批量删除内容 / 清空失效内容）——与改名无关，默认收藏夹同样可用；
  * 3. 危险操作（删除收藏夹）——默认收藏夹不能删，整块隐藏。
  *
  * 标题/简介/隐私一律以 `x/v3/fav/folder/info` 为准：列表接口不下发简介与隐私，
@@ -51,6 +56,9 @@ class FavoriteFolderEditActivity : BaseActivity() {
     /** 清空失效内容的请求是否在飞：避免连点发多个请求 */
     private var cleaning = false
 
+    /** 「缓存全部」从取 id 到确认框弹出的过程 guard：避免连点叠多个对话框 */
+    private var cachingAll = false
+
     private lateinit var editTitle: EditText
     private lateinit var editIntro: EditText
     private lateinit var radioGroup: RadioGroup
@@ -66,6 +74,7 @@ class FavoriteFolderEditActivity : BaseActivity() {
     private lateinit var hintDefault: TextView
     private lateinit var btnBatchDelete: MaterialCardView
     private lateinit var btnCleanInvalid: MaterialCardView
+    private lateinit var btnCacheAll: MaterialCardView
     private var deleteClickCount = 0
 
     @SuppressLint("MissingInflatedId")
@@ -93,6 +102,7 @@ class FavoriteFolderEditActivity : BaseActivity() {
         hintDefault = findViewById(R.id.hintDefault)
         btnBatchDelete = findViewById(R.id.btnBatchDelete)
         btnCleanInvalid = findViewById(R.id.btnCleanInvalid)
+        btnCacheAll = findViewById(R.id.btnCacheAll)
 
         // 列表已有的标题先占位；标题/简介/隐私等 folder/info 回来后再以服务端值回填
         if (!originalTitle.isNullOrEmpty()) {
@@ -114,11 +124,12 @@ class FavoriteFolderEditActivity : BaseActivity() {
     }
 
     /**
-     * 内容管理入口：批量删除内容 / 清空失效内容。
+     * 内容管理入口：缓存全部视频 / 批量删除内容 / 清空失效内容。
      *
-     * 这两件事只认 media_id，与能否改名/删除无关，所以默认收藏夹也能用。
+     * 这三件事只认 media_id，与能否改名/删除无关，所以默认收藏夹也能用。
      */
     private fun setupContentManagement() {
+        btnCacheAll.setOnClickListener { confirmCacheAll() }
         // 批量删除依赖夹内多选；没有可选私有功能时整颗入口不出现，避免点进去是个不能勾选的页面
         if (OptionalFeatures.favoriteSelectionAvailable()) {
             btnBatchDelete.setOnClickListener { openContentManager() }
@@ -126,6 +137,67 @@ class FavoriteFolderEditActivity : BaseActivity() {
             btnBatchDelete.visibility = View.GONE
         }
         btnCleanInvalid.setOnClickListener { confirmCleanInvalid() }
+    }
+
+    /**
+     * 缓存整个收藏夹：走 `x/v3/fav/resource/ids` **全量 id**（一次请求、不分页），
+     * 与夹内多选的下载互补——多选下载只认已加载进列表的内容（列表每页固定 20 条），
+     * 没翻到的视频永远进不了多选集合；这里不依赖列表加载进度。
+     *
+     * 逐条取视频详情、入队与汇总复用 [VideoBatchDialog] 的既有链路（防重、进度、
+     * 风控错误码中断、账号变更守卫都在那边），这里只负责取 id、过滤与差额说明。
+     */
+    private fun confirmCacheAll() {
+        if (mediaId <= 0) {
+            MsgUtil.showMsg(getString(R.string.uitext_favoritefolderlistactivity_001))
+            return
+        }
+        if (cachingAll) return
+        val accountGen = NetWorkUtil.getAccountGeneration()
+        val ownerMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+        val cancelled = AtomicBoolean()
+        val loading = TerminalDialog.progress(
+            this,
+            getString(R.string.batch_video_download_all),
+            getString(R.string.batch_video_loading)
+        ) { cancelled.set(true) }
+        loading.show()
+        cachingAll = true
+        CenterThreadPool.run {
+            val page: FavoriteApi.FavIdPage? = try {
+                FavoriteApi.getFolderAllIds(mediaId)
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                cachingAll = false
+                if (isFinishing || isDestroyed) {
+                    runCatching { loading.dismiss() }
+                    return@runOnUiThread
+                }
+                runCatching { loading.dismiss() }
+                if (cancelled.get()) return@runOnUiThread
+                if (accountGen != NetWorkUtil.getAccountGeneration() ||
+                    ownerMid != SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+                ) {
+                    MsgUtil.showMsg(getString(R.string.batch_video_account))
+                    return@runOnUiThread
+                }
+                if (page == null || page.code != 0) {
+                    MsgUtil.showMsg(getString(R.string.batch_video_folder_failed))
+                    return@runOnUiThread
+                }
+                val plan = FavoriteFolderCachePolicy.plan(page.ids)
+                if (plan.videoAids.isEmpty()) {
+                    MsgUtil.showMsg(getString(R.string.batch_video_folder_empty))
+                    return@runOnUiThread
+                }
+                val note = if (plan.skippedNonVideo > 0) {
+                    getString(R.string.batch_video_folder_skip, plan.skippedNonVideo)
+                } else ""
+                VideoBatchDialog(this).chooseDownload(plan.videoAids, note)
+            }
+        }
     }
 
     /** 进夹内内容页，并直接进入多选态（selectMode extra 由 FavoriteVideoListActivity 读取） */
