@@ -190,70 +190,44 @@ class DashSlowOriginTest {
         }
     }
 
-    @Test fun realBackupResumesAtExactOffsetAfterSlowWindows() {
-        Origin("primary.invalid", "slow").use { o -> Origin("backup.invalid", "fast").use { b ->
-            assertArrayEquals(o.data, readThrough(o, b.url))
-            assertTrue(b.ranges.any { it.first > 0 && it.last == o.data.lastIndex })
-            assertTrue(DashPlaybackProxy.isBlacklisted(o.name))
+    @Test fun slowHealthyPrimaryNeverContactsFastBackup() {
+        Origin("primary.invalid", "slow").use { p -> Origin("backup.invalid", "fast").use { b ->
+            assertArrayEquals(p.data, readThrough(p, b.url))
+            assertTrue(b.ranges.isEmpty())
+            assertFalse(DashPlaybackProxy.isBlacklisted(p.name))
         } }
     }
 
-    @Test fun fortyKiBStreamCanSwitchToDelayed256KiBMirror() {
+    @Test fun fortyKiBHealthyStreamIsNotInterruptedBySpeculativeMirror() {
         Origin("forty.invalid", "forty", 128 * 1024).use { p ->
             Origin("delayed.invalid", "delayedFast", p.data.size).use { b ->
                 assertArrayEquals(p.data, readThrough(p, b.url))
-                assertEquals(1, b.ranges.count { it.first > 0 })
-                assertTrue(DashPlaybackProxy.isBlacklisted(p.name))
+                assertTrue(b.ranges.isEmpty())
+                assertFalse(DashPlaybackProxy.isBlacklisted(p.name))
             }
         }
     }
 
-    @Test fun failedProbeCanRecoverWithoutReopeningPrimary() {
-        Origin("retry-main.invalid", "forty", 192 * 1024).use { p ->
-            Origin("recover.invalid", "recover", p.data.size).use { b ->
-                assertArrayEquals(p.data, readThrough(p, b.url))
-                val offsets = b.ranges.filter { it.first > 0 }.map { it.first }
-                assertEquals(2, offsets.size)
-                assertTrue(offsets.last() - offsets.first() >= 64 * 1024)
-                assertFalse(p.ranges.any { it.first > 0 })
-                assertTrue(DashPlaybackProxy.isBlacklisted(p.name))
-            }
-        }
-    }
-
-    @Test fun longStreamRechecksAfterSwitchCooldown() {
-        Origin("cool-main.invalid", "forty", 192 * 1024).use { p ->
-            Origin("cool-mid.invalid", "probeFastThenSlow", p.data.size).use { mid ->
-                Origin("cool-last.invalid", "fast", p.data.size).use { b ->
+    @Test fun longHealthyStreamNeverOpensAnyRemainingCandidates() {
+        Origin("long-main.invalid", "forty", 192 * 1024).use { p ->
+            Origin("long-mid.invalid", "probeFastThenSlow", p.data.size).use { mid ->
+                Origin("long-last.invalid", "fast", p.data.size).use { b ->
                     assertArrayEquals(p.data, readThrough(p, mid.url, b.url))
-                    assertTrue(DashPlaybackProxy.isBlacklisted(mid.name))
-                    assertEquals(1, b.ranges.count { it.first > 0 })
+                    assertTrue(mid.ranges.isEmpty())
+                    assertTrue(b.ranges.isEmpty())
                 }
             }
         }
     }
 
-    @Test fun cooldownSkipsBackupProbing() {
-        // 首次切到 backup1（探针快、随后降速）后进入 3s 冷却期，backup2 不应被非零偏移探测
-        Origin("primary-cd.invalid", "slow", size = 65536).use { o ->
-            Origin("backup1-cd.invalid", "probeFastThenSlow", size = 65536).use { b1 ->
-                Origin("backup2-cd.invalid", "fast", size = 65536).use { b2 ->
-                    assertArrayEquals(o.data, readThrough(o, b1.url, b2.url))
-                    assertTrue(b1.ranges.any { it.first > 0 && it.last == o.data.lastIndex })
-                    assertFalse("冷却期内不应再探测备线", b2.ranges.any { it.first > 0 })
-                }
-            }
-        }
-    }
-
-    @Test fun badBackupsCannotTruncateAProgressingPrimary() {
+    @Test fun badBackupsAreNotProbedWhilePrimaryProgresses() {
         Origin("keep.invalid", "slow").use { o ->
             Origin("refuse.invalid", "refuse").use { refuse ->
                 Origin("shift.invalid", "shift").use { shift ->
                     Origin("size.invalid", "wrongSize").use { size ->
                         Origin("short.invalid", "shortSpan").use { short ->
                             assertArrayEquals(o.data, readThrough(o, refuse.url, shift.url, size.url, short.url))
-                            for (b in listOf(refuse, shift, size, short)) assertTrue(b.ranges.any { it.first > 0 })
+                            for (b in listOf(refuse, shift, size, short)) assertTrue(b.ranges.isEmpty())
                         }
                         assertFalse(o.ranges.any { it.first > 0 })
                         assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
@@ -444,10 +418,10 @@ class DashSlowOriginTest {
                 last = now
             })
             assertArrayEquals(p.data, bytes)
-            assertTrue("确实尝试备线后才有意义", b.ranges.any { it.first > 0 })
+            assertTrue("健康主线不能主动连接任何备线", b.ranges.isEmpty())
             val gapMs = TimeUnit.NANOSECONDS.toMillis(gap)
             println("已出数主线，静默备线：最大相邻交付间隔 ${gapMs}ms")
-            // 慢线正常每 85ms 送 2KiB；对比旧版会停到上游 3s 超时，留足调度余量。
+            // No speculative silent connection can delay the still-delivering primary.
             assertTrue("测速不应让仍在出数的主线停 ${gapMs}ms", gapMs < 1500)
             assertFalse(DashPlaybackProxy.isBlacklisted(p.name))
         } }
@@ -568,8 +542,8 @@ class DashSlowOriginTest {
             Origin("different-fast.invalid", "fast", 65536).use { b ->
                 b.data.fill(75)
                 val bytes = readThrough(p, b.url)
-                assertArrayEquals("不能把测速胜出但内容不一致的媒体拼进去", p.data, bytes)
-                assertTrue(b.ranges.any { it.first > 0 })
+                assertArrayEquals("健康主线不得受不同表示的备用影响", p.data, bytes)
+                assertTrue(b.ranges.isEmpty())
                 assertFalse(DashPlaybackProxy.isBlacklisted(p.name))
             }
         }

@@ -119,7 +119,8 @@ internal fun PlayerActivity.getExtras(): Boolean {
     }
     // 待解析的备用片源：地址还没来，但内容一定是在线流（不是本地文件），
     // 所以这里先按在线处理；解析成功后会补上真实 url（见 beginPendingThirdPartyResolve）
-    isOnlineVideo = waitingThirdPartySource || video_url!!.contains("http")
+    isOnlineVideo = waitingThirdPartySource || video_url!!.contains("http") ||
+        video_url == com.RobinNotBad.BiliClient.player.DashRoutingPolicy.DASH_ONLY_SOURCE
     hasDanmaku = danmaku_url.isNotEmpty()
 
     // 换源播放的第三方弹幕：弹幕文件由私有侧异步准备，这里只记参数（见 attachThirdPartyDanmaku）

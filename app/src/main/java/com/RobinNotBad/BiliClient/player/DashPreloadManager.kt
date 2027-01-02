@@ -36,7 +36,7 @@ internal object DashPreloadManager {
 
     /** 跳转页并发准备清单，点开播放时不必再等解析。 */
     fun prepare(request: DashRequest) {
-        if (request.source.aid <= 0 || request.source.cid <= 0) return
+        if (!request.speculative || request.source.aid <= 0 || request.source.cid <= 0) return
         val entry = requests.reserve(request) ?: return
         CenterThreadPool.run {
             if (!requests.owns(entry)) return@run

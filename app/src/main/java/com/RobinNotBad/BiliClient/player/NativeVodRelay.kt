@@ -10,6 +10,32 @@ internal fun nativeVodEligible(online: Boolean, live: Boolean, shortMode: Boolea
     online && !live && !shortMode && !thirdParty && !resolving && aid > 0 && cid > 0
 
 /** 普通视频保留既有的一次直连回退；听视频不使用直接读取远端的旧路径。 */
+// 只接受本次 durl 回包里、指向同一 MP4 文件的官方镜像。不把另一集、画质或独立音轨拼进来。
+internal fun trustedMuxedEndpoint(raw: String): HttpUrl? {
+    val u = HttpUrl.parse(raw) ?: return null
+    val mediaHost = u.host().endsWith(".bilivideo.com") ||
+        (u.host().endsWith(".akamaized.net") &&
+            com.RobinNotBad.BiliClient.util.NetWorkUtil.isBilibiliHost(u.host()))
+    return u.takeIf { mediaHost && it.username().isEmpty() && it.password().isEmpty() &&
+        it.fragment() == null && it.port() == if (it.isHttps) 443 else 80 }
+}
+
+internal fun muxedPlaybackMirrors(selected: String, returned: List<String>): List<String> {
+    val fallback = listOf(selected)
+    if (returned.size < 2 || returned.first() != selected) return fallback
+    val original = trustedMuxedEndpoint(selected)?.takeIf { it.encodedPath().endsWith(".mp4", true) } ?: return fallback
+    val hosts = hashSetOf(original.host())
+    val mirrors = arrayListOf(selected)
+    for (i in 1 until minOf(returned.size, 24)) {
+        val raw = returned[i]
+        val u = trustedMuxedEndpoint(raw)?.takeIf { it.encodedPath().endsWith(".mp4", true) } ?: continue
+        if (u.encodedPath() != original.encodedPath() || !hosts.add(u.host())) continue
+        mirrors.add(raw)
+        if (mirrors.size == 3) break
+    }
+    return mirrors
+}
+
 internal enum class MuxedRoute { DIRECT, RELAY_WITH_FALLBACK, RELAY_ONLY }
 internal fun muxedRoute(nativeVod: Boolean, audioOnly: Boolean, bypass: Boolean): MuxedRoute = when {
     !nativeVod -> MuxedRoute.DIRECT
