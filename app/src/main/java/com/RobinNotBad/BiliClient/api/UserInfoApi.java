@@ -32,14 +32,36 @@ import java.util.zip.GZIPInputStream;
 public class UserInfoApi {
 
     public static UserInfo getUserInfo(long mid) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/x/web-interface/card?mid=" + mid;
-        JSONObject all = NetWorkUtil.getJson(url);
+        return getUserInfo(mid,
+                id -> NetWorkUtil.getJson("https://api.bilibili.com/x/web-interface/card?mid=" + id),
+                id -> NetWorkUtil.getJson("https://api.bilibili.com/x/space/notice?mid=" + id),
+                UserInfoApi::getUserSpaceInfo);
+    }
+
+    interface ProfileRequest {
+        JSONObject read(long mid) throws IOException, JSONException;
+    }
+
+    static UserInfo getUserInfo(long mid, ProfileRequest cardRequest,
+                                ProfileRequest noticeRequest, ProfileRequest spaceRequest)
+            throws IOException, JSONException {
+        JSONObject all = cardRequest.read(mid);
         if (all.has("data") && !all.isNull("data")) {
-            JSONObject notice_all = NetWorkUtil.getJson("https://api.bilibili.com/x/space/notice?mid=" + mid);
-            String notice;
-            if (notice_all.has("data") && !notice_all.isNull("data"))
-                notice = notice_all.getString("data");
-            else notice = "";
+            // 公告只是附加文字。公告接口的网络/解析失败不能让已取得的用户资料整页失败。
+            String notice = "";
+            try {
+                JSONObject response = noticeRequest.read(mid);
+                if (response != null && response.optInt("code", -1) == 0 && response.opt("data") instanceof String) {
+                    notice = response.getString("data");
+                }
+            } catch (IOException e) {
+                if (Thread.currentThread().isInterrupted()
+                        || (e instanceof java.io.InterruptedIOException && !(e instanceof java.net.SocketTimeoutException))) {
+                    throw e;
+                }
+            } catch (JSONException ignored) {
+                // 公告响应不可解析，仅略过公告；主卡片和动态的失败仍由原入口处理。
+            }
             JSONObject data = all.getJSONObject("data");
             boolean followed = data.getBoolean("following");
             int fans = data.getInt("follower");
@@ -64,7 +86,7 @@ public class UserInfoApi {
             String userSex = "";
             String userIpLocation = "";
             try {
-                JSONObject spaceInfo = getUserSpaceInfo(mid);
+                JSONObject spaceInfo = spaceRequest.read(mid);
                 if (spaceInfo != null) {
                     if (!spaceInfo.isNull("sys_notice")) {
                         sys_notice = spaceInfo.getJSONObject("sys_notice").optString("content");
