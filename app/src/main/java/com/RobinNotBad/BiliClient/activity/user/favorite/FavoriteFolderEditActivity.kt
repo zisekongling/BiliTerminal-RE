@@ -20,6 +20,7 @@ import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FavoriteFolderCachePolicy
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -152,6 +153,8 @@ class FavoriteFolderEditActivity : BaseActivity() {
             return
         }
         if (cachingAll) return
+        val accountGen = NetWorkUtil.getAccountGeneration()
+        val ownerMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
         val cancelled = AtomicBoolean()
         val loading = TerminalDialog.progress(
             this,
@@ -168,8 +171,18 @@ class FavoriteFolderEditActivity : BaseActivity() {
             }
             runOnUiThread {
                 cachingAll = false
-                loading.dismiss()
-                if (isFinishing || isDestroyed || cancelled.get()) return@runOnUiThread
+                if (isFinishing || isDestroyed) {
+                    runCatching { loading.dismiss() }
+                    return@runOnUiThread
+                }
+                runCatching { loading.dismiss() }
+                if (cancelled.get()) return@runOnUiThread
+                if (accountGen != NetWorkUtil.getAccountGeneration() ||
+                    ownerMid != SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+                ) {
+                    MsgUtil.showMsg(getString(R.string.batch_video_account))
+                    return@runOnUiThread
+                }
                 if (page == null || page.code != 0) {
                     MsgUtil.showMsg(getString(R.string.batch_video_folder_failed))
                     return@runOnUiThread

@@ -41,6 +41,8 @@ import com.RobinNotBad.BiliClient.player.PlayerSlider
 import com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
+import com.RobinNotBad.BiliClient.player.SurfaceLossAction
+import com.RobinNotBad.BiliClient.player.SurfaceLossRecoveryPolicy
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
 import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
@@ -1138,6 +1140,64 @@ internal fun PlayerActivity.loadSeekThumbIfNeeded() {
     }
 }
 
+/**
+ * 消费真实掉面票据（反馈 #751）：`onSurfaceReattached` / `onResume` 时判定该不该重开兼容窗口。
+ *
+ * 判据全部来自 [SurfaceLossRecoveryPolicy]（纯策略、有 JVM 单测）：
+ * - 播放器已换代（`playUrlOnUi` / 切 P / 切清晰度 / 销毁）→ 丢弃票据，旧恢复绝不作用于新播放器；
+ * - 非真实掉面（首次 Surface、重复回调、`release` 清理）→ 本来就不会有票据；
+ * - 非窗口路线（`usesDashWindow == false`，全局位置 == 原生位置）→ 丢弃票据，沿用既有
+ *   `SEEK_CURRENT` / `REPAINT_PAUSED` 行为，不在此重复动作；
+ * - 播放意图以消费时的权威状态（`playIntentOverride ?: isPlaying`）为准，不读取掉面瞬间可能已过期的快照；
+ * - 暂停态但 `pausedByBackground && !autoResumeVetoed`（`surfaceCreated` 先于 `onResume`）→ 返回
+ *   [SurfaceLossAction.HOLD_FOR_RESUME] 保留票据，交由 `onResume` 完成否决与焦点检查后再决定；
+ * - 新 Surface 尚不可用（又掉了）→ 返回 [SurfaceLossAction.HOLD_FOR_SURFACE] 保留票据等下一次 `deliver`；
+ * - 其余条件全部满足 → `restartDashWindow(video_now, play = true)` 重开窗口。
+ *   若 `restartDashWindow` 返回 `false`，降级返回 [SurfaceLossAction.NONE] 由调用方走常规重挂/续播。
+ */
+internal fun PlayerActivity.consumeSurfaceLossTicket(playIntentOverride: Boolean? = null): SurfaceLossAction {
+    val binder = surfaceBinder ?: return SurfaceLossAction.NONE
+    val ticket = surfaceLossTicket ?: return SurfaceLossAction.NONE
+    val playIntent = playIntentOverride ?: isPlaying
+    val waitingForBackgroundResume = !playIntent && pausedByBackground && !autoResumeVetoed
+    val action = SurfaceLossRecoveryPolicy.decide(
+        ticketPlayerGeneration = ticket.playerGeneration,
+        currentPlayerGeneration = playerGeneration,
+        surfaceUsable = binder.isUsableFor(ticket.surfaceGenerationAtAttach),
+        isPrepared = isPrepared,
+        isLiveMode = isLiveMode,
+        audioLike = isAudioOnlyMode || isLocalAudioFile,
+        playerError = playerError,
+        finishWatching = finishWatching,
+        usesDashWindow = usesDashWindow,
+        playIntent = playIntent,
+        waitingForBackgroundResume = waitingForBackgroundResume
+    )
+    Logu.d(
+        "surface",
+        "surfaceLossTicket action=$action playerGen=$playerGeneration ticketGen=${ticket.playerGeneration} " +
+            "surfaceGen=${binder.surfaceGeneration} lossGen=${binder.lossGeneration} dashWindow=$usesDashWindow " +
+            "playIntent=$playIntent waitResume=$waitingForBackgroundResume"
+    )
+    return when (action) {
+        SurfaceLossAction.NONE -> {
+            surfaceLossTicket = null
+            SurfaceLossAction.NONE
+        }
+        SurfaceLossAction.HOLD_FOR_SURFACE, SurfaceLossAction.HOLD_FOR_RESUME -> action
+        SurfaceLossAction.RESTART_DASH_WINDOW -> {
+            surfaceLossTicket = null
+            if (restartDashWindow(video_now.toLong(), play = true)) {
+                SurfaceLossAction.RESTART_DASH_WINDOW
+            } else {
+                // 状态在消费前又变了（切 P / 报错 / 收尾）：窗口恢复让位，后续流程自会接管。
+                Logu.w("surface", "DASH 窗口重挂恢复未执行（restartDashWindow=false）")
+                SurfaceLossAction.NONE
+            }
+        }
+    }
+}
+
 internal fun PlayerActivity.initUI() {
     // 26.11.06 起按钮显不显示由用户布局决定（放没放进槽位），不再有「显示××按钮」开关
     btn_rotate.visibility = View.VISIBLE
@@ -1201,6 +1261,16 @@ internal fun PlayerActivity.initUI() {
             // surface 重建（例如退到后台再回来）：播放器已经 prepare 过，只重新挂上，
             // 绝不能重复 prepare。
             surfaceDetached = false
+            // 反馈 #751：先判定真实掉面票据再 attach——命中 RESTART_DASH_WINDOW 时直接重开窗口，
+            // 不必先对即将销毁的旧解码器调用 setDisplay/setSurface 触发多余换面重配；
+            // Surface 暂不可用（HOLD_FOR_SURFACE）时也跳过挂载，保留票据等下一次 deliver。
+            // HOLD_FOR_RESUME 则保留票据并照常挂面，等待随后的 onResume 决定。
+            val ticketAction = consumeSurfaceLossTicket()
+            if (ticketAction == SurfaceLossAction.RESTART_DASH_WINDOW ||
+                ticketAction == SurfaceLossAction.HOLD_FOR_SURFACE
+            ) {
+                return@PlayerSurfaceBinder
+            }
             attachSurface(target)
             // #31：先于暂停重绘完成几何尺寸重排，避免先 start 出帧后被 layoutParams 重设触发多余的 surfaceChanged。
             reapplyVideoGeometry()
@@ -1231,6 +1301,8 @@ internal fun PlayerActivity.initUI() {
         },
         onSurfaceLost = {
             surfaceDetached = true
+            // 反馈 #751：只在「当前播放器代际确实挂过 Surface 且发生真实掉面」时记账，供重挂后消费。
+            surfaceBinder?.captureSurfaceLossTicket(playerGeneration)?.let { surfaceLossTicket = it }
             if (pausedSurfaceRepainting) {
                 finishPausedSurfaceRepaint(pausedSurfaceRepaintGeneration, pausePlayer = true)
             }

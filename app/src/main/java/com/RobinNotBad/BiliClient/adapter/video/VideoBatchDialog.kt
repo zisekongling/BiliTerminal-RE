@@ -50,6 +50,7 @@ internal class VideoBatchDialog(private val host: Activity) {
      * @param note 确认框里追加的差额说明（如「另有 N 个音频/合集内容不参与缓存」），可为空
      */
     fun chooseDownload(ids: List<Long>, note: String = "") {
+        if (ids.isEmpty()) return
         val title = text(R.string.batch_video_count, ids.size)
         chooseQuality(ids, title, text(R.string.batch_video_download), note)
     }
