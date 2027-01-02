@@ -12,6 +12,12 @@
 
 ## 1. 当前版本状态
 
+- **反馈 #522 修复：WebView 页渲染进程终止导致「应用已停止运行」（L0 验证见 PR CI，L2 待真机人工）**：
+  - **根因链**：Android 8.0+ 的 WebView 默认把页面放在独立渲染进程里；渲染进程崩溃或被系统 LMK 回收时，宿主 `WebViewClient` 若没实现 `onRenderProcessGone` 并返回 true，应用会被系统直接停止（无 Java 堆栈、无崩溃报告）。反馈设备（Android 8.1 / API 27 / armeabi-v7a / 2GB / 240×296，SC9820E）正是「32 位 + 老内核 + 低内存」的高风险区间，重 H5 页面一加载就容易触发。反编译 26.12.07.1 / 26.12.14.2 / 26.12.29.1 三版 APK 确认全仓（含公开侧）都没有 `onRenderProcessGone` 实现。
+  - **公开侧改法**：新增 `util/WebViewCompatPolicy.kt`（纯逻辑风险判定：无 WebView 包 / API<26 / Chrome 主版本 < 83 / 32 位且系统 ≤8.1 / 低内存 32 位任一命中即判风险，并补 `chromeMajorFromVersion` 与 `sanitizeUrlForLog`）、`util/WebViewDeviceProfile.kt`（采集 SDK、64 位、lowRam、WebView 包与内核版本，优先直接解析 `versionName`，`sdkInt < 26` 或缺包时不触发 `getDefaultUserAgent`）、`util/WebViewRenderGuard.kt`（渲染进程终止的统一处置：脱敏 URL 仅留 `scheme://host/path` 的 W 级日志 + SharedPreferences 诊断计数 + 安全销毁失效实例）；`CaptchaWebViewActivity` 与 `BrowserLoginActivity` 的 WebViewClient 补 `onRenderProcessGone`（`detail == null` 也销毁失效实例，判活含 `!isDestroyed`，提示不可用并结束页面，验证码页照旧回 `RESULT_UNAVAILABLE`）；`OptionalFeatures.openToyFromUrl` 在内置实现在场时先判 `toyEmbeddedWebViewAllowed(context)`，风险设备直接退回系统浏览器并保留入口诊断日志，同时新增同名门面方法供可选实现直接调用。
+  - **可选私有侧待改（另出交接单，不进公开仓）**：内置可选 H5 页面及其弹窗 WebView 的 `onRenderProcessGone` 兜底、进入前调用 `OptionalFeatures.toyEmbeddedWebViewAllowed` 及避免重复创建 WebView 均在私有仓库跟进。
+  - **L0**：单测新增 `WebViewCompatPolicyTest`（含 `chromeMajorFromVersion` 与 `sanitizeUrlForLog` 校验）；完整 L0（双 flavor `assembleDebug`、`testStandardDebugUnitTest`、`regression.py` 及 R8 冒烟）见 PR CI。**未验证（L2，交人工）**：SC9820E / Android 8.1 真机上玩具深链改走系统浏览器、内置验证码页在渲染进程被杀后不再带崩应用；`chrome://crash` 注入实验验证兜底；低内存设备 `isLowRamDevice` 命中率。
+
 - **27.01.02 收藏夹「缓存全部视频」：整夹批量缓存不再受"已加载前 20 条"限制（反馈 #969）**：
   - **根因**：夹内多选的下载只认**已加载进列表**的内容（`x/v3/fav/resource/list` 每页固定 20 条），没翻到的视频永远进不了多选集合，用户看到"只能缓存前 20 个、其余不支持"。26.11.26 的「全选整个收藏夹」已把删除/移动/复制升级为整夹全量（走 `getFolderAllIds`），**下载有意保留老口径**（确认框补差额提示），但用户诉求仍是整夹能下——本次把下载也补成整夹口径。
   - **改法（6 处）**：新增 `util/FavoriteFolderCachePolicy.kt`（纯函数：从 `getFolderAllIds` 的全量 `FavId` 里只留 type=2 视频、id>0、去重保序，音频/合集计数进差额）；`VideoBatchDialog` 抽出 `chooseQuality` 并新增 `chooseDownload(ids, note)` 入口（复用既有 confirm 的防重 / 进度 / 汇总 / 风控码中断 / 账号变更守卫，确认框追加差额说明，并补空表防御）；收藏夹管理页 `activity_favorite_folder_edit.xml` 在「批量删除内容」上方新增「缓存全部视频」卡片（只动管理页布局，不碰 `list_multi_entry_bar` 共享布局——下载列表/历史页也在用它）；`FavoriteFolderEditActivity.setupContentManagement` 接线 `confirmCacheAll()`（进度框后台取全量 id → 判活收框与账号变更守卫 → 策略过滤 → 空提示「没有可缓存的视频」/失败提示与「没登录」区分 → 选清晰度 → 二次确认带差额 → 逐条入队）；strings.xml 新增 5 条文案；新增 `FavoriteFolderCachePolicyTest` 6 例。

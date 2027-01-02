@@ -1404,6 +1404,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 **注意 `CookieManager.getInstance()` 同样会触发 provider 创建**，所以它必须放在「确认 WebView 可用」之后。
 另：`WebView` 目前全工程**只有 `activity_captcha_webview.xml` 一处**（已改成容器），新增任何 WebView 页面都按上面的姿势来。
 
+**③ Android 8.0+ 还要接住「渲染进程终止」（反馈 #522，27.01.02）**：API 26 起 WebView 默认把页面放在独立渲染进程里；渲染进程崩溃或被系统 LMK 回收时，`WebViewClient.onRenderProcessGone` 若没被重写并返回 true，应用会被系统停止（无 Java 堆栈、无崩溃报告，用户看到「应用已停止运行」）。公开侧新增三件套：`util/WebViewRenderGuard.kt`（记 W 级日志 + 诊断计数 + 安全销毁失效实例）、`util/WebViewCompatPolicy.kt`（纯逻辑风险判定：无 WebView 包 / API<26 / Chrome 主版本 <83 / 32 位且系统 ≤8.1 / 低内存 32 位）、`util/WebViewDeviceProfile.kt`（采集设备画像，全程吞异常）；`CaptchaWebViewActivity` / `BrowserLoginActivity` 已接入，新增任何内置 WebView 页面都必须补这条回调。判定为「高风险设备」的（`WebViewCompatPolicy.shouldPreferExternalBrowser`），内置玩具页（私有侧）经 `OptionalFeatures.toyEmbeddedWebViewAllowed` 直接退回系统浏览器。
+
 **② 跳系统设置页一律要兜底。**
 `Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` 这类 action **在手表 ROM 上常常没有对应 Activity**，`startActivity` 抛 `ActivityNotFoundException`，从调用页的 `onCreate` 冒出去就是 `Unable to start activity ComponentInfo{…}`。
 **正确姿势**（见 `util/FileUtil.requestStoragePermission`）：带包名的专属页 → 通用列表页 → 只弹提示，三级降级；`startActivity` 包在 try/catch 里，且要吞**所有** `Exception`（部分 ROM 该页存在但未导出，抛 `SecurityException`，处理方式相同）。

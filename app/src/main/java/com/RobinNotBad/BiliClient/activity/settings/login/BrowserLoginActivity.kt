@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -17,6 +18,7 @@ import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SpecialLoginParser
+import com.RobinNotBad.BiliClient.util.WebViewRenderGuard
 
 /**
  * 整页 WebView 打开 B 站官方登录页，登录成功后从 Cookie 提取凭证导入账号。
@@ -208,6 +210,24 @@ class BrowserLoginActivity : BaseActivity() {
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
             tryCompleteLogin()
+        }
+
+        /**
+         * 反馈 #522：Android 8.0+ 渲染进程被系统回收或 native 崩溃时，不处理会直接把
+         * 整个应用停掉。这里销毁失效实例、提示不可用并结束页面，让用户改用扫码/密码登录。
+         */
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            if (view != null) {
+                WebViewRenderGuard.handle("BrowserLogin", view, detail)
+                if (this@BrowserLoginActivity.webView === view) {
+                    this@BrowserLoginActivity.webView = null
+                }
+            }
+            if (!isFinishing && !isDestroyed) {
+                MsgUtil.showMsgLong(getString(R.string.browser_login_unavailable))
+                finish()
+            }
+            return true
         }
     }
 
