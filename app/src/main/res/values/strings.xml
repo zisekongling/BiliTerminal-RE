@@ -3017,6 +3017,8 @@
     <string name="dialog_multi_empty_list">没有可选的条目</string>
     <string name="dialog_multi_drag_hint">长按滑动连选，点空白处取消</string>
     <string name="uitext_seriesinfoactivity_001">系列详情</string>
+    <!-- 反馈 #1015：合集卡片/详情头部显示视频个数（接口不提供合集级播放量） -->
+    <string name="uitext_seriesinfoactivity_002">共%1$s个视频</string>
     <string name="uitext_multipageactivity_001">已在下载队列</string>
     <string name="uitext_qualitychooseractivity_004">4K 超清</string>
     <string name="uitext_qualitychooseractivity_005">1080P 高码率</string>
