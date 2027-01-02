@@ -84,7 +84,7 @@ object ReplyTombstoneStore {
     /** 反序列化整表。损坏的条目跳过、损坏的整体按空表处理——存储坏了不能让评论区崩溃。 */
     fun decode(raw: String): ArrayList<Record> {
         val result = ArrayList<Record>()
-        if (raw.isNullOrEmpty()) return result
+        if (raw.isEmpty()) return result
         val array = try {
             JSONArray(raw)
         } catch (e: JSONException) {

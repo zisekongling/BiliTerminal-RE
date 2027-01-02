@@ -124,4 +124,39 @@ class ReplyPresenceTest {
 
     private fun statusTextNotBlank(status: String): Boolean =
         ReplyPresence.statusText(status).isNotBlank() && ReplyPresence.statusDetail(status).isNotBlank()
+
+    // ---------- probeFromDetail：风控/未登录业务码不得伪装成「查无此评」 ----------
+
+    @Test
+    fun probeFromDetail_riskAndAuthCodes_markRequestFailed() {
+        for (code in listOf(-412, -352, -799, -509, -101, -400, -500)) {
+            val probe = ReplyPresence.probeFromDetail(code, false, false)
+            assertFalse("业务码 $code 不能算探测成功", probe.requestSucceeded)
+            assertEquals(code, probe.code)
+            assertFalse(probe.found)
+        }
+    }
+
+    @Test
+    fun guestRiskBlocked_authFound_returnsUnknownNotShadowBanned() {
+        val guestBlocked = ReplyPresence.probeFromDetail(-412, false, false)
+        assertEquals(ReplyPresence.UNKNOWN, ReplyPresence.resolve(null, guestBlocked, okFound()))
+    }
+
+    @Test
+    fun authRiskBlocked_returnsUnknownNotUnderReview() {
+        val guestMissing = ReplyPresence.probeFromDetail(0, false, false)
+        val authBlocked = ReplyPresence.probeFromDetail(-352, false, false)
+        assertEquals(ReplyPresence.UNKNOWN, ReplyPresence.resolve(null, guestMissing, authBlocked))
+    }
+
+    @Test
+    fun probeFromDetail_deletedAndMissing_remainConclusive() {
+        val deleted = ReplyPresence.probeFromDetail(ReplyPresence.CODE_DELETED, false, false)
+        assertTrue(deleted.requestSucceeded)
+        assertEquals(ReplyPresence.CODE_DELETED, deleted.code)
+        val missing = ReplyPresence.probeFromDetail(ReplyPresence.CODE_MISSING, false, false)
+        assertTrue(missing.requestSucceeded)
+        assertEquals(ReplyPresence.CODE_MISSING, missing.code)
+    }
 }

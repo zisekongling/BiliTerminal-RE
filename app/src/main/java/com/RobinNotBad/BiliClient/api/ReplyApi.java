@@ -556,23 +556,16 @@ public class ReplyApi {
                 all = NetWorkUtil.getJson(url);
             }
             int code = all.getInt("code");
-            if (code == ReplyPresence.CODE_DELETED) {
-                return new ReplyPresence.Probe(true, code, false, false);
-            }
-            if (code == ReplyPresence.CODE_MISSING) {
-                return new ReplyPresence.Probe(true, code, false, false);
-            }
             if (code != 0) {
-                // 其它业务码（风控/参数问题）：请求走通了但没拿到评论，按"未找到"记录
-                return new ReplyPresence.Probe(true, code, false, false);
+                return ReplyPresence.probeFromDetail(code, false, false);
             }
             JSONObject data = all.optJSONObject("data");
             JSONObject root = data == null ? null : data.optJSONObject("root");
             if (root != null && root.optLong("rpid", 0) == rpid) {
-                return new ReplyPresence.Probe(true, 0, true, root.optBoolean("invisible", false));
+                return ReplyPresence.probeFromDetail(0, true, root.optBoolean("invisible", false));
             }
             // code=0 但响应里没有这条评论：与列表查不到同义，found=false、code 保持 0
-            return new ReplyPresence.Probe(true, 0, false, false);
+            return ReplyPresence.probeFromDetail(0, false, false);
         } catch (Exception e) {
             // 单次探测失败很常见（超时/风控空响应），交给 resolve 按 UNKNOWN 处理，这里不重试
             Log.e("debug-评论反诈", "detail 探测失败 guest=" + asGuest + " rpid=" + rpid + "，" + e.getClass().getSimpleName());

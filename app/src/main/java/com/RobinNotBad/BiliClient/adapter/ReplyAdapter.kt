@@ -66,12 +66,14 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.TimeUtil
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.ui.widget.ReplyActionRow
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import java.util.ArrayList
 import java.util.HashSet
+import java.util.Locale
 import java.util.concurrent.CancellationException
 
 /**
@@ -434,7 +436,14 @@ class ReplyAdapter(
 
             // 译文与「文A」按钮的绑定：必须放在 message 赋值之后（同一条评论的译文挂在原文下面）。
             // 楼中楼子评论走的是 childReplies 里的独立 TextView，不经过这个 holder，所以这里只覆盖主评论。
-            bindTranslation(reply, replyHolder)
+            // 反馈 #987：留档幽灵条目在公开列表不存在，隐藏翻译入口避免发出必然失败的请求。
+            if (isTombstone) {
+                replyHolder.item_reply_translate.visibility = View.GONE
+                replyHolder.replyTranslation.visibility = View.GONE
+                replyHolder.item_reply_translate.setOnClickListener(null)
+            } else {
+                bindTranslation(reply, replyHolder)
+            }
 
             replyHolder.likeCount.text = StringUtil.toWan(reply.likeCount.toLong())
 
@@ -647,10 +656,20 @@ class ReplyAdapter(
                 BiliTerminal.jumpToUser(context, reply.sender!!.mid)
             }
 
-            replyHolder.likeCount.setOnClickListener { requestReaction(reply, like = true) }
-            replyHolder.dislikeBtn.setOnClickListener { requestReaction(reply, like = false) }
+            replyHolder.likeCount.isEnabled = !isTombstone
+            replyHolder.likeCount.alpha = if (isTombstone) 0.5f else 1f
+            replyHolder.dislikeBtn.isEnabled = !isTombstone
+            replyHolder.dislikeBtn.alpha = if (isTombstone) 0.5f else 1f
+            replyHolder.likeCount.setOnClickListener {
+                if (isTombstone) return@setOnClickListener
+                requestReaction(reply, like = true)
+            }
+            replyHolder.dislikeBtn.setOnClickListener {
+                if (isTombstone) return@setOnClickListener
+                requestReaction(reply, like = false)
+            }
 
-            if (canManage(reply)) {
+            if (isTombstone || canManage(reply)) {
                 replyHolder.item_reply_delete.visibility = View.VISIBLE
                 // 点一下、长按，都弹同一个操作菜单（弹窗在 300x300 表盘上也能点得到）。
                 replyHolder.item_reply_delete.setOnClickListener { showManageMenu(reply) }
@@ -661,12 +680,13 @@ class ReplyAdapter(
             } else
                 replyHolder.item_reply_delete.visibility = View.GONE
 
-            // 评论区关闭时同样禁用每条评论的「回复」入口，避免从列表里绕过禁用进入写评论页
+            // 评论区关闭时（或留档幽灵条目）同样禁用每条评论的「回复」入口，避免发出必然失败的请求
             val closed = sectionMode.isClosed()
-            replyHolder.replyBtn.isEnabled = !closed
-            replyHolder.replyBtn.alpha = if (closed) 0.5f else 1f
+            val replyDisabled = closed || isTombstone
+            replyHolder.replyBtn.isEnabled = !replyDisabled
+            replyHolder.replyBtn.alpha = if (replyDisabled) 0.5f else 1f
             replyHolder.replyBtn.setOnClickListener {
-                if (sectionMode.isClosed()) return@setOnClickListener
+                if (sectionMode.isClosed() || isTombstone) return@setOnClickListener
                 val noParent = isDetail && realPosition == 0
                 val address = writeRoute.row(isDetail, noParent, reply.rpid) ?: return@setOnClickListener
                 val intent = Intent()
@@ -778,43 +798,9 @@ class ReplyAdapter(
                 context.getString(R.string.uitext_dynamicholder_013), false) {
                 StringUtil.openCopyPage(context, content)
             })
-        val body = (if (reply.isTop) content.removePrefix(ReplyApi.TOP_TIP) else content).trim()
-        if (context is FragmentActivity && (body.isNotEmpty() || !reply.pictureList.isNullOrEmpty())) {
-            actions.add(ManageAction(ManageAction.Kind.IMAGE, context.getString(R.string.reply_card_action), false) {
-                val date = if (reply.ctime > 0) java.text.SimpleDateFormat("yyyy 年 M 月 d 日", java.util.Locale.CHINA)
-                    .format(java.util.Date(reply.ctime * 1000L)) else ""
-                ReplyCardExport.preview(context, ReplyCard(
-                    reply.sender?.name.orEmpty().ifBlank { context.getString(R.string.reply_card_anonymous) },
-                    date, reply.likeCount, body, reply.sender?.avatar, videoForCard(reply),
-                    replyCardColors(context),
-                    reply.emoteList.orEmpty().mapNotNull {
-                        val name = it.name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                        val url = it.url?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                        ReplyCard.Emote(name, url, it.size)
-                    },
-                    reply.pictureList.orEmpty().toList(),
-                    videoForCard(reply)?.takeIf { reply.oid == it.aid && reply.rpid > 0 && reply.root >= 0 }
-                        ?.let { video ->
-                            com.RobinNotBad.BiliClient.util.DeepLinkRoute.Target.VideoComment(
-                                video.aid, if (reply.root > 0) reply.root else reply.rpid, reply.rpid)
-                        },
-                    replies = replyCountForCard(reply)
-                ))
-            })
-        }
-        // 置顶只对一级评论有意义：服务端对楼中楼置顶会回 12030。楼中楼现在也能长按进面板，
-        // 必须在这里挡住，否则会给出一个点了必然失败的入口。
-        if (isManager && reply.root == 0L) {
-            actions.add(
-                if (reply.isTop)
-                    ManageAction(ManageAction.Kind.UNTOP, UiText.of("取消置顶"), false) { setReplyTop(reply, false) }
-                else
-                    ManageAction(ManageAction.Kind.TOP, UiText.of("置顶评论"), false) { setReplyTop(reply, true) }
-            )
-        }
-        // 反馈 #987：留档补显的幽灵条目有专属操作——重新检测状态 / 删除本机留档。
-        // 不给它们出「删除评论」：评论本体可能仍被服务端持有（审核中/仅自己可见），
-        // 走删除接口的结果只会让本机留档与真实状态错乱；用户想清理用「删除本机留档」。
+        // 反馈 #987：留档补显的幽灵条目只允许「复制 / 重新检测状态 / 删除本机留档」。
+        // 不给它们出「生成卡片 / 置顶 / 删除评论 / 举报」：评论本体可能仍被服务端持有
+        // （审核中/仅自己可见）或已被删除，走服务端接口只会报错或让本机留档与真实状态错乱。
         if (reply.presenceStatus != null) {
             actions.add(ManageAction(ManageAction.Kind.EXTRA, UiText.of("重新检测评论状态"), false) {
                 recheckReplyPresence(reply)
@@ -822,24 +808,59 @@ class ReplyAdapter(
             actions.add(ManageAction(ManageAction.Kind.DELETE, UiText.of("删除本机留档"), true) {
                 confirmRemoveTombstone(reply)
             })
-        }
+        } else {
+            val body = (if (reply.isTop) content.removePrefix(ReplyApi.TOP_TIP) else content).trim()
+            if (context is FragmentActivity && (body.isNotEmpty() || !reply.pictureList.isNullOrEmpty())) {
+                actions.add(ManageAction(ManageAction.Kind.IMAGE, context.getString(R.string.reply_card_action), false) {
+                    val date = if (reply.ctime > 0) java.text.SimpleDateFormat("yyyy 年 M 月 d 日", java.util.Locale.CHINA)
+                        .format(java.util.Date(reply.ctime * 1000L)) else ""
+                    ReplyCardExport.preview(context, ReplyCard(
+                        reply.sender?.name.orEmpty().ifBlank { context.getString(R.string.reply_card_anonymous) },
+                        date, reply.likeCount, body, reply.sender?.avatar, videoForCard(reply),
+                        replyCardColors(context),
+                        reply.emoteList.orEmpty().mapNotNull {
+                            val name = it.name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                            val url = it.url?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                            ReplyCard.Emote(name, url, it.size)
+                        },
+                        reply.pictureList.orEmpty().toList(),
+                        videoForCard(reply)?.takeIf { reply.oid == it.aid && reply.rpid > 0 && reply.root >= 0 }
+                            ?.let { video ->
+                                com.RobinNotBad.BiliClient.util.DeepLinkRoute.Target.VideoComment(
+                                    video.aid, if (reply.root > 0) reply.root else reply.rpid, reply.rpid)
+                            },
+                        replies = replyCountForCard(reply)
+                    ))
+                })
+            }
+            // 置顶只对一级评论有意义：服务端对楼中楼置顶会回 12030。楼中楼现在也能长按进面板，
+            // 必须在这里挡住，否则会给出一个点了必然失败的入口。
+            if (isManager && reply.root == 0L) {
+                actions.add(
+                    if (reply.isTop)
+                        ManageAction(ManageAction.Kind.UNTOP, UiText.of("取消置顶"), false) { setReplyTop(reply, false) }
+                    else
+                        ManageAction(ManageAction.Kind.TOP, UiText.of("置顶评论"), false) { setReplyTop(reply, true) }
+                )
+            }
 
-        // 「删除评论」的门槛必须在这里再判一次：本方法原来只被管理按钮调用（按钮本身就
-        // 只在 canManage 时可见），现在别人的评论长按也会进来，漏判就会给出一个必然失败的删除项。
-        if (canManage(reply)) actions.add(ManageAction(ManageAction.Kind.DELETE, UiText.of("删除评论"), true) {
-            confirmDeleteReply(reply)
-        })
-
-        // 可选私有功能项：只对「不是自己、也管不了」的评论出现——自己的评论举报自己没意义，
-        // 管理员的处置手段是删除而不是举报。
-        // **不按登录态隐藏**：藏起来会让面板只剩「复制文字」一项，从而命中下面那条
-        // 「只剩复制就直接复制」的捷径，观感上像是功能不存在。
-        // 文案由私有侧给：null = 私有注入不在场（公开构建），本项不出现。
-        val reportLabel = if (canManage(reply)) null else OptionalFeatures.replyReportLabel(context)
-        if (reportLabel != null)
-            actions.add(ManageAction(ManageAction.Kind.EXTRA, reportLabel, false) {
-                OptionalFeatures.replyReport(context, oid, replyType, reply.rpid)
+            // 「删除评论」的门槛必须在这里再判一次：本方法原来只被管理按钮调用（按钮本身就
+            // 只在 canManage 时可见），现在别人的评论长按也会进来，漏判就会给出一个必然失败的删除项。
+            if (canManage(reply)) actions.add(ManageAction(ManageAction.Kind.DELETE, UiText.of("删除评论"), true) {
+                confirmDeleteReply(reply)
             })
+
+            // 可选私有功能项：只对「不是自己、也管不了」的评论出现——自己的评论举报自己没意义，
+            // 管理员的处置手段是删除而不是举报。
+            // **不按登录态隐藏**：藏起来会让面板只剩「复制文字」一项，从而命中下面那条
+            // 「只剩复制就直接复制」的捷径，观感上像是功能不存在。
+            // 文案由私有侧给：null = 私有注入不在场（公开构建），本项不出现。
+            val reportLabel = if (canManage(reply)) null else OptionalFeatures.replyReportLabel(context)
+            if (reportLabel != null)
+                actions.add(ManageAction(ManageAction.Kind.EXTRA, reportLabel, false) {
+                    OptionalFeatures.replyReport(context, oid, replyType, reply.rpid)
+                })
+        }
 
         if (actions.isEmpty()) {
             MsgUtil.showMsg(UiText.of("没有可操作的项"))
@@ -853,12 +874,12 @@ class ReplyAdapter(
             return
         }
 
-        // 「删除评论」是破坏性操作，用危险色标出来（原实现里它和「置顶评论」同色）
-        val dangerIndex = actions.indexOfFirst { it.danger }
+        // 所有破坏性操作都用危险色标出来
+        val dangerIndices = actions.mapIndexedNotNull { index, action -> if (action.danger) index else null }.toSet()
         TerminalDialog.menu(
             context = context,
             items = actions.map { it.label },
-            danger = if (dangerIndex >= 0) setOf(dangerIndex) else emptySet()
+            danger = dangerIndices
         ) { which -> actions[which].run() }.show()
     }
 
@@ -895,37 +916,51 @@ class ReplyAdapter(
      * 手动复检一条留档评论的可见性（反馈 #987，长按面板「重新检测评论状态」）。
      *
      * 结果三种落点：
-     * - NORMAL / UNKNOWN → 撤销留档并摘掉幽灵条目：NORMAL 是真的复活了；UNKNOWN 说明
-     *   连探测都没跑成，继续按幽灵显示只会传播一个没根据的状态，先摘掉让用户刷新重试；
-     * - 其它有实锤的状态 → 更新留档与角标，正文内容不动。
+     * - NORMAL → 撤销留档并摘掉幽灵条目（评论已公开可见，由服务端条目接管）；
+     * - UNKNOWN → **保留原有留档不动**（网络抖动/风控不能抹掉用户已确认的留档记录）；
+     * - 其它有明确结论的状态 → 更新留档与角标，正文内容不动。
      *
      * 网络请求在后台线程，列表改动统一回主线程（与 [deleteReply] 同一套约定）。
      */
     private fun recheckReplyPresence(reply: Reply) {
+        val activity = context as? Activity ?: return
+        val account = currentAccount()
         MsgUtil.showMsg(UiText.of("正在检测评论状态…"))
         CenterThreadPool.run {
             val status = ReplyApi.checkReplyPresence(oid, reply.rpid, replyType)
-            val account = currentAccount()
-            if (status == ReplyPresence.NORMAL || !ReplyPresence.shouldKeepTombstone(status)) {
+            val nowMs = System.currentTimeMillis()
+            if (status == ReplyPresence.NORMAL) {
                 ReplyTombstoneStore.remove(account, oid, replyType, reply.rpid)
-            } else {
+            } else if (status != ReplyPresence.UNKNOWN) {
                 ReplyTombstoneStore.updateStatus(
-                    account, oid, replyType, reply.rpid, status, System.currentTimeMillis()
+                    account, oid, replyType, reply.rpid, status, nowMs
                 )
             }
-            (context as Activity).runOnUiThread {
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 val index = replyList.indexOfFirst { it.rpid == reply.rpid && it.presenceStatus != null }
                 if (index >= 0) {
-                    if (status == ReplyPresence.NORMAL || !ReplyPresence.shouldKeepTombstone(status)) {
-                        // 复活 / 状态失效：摘掉幽灵条目，服务端条目（或下次刷新）接管
+                    if (status == ReplyPresence.NORMAL) {
+                        // 复活：摘掉幽灵条目，服务端条目（或下次刷新）接管
                         replyList.removeAt(index)
-                    } else {
-                        replyList[index].presenceStatus = status
-                        replyList[index].pubTime = UiText.of("刚刚 · ") + ReplyPresence.statusText(status)
+                        notifyDataSetChanged()
+                    } else if (status != ReplyPresence.UNKNOWN) {
+                        val item = replyList[index]
+                        item.presenceStatus = status
+                        val postMs = item.ctime * 1000L
+                        val timeLabel = if (postMs > 0L && nowMs - postMs >= 60_000L) {
+                            TimeUtil.formatDateTime(postMs, Locale.SIMPLIFIED_CHINESE)
+                        } else {
+                            UiText.of("刚刚")
+                        }
+                        item.pubTime = timeLabel + UiText.of(" · ") + ReplyPresence.statusText(status)
+                        notifyDataSetChanged()
                     }
-                    notifyDataSetChanged()
                 }
-                MsgUtil.showMsgLong(ReplyPresence.statusText(status) + UiText.of("\n") + ReplyPresence.statusDetail(status))
+                val suffix = if (status == ReplyPresence.UNKNOWN) UiText.of("（已保留原有留档）") else ""
+                MsgUtil.showMsgLong(
+                    ReplyPresence.statusText(status) + suffix + UiText.of("\n") + ReplyPresence.statusDetail(status)
+                )
             }
         }
     }
@@ -936,6 +971,7 @@ class ReplyAdapter(
             title = UiText.of("删除本机留档"),
             message = UiText.of("这条评论的留档记录会从本机删除，评论区不再补显它。确定吗？"),
             confirmText = UiText.of("删除"),
+            confirmIsDanger = true,
             onConfirm = { removeTombstone(reply) }
         ).show()
     }

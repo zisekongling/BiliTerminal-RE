@@ -101,6 +101,20 @@ object ReplyPresence {
         return UNDER_REVIEW
     }
 
+    /**
+     * 把 `/x/v2/reply/detail` 的响应码规整为 [Probe]。
+     *
+     * 只有 0（成功）、12022（已删除）、12006（暂未找到）能作为可见性结论的依据；
+     * 其它业务码（风控 -412/-352、限流 -799/-509、未登录 -101 等）说明探测本身没跑成，
+     * 必须记为 `requestSucceeded = false`，避免把风控误判成「仅自己可见」或「审核中」。
+     */
+    @JvmStatic
+    fun probeFromDetail(code: Int, found: Boolean, invisible: Boolean): Probe = when (code) {
+        0 -> Probe(true, 0, found, invisible)
+        CODE_DELETED, CODE_MISSING -> Probe(true, code, false, false)
+        else -> Probe(false, code, false, false)
+    }
+
     /** 状态的展示文案（短句，用于条目角标与提示）。 */
     @JvmStatic
     fun statusText(status: String): String = when (status) {

@@ -27,9 +27,11 @@ import com.RobinNotBad.BiliClient.util.ReplyState
 import com.RobinNotBad.BiliClient.util.ReplyStateStore
 import com.RobinNotBad.BiliClient.util.ReplyTombstoneStore
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.TimeUtil
 import com.RobinNotBad.BiliClient.util.view.LandscapeContent
 import java.util.Collections
 import java.util.HashSet
+import java.util.Locale
 
 class ReplyFragment : RefreshListFragment() {
 
@@ -343,13 +345,13 @@ class ReplyFragment : RefreshListFragment() {
      *
      * @param incoming 本页从服务端拿到的条目（已滤掉别处删除）
      */
-    private fun revokeTombstonesIfVisible(incoming: List<Reply>) {
-        if (incoming.isEmpty() || account <= 0L) return
+    private fun revokeTombstonesIfVisible(incoming: List<Reply>): Boolean {
+        if (incoming.isEmpty() || account <= 0L) return false
         val records = ReplyTombstoneStore.list(account, aid, replyType)
-        if (records.isEmpty()) return
+        if (records.isEmpty()) return false
         val recorded = HashSet<Long>(records.size * 2)
         for (record in records) recorded.add(record.rpid)
-        val list = replyList ?: return
+        val list = replyList ?: return false
         var changed = false
         for (item in incoming) {
             if (item.rpid <= 0 || !recorded.contains(item.rpid)) continue
@@ -360,7 +362,7 @@ class ReplyFragment : RefreshListFragment() {
                 changed = true
             }
         }
-        if (changed) replyAdapter?.notifyDataSetChanged()
+        return changed
     }
 
     /**
@@ -381,6 +383,7 @@ class ReplyFragment : RefreshListFragment() {
         val records = ReplyTombstoneStore.list(account, aid, replyType)
         if (records.isEmpty()) return false
         var changed = false
+        val nowMs = System.currentTimeMillis()
         // 幽灵条目的 sender 统一取一次当前账号（留档都是「我发的评论」）
         var ghostSender: UserInfo? = null
         for (record in records) {
@@ -397,6 +400,7 @@ class ReplyFragment : RefreshListFragment() {
             if (ghostIndex >= 0) continue // 本轮已经补显过（fallback 重拉等路径会重复进来）
             val sender = ghostSender ?: run {
                 val info = UserInfo()
+                info.mid = account
                 for (accountInfo in AccountManager.getAccounts()) {
                     if (accountInfo.mid == account) {
                         info.name = accountInfo.name
@@ -408,14 +412,19 @@ class ReplyFragment : RefreshListFragment() {
                 ghostSender = info
                 info
             }
+            val timeLabel = if (record.postTime > 0L && nowMs - record.postTime >= 60_000L) {
+                TimeUtil.formatDateTime(record.postTime, Locale.SIMPLIFIED_CHINESE)
+            } else {
+                UiText.of("刚刚")
+            }
             val ghost = Reply()
             ghost.rpid = record.rpid
             ghost.oid = record.oid
             ghost.ctime = record.postTime / 1000
-            ghost.pubTime = UiText.of("刚刚 · ") + ReplyPresence.statusText(record.status)
+            ghost.pubTime = timeLabel + UiText.of(" · ") + ReplyPresence.statusText(record.status)
             ghost.message = record.message
             ghost.presenceStatus = record.status
-            ghost.forceDelete = true
+            ghost.forceDelete = false
             ghost.sender = sender
             list.add(0, ghost)
             changed = true
@@ -530,7 +539,7 @@ class ReplyFragment : RefreshListFragment() {
                         ReplyStateStore.instance.observeReplies(list, account, replyType, aid, read)
                         // 反馈 #987：翻页路径的留档复活核对——被留档的评论恰好在其他页「复活」时，
                         // 不核对就会出现「幽灵条目 + 服务端真身」两行并存，要等下次刷新才纠正
-                        revokeTombstonesIfVisible(list)
+                        val revokedTombstone = revokeTombstonesIfVisible(list)
                         val visible = ArrayList<Reply>(list.size)
                         for (item in list) {
                             if (item == null) continue
@@ -539,12 +548,18 @@ class ReplyFragment : RefreshListFragment() {
                         }
                         if (visible.isEmpty()) {
                             // 整页都被"已在别处删除"过滤掉了：当成空页处理，别把界面刷成空的
+                            if (revokedTombstone) replyAdapter?.notifyDataSetChanged()
                             setRefreshing(false)
                             return@runOnUiThread
                         }
                         val startIndex = replyList!!.size
                         replyList!!.addAll(visible)
-                        replyAdapter?.notifyItemRangeInserted(startIndex + 1, visible.size)
+                        if (revokedTombstone) {
+                            // 同帧已移除旧幽灵条目，直接整表刷新，避免混用 notifyDataSetChanged 与 RangeInserted
+                            replyAdapter?.notifyDataSetChanged()
+                        } else {
+                            replyAdapter?.notifyItemRangeInserted(startIndex + 1, visible.size)
+                        }
                         setRefreshing(false)
                     }
                     return@run
@@ -598,9 +613,14 @@ class ReplyFragment : RefreshListFragment() {
             if (rpid > 0 && ReplyApi.containsReplyId(list, rpid)) return@runOnUiThread
 
             if (replyEvent.isRootReply()) {
-                // 记住自己刚发的评论：后续下拉刷新失败/服务端列表没立刻包含它时还能补回来
-                localReplies.remember(reply, System.currentTimeMillis())
-                if (rpid > 0) loadedRpids.add(rpid)
+                // 记住自己刚发的评论：后续下拉刷新失败/服务端列表没立刻包含它时还能补回来。
+                // 反馈 #987：留档幽灵条目（presenceStatus != null）已持久化在 ReplyTombstoneStore，
+                // 不进 localReplies 与 loadedRpids——否则删留档后 5 分钟内刷新会再次冒出，
+                // 且翻页去重会挡掉服务端真正复活的那条评论。
+                if (reply.presenceStatus == null) {
+                    localReplies.remember(reply, System.currentTimeMillis())
+                    if (rpid > 0) loadedRpids.add(rpid)
+                }
 
                 val wasEmpty = list.isEmpty()
                 val adapter = replyAdapter

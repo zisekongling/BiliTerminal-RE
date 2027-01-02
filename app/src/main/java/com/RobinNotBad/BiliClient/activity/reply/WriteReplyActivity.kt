@@ -354,50 +354,63 @@ class WriteReplyActivity : BaseActivity() {
                                     && !ReplyApi.isReplyVisible(oid, result.rpid, replyType)
                                 ) {
                                     val status = ReplyApi.checkReplyPresence(oid, result.rpid, replyType)
-                                    val nowMs = System.currentTimeMillis()
-                                    val accountMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
-                                    if (ReplyPresence.shouldKeepTombstone(status)) {
-                                        ReplyTombstoneStore.record(
-                                            ReplyTombstoneStore.Record(
-                                                uid = accountMid, oid = oid, type = replyType,
-                                                rpid = result.rpid, root = 0L,
-                                                message = text, postTime = nowMs,
-                                                status = status, lastCheckTime = nowMs
+                                    if (status == ReplyPresence.NORMAL) {
+                                        // 列表核实可能撞上同步延迟，但游客 detail 已证实公开可见：按正常发送处理
+                                    } else if (status == ReplyPresence.UNKNOWN) {
+                                        // 探测失败（网络/风控）：维持反馈 #85 原语义——不留档、不插幽灵、不关页
+                                        runOnUiThread {
+                                            MsgUtil.showMsgLong(
+                                                UiText.of("评论已提交，当前状态：") + ReplyPresence.statusText(status)
+                                                    + UiText.of("\n") + ReplyPresence.statusDetail(status)
                                             )
-                                        )
-                                    }
-                                    // 幽灵条目要显示成「我发的评论」：sender 从本地账号列表取，
-                                    // 拿不到（未登录/极端情况）也至少要非 null，否则渲染会整行跳过
-                                    val sender = UserInfo()
-                                    sender.mid = accountMid
-                                    for (info in AccountManager.getAccounts()) {
-                                        if (info.mid == accountMid) {
-                                            sender.name = info.name
-                                            sender.avatar = info.avatar
-                                            break
                                         }
+                                        return@run
+                                    } else {
+                                        val nowMs = System.currentTimeMillis()
+                                        val accountMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+                                        if (ReplyPresence.shouldKeepTombstone(status)) {
+                                            ReplyTombstoneStore.record(
+                                                ReplyTombstoneStore.Record(
+                                                    uid = accountMid, oid = oid, type = replyType,
+                                                    rpid = result.rpid, root = 0L,
+                                                    message = text, postTime = nowMs,
+                                                    status = status, lastCheckTime = nowMs
+                                                )
+                                            )
+                                        }
+                                        // 幽灵条目要显示成「我发的评论」：sender 从本地账号列表取，
+                                        // 拿不到（未登录/极端情况）也至少要非 null，否则渲染会整行跳过
+                                        val sender = UserInfo()
+                                        sender.mid = accountMid
+                                        for (info in AccountManager.getAccounts()) {
+                                            if (info.mid == accountMid) {
+                                                sender.name = info.name
+                                                sender.avatar = info.avatar
+                                                break
+                                            }
+                                        }
+                                        if (sender.name.isNullOrEmpty()) sender.name = "我"
+                                        val ghost = Reply()
+                                        ghost.rpid = result.rpid
+                                        ghost.oid = oid
+                                        ghost.ctime = nowMs / 1000
+                                        ghost.pubTime = UiText.of("刚刚 · ") + ReplyPresence.statusText(status)
+                                        ghost.message = text
+                                        ghost.presenceStatus = status
+                                        ghost.forceDelete = false
+                                        ghost.sender = sender
+                                        runOnUiThread {
+                                            MsgUtil.showMsgLong(
+                                                UiText.of("评论已提交，当前状态：") + ReplyPresence.statusText(status)
+                                                    + UiText.of("\n") + ReplyPresence.statusDetail(status)
+                                            )
+                                        }
+                                        // 走列表插入链路（ReplyFragment 不会把幽灵放进 localReplies/loadedRpids），
+                                        // 评论立刻出现在列表顶部，而不是等用户自己刷新
+                                        EventBus.getDefault().post(ReplyEvent(1, ghost, pos, oid))
+                                        finish()
+                                        return@run
                                     }
-                                    if (sender.name.isNullOrEmpty()) sender.name = "我"
-                                    val ghost = Reply()
-                                    ghost.rpid = result.rpid
-                                    ghost.oid = oid
-                                    ghost.ctime = nowMs / 1000
-                                    ghost.pubTime = UiText.of("刚刚 · ") + ReplyPresence.statusText(status)
-                                    ghost.message = text
-                                    ghost.presenceStatus = status
-                                    ghost.forceDelete = true
-                                    ghost.sender = sender
-                                    runOnUiThread {
-                                        MsgUtil.showMsgLong(
-                                            UiText.of("评论已提交，当前状态：") + ReplyPresence.statusText(status)
-                                                + UiText.of("\n") + ReplyPresence.statusDetail(status)
-                                        )
-                                    }
-                                    // 走正常的「本地插入」链路（ReplyFragment 会 remember 并补显），
-                                    // 评论立刻出现在列表顶部，而不是等用户自己刷新
-                                    EventBus.getDefault().post(ReplyEvent(1, ghost, pos, oid))
-                                    finish()
-                                    return@run
                                 }
                                 if (resultReply != null) {
                                     runOnUiThread { MsgUtil.showMsg(UiText.of("发送成功>w<")) }
