@@ -12,6 +12,8 @@
 
 ## 1. 当前版本状态
 
+- **静音视频与其他应用同时播放（反馈 #994）**：软件输出为零时不申请音频焦点；在播解除静音才申请，再静音即归还。显式「整机媒体音量归零」仍作用于整个设备。焦点调用在 API 19/29/34 的 30 项对照通过；未验证：OPPO OWW212 上其他音乐应用连续出声及实机切换。
+
 - **集成审查 #249、#250、#251**：按有效轨道判断是否只有 AI 字幕，缺编号的字幕仍可选，切轨或关闭后旧请求停止重试。短视频手势说明跟随复原开关。未验证：新旧播放器顶栏居中与圆角避让、圆屏列表点赞动画、短视频双击与翻页、仅 AI 字幕提示和长视频跨空段弹幕。
 
 - **反馈 #909 修复候选（下列验证为原 PR 记录）**：① 短视频放大后双击复原缩放：新增 `ShortVideoDoubleTapPolicy` 并在 `ShortVideoPagerAdapter.onDoubleTap` 接入，`currentScale > 1` 时先 `resetZoom()`（不动手动旋转角度），默认对短视频开启、显式关闭 `PLAYER_DOUBLETAP_RESTORE_SCREEN` 后仍切暂停/继续；② 仅 AI 字幕不再静默跳过：`PlayerSubtitleController` 被「仅AI字幕」开关抑制时弹一次提示，字幕 JSON 拉取失败重试一次；`PlayerApi.getSubtitleLinks` 兼容缺失 `subtitle` 字段、跳过空 URL 并归一化协议；③ `DanmakuApi` 将分段接口 HTTP 304 按空分段处理，不再当失败重试/报缺口。单测新增 `ShortVideoDoubleTapPolicyTest` 4 例。**L0（2027-01-01，本机补装 Android SDK 34 + JDK 20 实跑）**：`verifyVersionConsistency` + `assembleDebug` + `testStandardDebugUnitTest` → BUILD SUCCESSFUL，575 套件 / 5792 用例 / 0 失败 / 0 错误 / 0 跳过（含新单测 4/4）；`assembleRelease`（R8 冒烟，standard/coexist 双 flavor unsigned）+ `testCoexistDebugUnitTest` → BUILD SUCCESSFUL（575 套件 / 5792 用例全过）；`scripts/ci/regression.py` 核对 5792 个通过用例；CI Python 自测 5/5、markdownlint 123 文件 0 问题。未验证（L2）：真机看/手感项。
