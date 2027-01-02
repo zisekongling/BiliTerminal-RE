@@ -449,13 +449,17 @@ object OptionalFeatures {
     fun openToyFromUrl(context: Context, url: String): Boolean {
         // 反馈 #522：低端 32 位 / 旧 WebView 设备上，内置玩具页的渲染进程退出后未处理会
         // 直接把应用停掉。内置实现在场时先判设备风险，命中就让调用方退回系统浏览器。
-        if (available && !toyEmbeddedWebViewAllowed(context)) return false
-        val result = try {
-            holder?.getMethod("openToyFromUrl", Context::class.java, String::class.java)
-                ?.invoke(null, context, url) as? Boolean ?: false
-        } catch (e: Throwable) {
-            Logu.w("OptionalFeatures", "openToyFromUrl failed: " + e.message)
+        val blockedByCompat = available && !toyEmbeddedWebViewAllowed(context)
+        val result = if (blockedByCompat) {
             false
+        } else {
+            try {
+                holder?.getMethod("openToyFromUrl", Context::class.java, String::class.java)
+                    ?.invoke(null, context, url) as? Boolean ?: false
+            } catch (e: Throwable) {
+                Logu.w("OptionalFeatures", "openToyFromUrl failed: " + e.message)
+                false
+            }
         }
         // 只记结论，不记凭证：判断是「真的没登录」还是「登录了但 WebView 没拿到 Cookie」
         val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) != 0L
@@ -468,6 +472,7 @@ object OptionalFeatures {
             "打开玩具链接：mid=" + (if (loggedIn) "非0（已登录）" else "0（未登录）") +
                 " host=" + host +
                 " 私有注入=" + (if (available) "在场" else "不在场") +
+                (if (blockedByCompat) " 兼容降级=外部浏览器" else "") +
                 " 结果=" + result)
         return result
     }

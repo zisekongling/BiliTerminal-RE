@@ -217,12 +217,13 @@ class BrowserLoginActivity : BaseActivity() {
          * 整个应用停掉。这里销毁失效实例、提示不可用并结束页面，让用户改用扫码/密码登录。
          */
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-            if (view == null || detail == null) return true
-            WebViewRenderGuard.handle("BrowserLogin", view, detail)
-            if (this@BrowserLoginActivity.webView === view) {
-                this@BrowserLoginActivity.webView = null
+            if (view != null) {
+                WebViewRenderGuard.handle("BrowserLogin", view, detail)
+                if (this@BrowserLoginActivity.webView === view) {
+                    this@BrowserLoginActivity.webView = null
+                }
             }
-            if (!isFinishing) {
+            if (!isFinishing && !isDestroyed) {
                 MsgUtil.showMsgLong(getString(R.string.browser_login_unavailable))
                 finish()
             }

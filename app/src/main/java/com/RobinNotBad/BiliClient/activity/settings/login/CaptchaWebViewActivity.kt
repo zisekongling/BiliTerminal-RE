@@ -323,12 +323,13 @@ class CaptchaWebViewActivity : BaseActivity() {
          * 整个应用停掉。这里销毁失效实例、提示不可用并结束页面，让上层退回扫码/密码登录。
          */
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-            if (view == null || detail == null) return true
-            WebViewRenderGuard.handle("CaptchaWebView", view, detail)
-            if (this@CaptchaWebViewActivity.webView === view) {
-                this@CaptchaWebViewActivity.webView = null
+            if (view != null) {
+                WebViewRenderGuard.handle("CaptchaWebView", view, detail)
+                if (this@CaptchaWebViewActivity.webView === view) {
+                    this@CaptchaWebViewActivity.webView = null
+                }
             }
-            if (!isFinishing) {
+            if (!isFinishing && !isDestroyed) {
                 MsgUtil.showMsgLong(getString(R.string.msg_long_captchawebviewactivity_001))
                 setResult(RESULT_UNAVAILABLE)
                 finish()

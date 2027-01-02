@@ -21,9 +21,12 @@ object WebViewDeviceProfile {
             null
         }
         val missing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && webViewPackage == null
-
-        val userAgent = runCatching { WebSettings.getDefaultUserAgent(app) }.getOrNull()
-        val chromeMajor = WebViewCompatPolicy.chromeMajor(userAgent)
+        val versionName = webViewPackage?.versionName.orEmpty()
+        var chromeMajor = WebViewCompatPolicy.chromeMajorFromVersion(versionName)
+        if (chromeMajor == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !missing) {
+            val userAgent = runCatching { WebSettings.getDefaultUserAgent(app) }.getOrNull()
+            chromeMajor = WebViewCompatPolicy.chromeMajor(userAgent)
+        }
 
         // Build.SUPPORTED_64_BIT_ABIS 是 API 21；minSdk 19 上旧设备一律按 32 位算
         val is64Bit = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&

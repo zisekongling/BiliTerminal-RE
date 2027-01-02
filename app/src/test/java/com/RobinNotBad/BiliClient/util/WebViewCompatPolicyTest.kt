@@ -128,4 +128,31 @@ class WebViewCompatPolicyTest {
             )
         )
     }
+
+    @Test
+    fun `从 WebView versionName 解析主版本号`() {
+        assertEquals(61, WebViewCompatPolicy.chromeMajorFromVersion("61.0.3163.98"))
+        assertEquals(120, WebViewCompatPolicy.chromeMajorFromVersion(" 120.0.6099.230 "))
+        assertEquals(0, WebViewCompatPolicy.chromeMajorFromVersion(null))
+        assertEquals(0, WebViewCompatPolicy.chromeMajorFromVersion(""))
+        assertEquals(0, WebViewCompatPolicy.chromeMajorFromVersion("unknown"))
+    }
+
+    @Test
+    fun `日志 URL 脱敏剥离 query 与 fragment`() {
+        assertEquals(
+            "https://passport.bilibili.com/login",
+            WebViewCompatPolicy.sanitizeUrlForLog("https://passport.bilibili.com/login?token=secret&foo=bar#frag")
+        )
+        assertEquals(
+            "https://www.bilibili.com/toy/demo/",
+            WebViewCompatPolicy.sanitizeUrlForLog("https://www.bilibili.com/toy/demo/#hash")
+        )
+        assertEquals(
+            "https://www.bilibili.com/toy/demo/",
+            WebViewCompatPolicy.sanitizeUrlForLog("https://www.bilibili.com/toy/demo/")
+        )
+        assertEquals("(null)", WebViewCompatPolicy.sanitizeUrlForLog(null))
+        assertEquals("(null)", WebViewCompatPolicy.sanitizeUrlForLog("   "))
+    }
 }

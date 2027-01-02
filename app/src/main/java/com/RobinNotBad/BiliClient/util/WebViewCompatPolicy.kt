@@ -16,6 +16,7 @@ object WebViewCompatPolicy {
     const val MIN_CHROME_MAJOR = 83
 
     private val CHROME_MAJOR = Regex("Chrome/(\\d+)")
+    private val VERSION_MAJOR = Regex("^(\\d+)\\.")
 
     /** 设备侧采集到的判定输入。 */
     data class Profile(
@@ -32,6 +33,23 @@ object WebViewCompatPolicy {
         if (userAgent.isNullOrBlank()) return 0
         val match = CHROME_MAJOR.find(userAgent) ?: return 0
         return match.groupValues[1].toIntOrNull() ?: 0
+    }
+
+    /** 从 WebView 包 `versionName`（如 `120.0.6099.230`）取主版本；取不到返回 0。 */
+    fun chromeMajorFromVersion(versionName: String?): Int {
+        if (versionName.isNullOrBlank()) return 0
+        val match = VERSION_MAJOR.find(versionName.trim()) ?: return 0
+        return match.groupValues[1].toIntOrNull() ?: 0
+    }
+
+    /**
+     * 日志脱敏：仅保留 URL 的 `scheme://host/path`（剥离 query 与 fragment），
+     * 避免登录页/验证码页中的 token、ticket、challenge 等敏感参数写入日志。
+     */
+    fun sanitizeUrlForLog(rawUrl: String?): String {
+        if (rawUrl.isNullOrBlank()) return "(null)"
+        val end = rawUrl.indexOfAny(charArrayOf('?', '#'))
+        return if (end >= 0) rawUrl.substring(0, end) else rawUrl
     }
 
     /**

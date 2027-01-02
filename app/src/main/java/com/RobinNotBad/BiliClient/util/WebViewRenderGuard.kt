@@ -28,13 +28,14 @@ object WebViewRenderGuard {
      * 调用返回后，调用方必须把自己的 WebView 字段置空并展示兜底页，不能再使用这个实例。
      */
     @RequiresApi(Build.VERSION_CODES.O)
-    fun handle(owner: String, webView: WebView, detail: RenderProcessGoneDetail) {
-        val didCrash = detail.didCrash()
-        val url = runCatching { webView.url }.getOrNull() ?: "(null)"
+    fun handle(owner: String, webView: WebView, detail: RenderProcessGoneDetail?) {
+        val didCrash = detail?.didCrash() == true
+        val priority = detail?.rendererPriorityAtExit()?.toString() ?: "(null)"
+        val url = WebViewCompatPolicy.sanitizeUrlForLog(runCatching { webView.url }.getOrNull())
         Logu.w(
             "WebViewGuard",
             owner + " 渲染进程终止 didCrash=" + didCrash +
-                " priority=" + detail.rendererPriorityAtExit() +
+                " priority=" + priority +
                 " url=" + url
         )
         record(webView.context, owner, didCrash)
