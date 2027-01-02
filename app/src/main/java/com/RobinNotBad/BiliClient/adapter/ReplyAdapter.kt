@@ -56,8 +56,10 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.LongPressPrefs
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.ReplyPresence
 import com.RobinNotBad.BiliClient.util.ReplyState
 import com.RobinNotBad.BiliClient.util.ReplyStateStore
+import com.RobinNotBad.BiliClient.util.ReplyTombstoneStore
 import com.RobinNotBad.BiliClient.util.ReplyTapPolicy
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -397,6 +399,10 @@ class ReplyAdapter(
             } else {
                 reply.message
             }
+            // 反馈 #987：留档补显的幽灵条目整体降透明度，与正常服务端条目在视觉上区分开。
+            // holder 会被复用，普通条目必须复位回 1，否则划两下整页都变灰。
+            val isTombstone = reply.presenceStatus != null
+            replyHolder.itemView.alpha = if (isTombstone) 0.6f else 1f
             // 表情里如果有动图（26.11.28，#212），这一步把动画接上；没有就只是停掉上一批（列表复用）
             EmoteAnimBinder.bind(replyHolder.message)
             val panelEnabled = LongPressPrefs.isEnabled()
@@ -806,6 +812,18 @@ class ReplyAdapter(
                     ManageAction(ManageAction.Kind.TOP, UiText.of("置顶评论"), false) { setReplyTop(reply, true) }
             )
         }
+        // 反馈 #987：留档补显的幽灵条目有专属操作——重新检测状态 / 删除本机留档。
+        // 不给它们出「删除评论」：评论本体可能仍被服务端持有（审核中/仅自己可见），
+        // 走删除接口的结果只会让本机留档与真实状态错乱；用户想清理用「删除本机留档」。
+        if (reply.presenceStatus != null) {
+            actions.add(ManageAction(ManageAction.Kind.EXTRA, UiText.of("重新检测评论状态"), false) {
+                recheckReplyPresence(reply)
+            })
+            actions.add(ManageAction(ManageAction.Kind.DELETE, UiText.of("删除本机留档"), true) {
+                confirmRemoveTombstone(reply)
+            })
+        }
+
         // 「删除评论」的门槛必须在这里再判一次：本方法原来只被管理按钮调用（按钮本身就
         // 只在 canManage 时可见），现在别人的评论长按也会进来，漏判就会给出一个必然失败的删除项。
         if (canManage(reply)) actions.add(ManageAction(ManageAction.Kind.DELETE, UiText.of("删除评论"), true) {
@@ -871,6 +889,65 @@ class ReplyAdapter(
                 (context as Activity).runOnUiThread { MsgUtil.err(e) }
             }
         }
+    }
+
+    /**
+     * 手动复检一条留档评论的可见性（反馈 #987，长按面板「重新检测评论状态」）。
+     *
+     * 结果三种落点：
+     * - NORMAL / UNKNOWN → 撤销留档并摘掉幽灵条目：NORMAL 是真的复活了；UNKNOWN 说明
+     *   连探测都没跑成，继续按幽灵显示只会传播一个没根据的状态，先摘掉让用户刷新重试；
+     * - 其它有实锤的状态 → 更新留档与角标，正文内容不动。
+     *
+     * 网络请求在后台线程，列表改动统一回主线程（与 [deleteReply] 同一套约定）。
+     */
+    private fun recheckReplyPresence(reply: Reply) {
+        MsgUtil.showMsg(UiText.of("正在检测评论状态…"))
+        CenterThreadPool.run {
+            val status = ReplyApi.checkReplyPresence(oid, reply.rpid, replyType)
+            val account = currentAccount()
+            if (status == ReplyPresence.NORMAL || !ReplyPresence.shouldKeepTombstone(status)) {
+                ReplyTombstoneStore.remove(account, oid, replyType, reply.rpid)
+            } else {
+                ReplyTombstoneStore.updateStatus(
+                    account, oid, replyType, reply.rpid, status, System.currentTimeMillis()
+                )
+            }
+            (context as Activity).runOnUiThread {
+                val index = replyList.indexOfFirst { it.rpid == reply.rpid && it.presenceStatus != null }
+                if (index >= 0) {
+                    if (status == ReplyPresence.NORMAL || !ReplyPresence.shouldKeepTombstone(status)) {
+                        // 复活 / 状态失效：摘掉幽灵条目，服务端条目（或下次刷新）接管
+                        replyList.removeAt(index)
+                    } else {
+                        replyList[index].presenceStatus = status
+                        replyList[index].pubTime = UiText.of("刚刚 · ") + ReplyPresence.statusText(status)
+                    }
+                    notifyDataSetChanged()
+                }
+                MsgUtil.showMsgLong(ReplyPresence.statusText(status) + UiText.of("\n") + ReplyPresence.statusDetail(status))
+            }
+        }
+    }
+
+    private fun confirmRemoveTombstone(reply: Reply) {
+        TerminalDialog.confirm(
+            context = context,
+            title = UiText.of("删除本机留档"),
+            message = UiText.of("这条评论的留档记录会从本机删除，评论区不再补显它。确定吗？"),
+            confirmText = UiText.of("删除"),
+            onConfirm = { removeTombstone(reply) }
+        ).show()
+    }
+
+    private fun removeTombstone(reply: Reply) {
+        ReplyTombstoneStore.remove(currentAccount(), oid, replyType, reply.rpid)
+        val index = replyList.indexOfFirst { it.presenceStatus != null && it.rpid == reply.rpid }
+        if (index >= 0) {
+            replyList.removeAt(index)
+            notifyDataSetChanged()
+        }
+        MsgUtil.showMsg(UiText.of("已删除本机留档"))
     }
 
     private fun confirmDeleteReply(reply: Reply) {
@@ -1116,6 +1193,14 @@ class ReplyAdapter(
     fun startReplyInfoActivity(reply: Reply?) {
         if (reply == null)
             return
+        // 反馈 #987：留档幽灵条目在公开列表里并不存在，进楼层页只会拉到一个必然失败的
+        // 楼中楼请求。点它时给出状态说明并停留原地，状态详情与复检入口在长按面板里。
+        if (reply.presenceStatus != null) {
+            MsgUtil.showMsgLong(
+                ReplyPresence.statusText(reply.presenceStatus) + UiText.of("\n") + ReplyPresence.statusDetail(reply.presenceStatus)
+            )
+            return
+        }
         // 同一条评论的楼层页已经开着就别再叠一层，否则返回要按好几下（#236）
         val currentFloorRpid = (context as? ReplyInfoActivity)?.rootRpid() ?: 0L
         if (currentFloorRpid != 0L && currentFloorRpid == reply.rpid)

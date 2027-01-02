@@ -25,10 +25,14 @@ import com.RobinNotBad.BiliClient.api.ReplyApi
 import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.Reply
+import com.RobinNotBad.BiliClient.model.UserInfo
+import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.ReplyPresence
+import com.RobinNotBad.BiliClient.util.ReplyTombstoneStore
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SplashTextPolicy
@@ -340,17 +344,59 @@ class WriteReplyActivity : BaseActivity() {
                                 // 反馈 #85：/x/v2/reply/add 可能在评论还没进公开列表（审核中 /
                                 // 尚未同步）时就回 code=0。以前这里直接报「发送成功」并本地插一条，
                                 // 用户一刷新评论区就发现评论没了，体验上就是「发不出去」。
-                                // 所以一级评论发出后先回评论区核实；查不到就如实说「暂未确认」，
-                                // 并且**不插入本地列表、不关页面**，让用户能稍后自己刷新确认。
+                                // 所以一级评论发出后先回评论区核实；查不到就如实说「暂未确认」。
+                                // 反馈 #987 在此基础上前进了一步：核实不到 ≠ 发送失败，先用
+                                // 游客/登录双视角探测把状态定性（正常/审核中/仅自己可见/已删除…），
+                                // 再把评论以「留档幽灵条目」插进评论区并持久化到本地——
+                                // 用户能看到这条评论的下落，之后下拉刷新或手动复检还能看着它复活。
                                 val isRootComment = rpid == 0L && parent == 0L
                                 if (isRootComment && result.rpid > 0
                                     && !ReplyApi.isReplyVisible(oid, result.rpid, replyType)
                                 ) {
-                                    runOnUiThread {
-                                        MsgUtil.showMsgLong(
-                                            UiText.of("评论已提交，但评论区暂时查不到（可能正在审核）。稍后刷新看看，先别重复发送")
+                                    val status = ReplyApi.checkReplyPresence(oid, result.rpid, replyType)
+                                    val nowMs = System.currentTimeMillis()
+                                    val accountMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+                                    if (ReplyPresence.shouldKeepTombstone(status)) {
+                                        ReplyTombstoneStore.record(
+                                            ReplyTombstoneStore.Record(
+                                                uid = accountMid, oid = oid, type = replyType,
+                                                rpid = result.rpid, root = 0L,
+                                                message = text, postTime = nowMs,
+                                                status = status, lastCheckTime = nowMs
+                                            )
                                         )
                                     }
+                                    // 幽灵条目要显示成「我发的评论」：sender 从本地账号列表取，
+                                    // 拿不到（未登录/极端情况）也至少要非 null，否则渲染会整行跳过
+                                    val sender = UserInfo()
+                                    sender.mid = accountMid
+                                    for (info in AccountManager.getAccounts()) {
+                                        if (info.mid == accountMid) {
+                                            sender.name = info.name
+                                            sender.avatar = info.avatar
+                                            break
+                                        }
+                                    }
+                                    if (sender.name.isNullOrEmpty()) sender.name = "我"
+                                    val ghost = Reply()
+                                    ghost.rpid = result.rpid
+                                    ghost.oid = oid
+                                    ghost.ctime = nowMs / 1000
+                                    ghost.pubTime = UiText.of("刚刚 · ") + ReplyPresence.statusText(status)
+                                    ghost.message = text
+                                    ghost.presenceStatus = status
+                                    ghost.forceDelete = true
+                                    ghost.sender = sender
+                                    runOnUiThread {
+                                        MsgUtil.showMsgLong(
+                                            UiText.of("评论已提交，当前状态：") + ReplyPresence.statusText(status)
+                                                + UiText.of("\n") + ReplyPresence.statusDetail(status)
+                                        )
+                                    }
+                                    // 走正常的「本地插入」链路（ReplyFragment 会 remember 并补显），
+                                    // 评论立刻出现在列表顶部，而不是等用户自己刷新
+                                    EventBus.getDefault().post(ReplyEvent(1, ghost, pos, oid))
+                                    finish()
                                     return@run
                                 }
                                 if (resultReply != null) {
