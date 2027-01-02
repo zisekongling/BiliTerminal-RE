@@ -28,7 +28,13 @@ internal object IjkLibraryCache {
                     if (tmp.length() != entry.size) throw IOException("解压不完整：$name")
                     tmp.setReadable(true, true)
                     tmp.setExecutable(true, true)
-                    if (!tmp.renameTo(File(dir, name))) throw IOException("替换失败：$name")
+                    val target = File(dir, name)
+                    if (!tmp.renameTo(target)) {
+                        // renameTo 在目标已存在时并非所有实现都会覆盖（Windows 就会失败）；
+                        // 先删旧文件再换一次。缓存目录丢了下次进这里会重新解压。
+                        target.delete()
+                        if (!tmp.renameTo(target)) throw IOException("替换失败：$name")
+                    }
                 } finally {
                     tmp.delete()
                 }
