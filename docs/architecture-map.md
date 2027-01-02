@@ -2898,6 +2898,16 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **要关就得连带验收**：这不是「省一次 Binder」，而是换掉整条图片请求链路。真要做，得先在真机上确认三件事——B 站图床（`i0.hdslb.com` 等）带 Cookie 后不出 403、站外图床（`afdiancdn.com`）仍然只带 UA、反馈附图（`X-Install-Id`）仍能读出来。收益是毫秒级，风险是全线图片，**不做**。
 - **顺带记下的事实**：`@GlideModule` 写在 **Kotlin** 类上，而 `app/build.gradle` 用的是 `annotationProcessor`（javac 的处理器，不处理 Kotlin 源）。当前 `GeneratedAppGlideModuleImpl` 确实出现在 APK 里（`classes3.dex` 字节可搜到，`CustomGlideModule` 在 `classes2.dex`），所以模块是生效的；但如果哪天把它改成「不生效」，第一个症状就是 `applyOptions` 里的 RGB_565 / 缓存尺寸全部失效。
 
+### 7.116 DLNA 投屏：局域网明文只能走裸 Socket，取流复用 TV playurl（27.01.02）
+
+- **来路**：参照 PiliPlus 的投屏功能（`pages/dlna/view.dart` + `dlna_dart`），在手表端实现「取流 → 搜设备 → SetAVTransportURI + Play」。
+- **链路**：播放器「投屏」按钮（`PlayerButtons.CAST`，默认在「更多」收纳格）→ `PlayerCast.startCastCurrentVideo()` → `CastApi.fetchCastUrl(cid, objectId, playurlType, qn)`。投稿按 `aid` + `playurl_type=1`，番剧按 `epid` + `playurl_type=2`；`object_id` 与 `playurl_type` 必须成对，沿用 PiliPlus `onCast()` 的口径。接口是 `GET https://api.bilibili.com/x/tv/playurl`，签名直接复用 `LoginApi.tvSign`（TV appkey，不新增凭据）；只取 `data.durl[0]` 的完整流地址，`backup_url` 兜底，没有 `durl` 即「不支持投屏」。清晰度用播放页当前值，`currentQuality<=0` 时退回 `startupDefaultQn()`。
+- **协议层在 `util/dlna/`**：`DlnaProtocol`（纯函数：M-SEARCH、SSDP 解析、设备描述 XML 解析、controlURL 解析与 Lebo 畸形补 `./`、SOAP 组装、DIDL-Lite、私有地址判定）、`DlnaDiscovery`（UDP 239.255.255.250:1900 多播 + `MulticastLock`，5 秒内发 `MediaRenderer` 与 `ssdp:all` 两类 M-SEARCH，按 `udn` 去重）、`DlnaCaster`（SetAVTransportURI / Play / Pause / Stop，响应体里带 `<errorCode>` 仍按失败抛出）、`LocalHttpClient` + `LocalHttpParser`（裸 Socket 的 HTTP/1.1 客户端，支持 chunked）。
+- **为什么不用 OkHttp / HttpURLConnection**：DLNA 设备描述与控制地址是局域网明文 `http://`，Android 8+ 的 NetworkSecurityPolicy 会拦截，`network_security_config.xml` 的白名单只能按域名放行、对 IP 地址无效，也不该为局域网设备放宽白名单。`LocalHttpClient` 在连接前校验 DNS 解析出的**每一个**地址都属于私有网段 / 回环 / 链路本地（`DlnaProtocol.isPrivateAddress`），公网地址直接拒绝，所以它不能当作通用明文客户端来用。
+- **交互与 PiliPlus 一致**：进入 `CastActivity` 即搜索，点设备后先在后台 `pause` 上一台（失败忽略），再 `SetAVTransportURI` + `Play`；成功高亮该行并提示，失败恢复状态并提示原因。每轮搜索有 `scanGeneration`，旧线程迟到的回调一律丢弃。
+- **权限与清单**：`CHANGE_WIFI_MULTICAST_STATE` 仅用于拿 `MulticastLock` 收 SSDP 多播回包；`CastActivity` 主清单 `exported="false"`，debug 清单按调试约定补导出 + DUMP 条目。
+- **未做**：进度 / 音量回控、设备状态订阅（与 PiliPlus 现行能力一致）。
+
 ---
 
 ## 10. 动手前的检查清单

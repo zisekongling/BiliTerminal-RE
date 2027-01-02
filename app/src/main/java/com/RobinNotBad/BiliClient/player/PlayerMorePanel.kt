@@ -416,6 +416,7 @@ internal class PlayerMorePanel(
         PlayerButtons.FAVORITE -> R.drawable.ic_player_more_star
         PlayerButtons.DOWNLOAD -> R.drawable.ic_player_more_download
         PlayerButtons.SLEEP_TIMER -> R.drawable.ic_player_more_moon
+        PlayerButtons.CAST -> R.drawable.ic_player_more_cast
         else -> 0
     }
 
@@ -437,6 +438,7 @@ internal class PlayerMorePanel(
         PlayerButtons.SLEEP_TIMER -> R.string.player_more_moon
         PlayerButtons.SEEK_BACK -> R.string.player_more_seek_back
         PlayerButtons.SEEK_FORWARD -> R.string.player_more_seek_forward
+        PlayerButtons.CAST -> R.string.player_more_cast
         else -> 0
     }
 

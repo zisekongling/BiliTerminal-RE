@@ -248,6 +248,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 放大（反馈 #293）：默认连收纳格都不进，用户摆进槽位才出现；图标随放大状态换。 */
     internal lateinit var btn_zoom: ImageButton
 
+    /** 投屏（27.01.02 新增）：动作类按钮，默认收在「更多」收纳格里。 */
+    internal lateinit var btn_cast: ImageButton
+    /** 正在取投屏地址：防连点重复请求。 */
+    internal var castPreparing: Boolean = false
+
     /**
      * [refreshZoomIcon] 上次画出来的放大状态。
      *

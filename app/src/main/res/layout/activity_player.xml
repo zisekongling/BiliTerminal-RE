@@ -1441,6 +1441,18 @@
             android:scaleType="fitXY"
             app:srcCompat="@drawable/ic_player_zoom" />
 
+        <!-- 27.01.02 投屏（DLNA）：动作类按钮，默认收在「更多」收纳格里 -->
+        <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
+            android:id="@+id/btn_cast"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:padding="10dp"
+            android:adjustViewBounds="true"
+            android:background="?android:attr/selectableItemBackground"
+            android:contentDescription="@string/setting_player_btn_cast"
+            android:scaleType="fitXY"
+            app:srcCompat="@drawable/icon_cast" />
+
     </LinearLayout>
 
     <!--

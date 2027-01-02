@@ -69,6 +69,12 @@ object PlayerButtons {
     const val NEXT_VIDEO = "next_video"
 
     /**
+     * 投屏（27.01.02 新增）：把当前视频经 DLNA 推到局域网里的电视。与上面七个动作类按钮
+     * 同档——没有可调设置，默认收在「更多」收纳格里，直播 / 本地文件点击时提示不支持。
+     */
+    const val CAST = "cast"
+
+    /**
      * 放大（26.11.29 新增，反馈 #293）。
      *
      * 点一下把画面放大到 2 倍，再点一下复原；按钮图标跟着当前状态换（放大镜加号 / 减号）。
@@ -156,6 +162,8 @@ object PlayerButtons {
         // 上一个/下一个复用线控跳曲那套逻辑（队列优先、再回落分P），单P且无连播队列时点了没反应，故标注意。
         Button(PREV_VIDEO, R.string.setting_player_btn_prev_video, R.drawable.icon_player_prev, mayHide = true),
         Button(NEXT_VIDEO, R.string.setting_player_btn_next_video, R.drawable.icon_player_next, mayHide = true),
+        // 投屏（27.01.02）：参照 PiliPlus 的 DLNA 推送，默认在「更多」收纳格里
+        Button(CAST, R.string.setting_player_btn_cast, R.drawable.icon_cast, mayHide = true),
         // 放大（26.11.29，反馈 #293）：默认连收纳格都不进，要用户自己在按钮布局里摆出去（见 overflowHidden）
         Button(ZOOM, R.string.setting_player_btn_zoom, R.drawable.ic_player_zoom, PlayerSettingsGroups.DISPLAY, mayHide = true, overflowHidden = true)
     )

@@ -172,6 +172,7 @@ internal fun PlayerActivity.findview() {
     btn_prev_video = findViewById(R.id.btn_prev_video)
     btn_next_video = findViewById(R.id.btn_next_video)
     btn_zoom = findViewById(R.id.btn_zoom)
+    btn_cast = findViewById(R.id.btn_cast)
     action_card = findViewById(R.id.action_card)
     action_card_title = findViewById(R.id.action_card_title)
     action_card_options = findViewById(R.id.action_card_options)
@@ -608,6 +609,7 @@ private fun PlayerActivity.buttonViewById(key: String): View? = when (key) {
     PlayerButtons.PREV_VIDEO -> btn_prev_video
     PlayerButtons.NEXT_VIDEO -> btn_next_video
     PlayerButtons.ZOOM -> btn_zoom
+    PlayerButtons.CAST -> btn_cast
     else -> null
 }
 

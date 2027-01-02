@@ -44,6 +44,7 @@ internal object PlayerButtonGuide {
         PlayerButtons.PREV_VIDEO to R.string.player_guide_prev_video,
         PlayerButtons.NEXT_VIDEO to R.string.player_guide_next_video,
         PlayerButtons.ZOOM to R.string.player_guide_zoom,
+        PlayerButtons.CAST to R.string.player_guide_cast,
     )
 }
 

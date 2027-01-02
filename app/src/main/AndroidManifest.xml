@@ -52,6 +52,12 @@
         android:name="android.permission.READ_PHONE_STATE"
         tools:node="remove" />
 
+    <!-- 27.01.02 DLNA 投屏：发现局域网设备要收 SSDP 响应，发现期间必须持有 Wi-Fi MulticastLock
+         （不少机型不持锁就收不到组播/单播响应）。这是普通安装期权限，不弹框、不涉及位置信息。
+         局域网明文 HTTP 只走 util/dlna/LocalHttpClient（裸 Socket，仅私有网段），
+         没有放宽 network_security_config 的域名白名单。 -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
     <!--
       Android 11（API 30）起包可见性默认收紧：不在清单里声明 queries，queryIntentActivities()
       只看得见自己。本应用有两处「挑一个别的应用来打开网页」的判断（util/DeepLinkDispatcher 的
@@ -336,6 +342,12 @@
             android:exported="false"
             android:label="@string/text_activitysettingplayerchoose_06"
             android:theme="@style/Theme.NoSwipe" />
+        <!-- DLNA 投屏设备选择页（27.01.02）：只被播放页的投屏按钮拉起，不导出、锁方向。 -->
+        <activity
+            android:name=".activity.player.CastActivity"
+            android:exported="false"
+            android:label="@string/cast_page_title"
+            android:screenOrientation="locked" />
         <activity
             android:name=".activity.player.AudioPlayerActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"

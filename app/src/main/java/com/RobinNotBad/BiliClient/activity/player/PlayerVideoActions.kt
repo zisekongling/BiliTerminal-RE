@@ -41,6 +41,7 @@ internal fun PlayerActivity.initActionButtons() {
     btn_prev_video.visibility = View.VISIBLE
     btn_next_video.visibility = View.VISIBLE
     btn_zoom.visibility = View.VISIBLE
+    btn_cast.visibility = View.VISIBLE
     btn_sleep_timer.setOnClickListener { showSleepTimerCard() }
     btn_like.setOnClickListener { toggleLike() }
     btn_coin.setOnClickListener { showCoinCard() }
@@ -49,6 +50,7 @@ internal fun PlayerActivity.initActionButtons() {
     btn_prev_video.setOnClickListener { playPreviousVideo() }
     btn_next_video.setOnClickListener { playNextVideo() }
     btn_zoom.setOnClickListener { toggleVideoZoom() }
+    btn_cast.setOnClickListener { startCastCurrentVideo() }
 
     // 听视频 / 视频信息 / 分P / 自动连播在 initUI 阶段就能判定可用性，避免加载期间一直隐藏
     if (!isLiveMode && !isLocalAudioFile) {
