@@ -49,6 +49,8 @@ class UserInfoActivity : BaseActivity() {
         fragmentList.add(ufFragment)
         // 最后一页「更多」（26.12.12）：分享主页 / 拉黑（解除）/ 举报（仅私有构建）
         fragmentList.add(UserMoreFragment.newInstance(mid))
+        // 预建全部页签只为滑动顺滑；各页签的网络首屏由可见性闸控制，实际只加载用户正在看的那一页，
+        // 不在这里按「页签数」并发请求资料、公告、投稿、专栏、收藏夹和关系。
         viewPager.offscreenPageLimit = fragmentList.size
 
         val vpfAdapter = ViewPagerFragmentAdapter(supportFragmentManager, fragmentList)
