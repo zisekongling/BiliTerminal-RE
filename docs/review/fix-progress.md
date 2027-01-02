@@ -12,6 +12,7 @@
 
 ## 1. 当前版本状态
 
+- **圆屏识别误判修复（反馈 #869）**：`RoundScreenCompat.isLikelyRoundWatch()` 不再按品牌关键字或「FEATURE_WATCH 即圆屏」泛化，改为确切型号白名单 `oww251` / `leo-bx9`；剔除 `xtc` / `imoo` / `bbk` / `小天才` 等方屏儿童表品牌。系统 `isScreenRound` 仍优先，未识别型号先方屏、可手动开圆屏适配。`displaySpecs()` 改为 `realMetrics` 与 `resources` 逐轴取小值（`smallerValidPx`），防应用内改密度导致尺寸漂移。补方形 Wear 手表、XTC 240×240 @1、OPPO OWW211/221、小米方屏等反例单测。**L0**：`:app:assembleDebug` + `:app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，582 套件 / 5837 用例 / 0 失败（`RoundScreenCompatTest` 14/14、`PlayerRoundModeWiringTest` 8/8）；`regression.py` 核对 5837 通过用例。未验证（L2）：真机 XTC 方屏默认方屏、圆屏表自动圆屏。
 - **静音视频与其他应用同时播放（反馈 #994）**：软件输出为零时不申请音频焦点；在播解除静音才申请，再静音即归还。显式「整机媒体音量归零」仍作用于整个设备。焦点调用在 API 19/29/34 的 30 项对照通过；未验证：OPPO OWW212 上其他音乐应用连续出声及实机切换。
 
 - **集成审查 #249、#250、#251**：按有效轨道判断是否只有 AI 字幕，缺编号的字幕仍可选，切轨或关闭后旧请求停止重试。短视频手势说明跟随复原开关。未验证：新旧播放器顶栏居中与圆角避让、圆屏列表点赞动画、短视频双击与翻页、仅 AI 字幕提示和长视频跨空段弹幕。
