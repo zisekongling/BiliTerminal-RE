@@ -17,12 +17,15 @@ import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
 import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
+import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.LocalReplyCache
 import com.RobinNotBad.BiliClient.util.ReplyFetchPolicy
+import com.RobinNotBad.BiliClient.util.ReplyPresence
 import com.RobinNotBad.BiliClient.util.ReplyState
 import com.RobinNotBad.BiliClient.util.ReplyStateStore
+import com.RobinNotBad.BiliClient.util.ReplyTombstoneStore
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.LandscapeContent
 import java.util.Collections
@@ -313,15 +316,111 @@ class ReplyFragment : RefreshListFragment() {
      *
      * <p>只在「服务端这一页没给全」时才有内容可补：正常刷新会先 clear 再 addAll，
      * 补回的是本地 cache 里还没过期、且服务端列表里确实没有的那些。
+     *
+     * <p>反馈 #987：补完本地 cache 再做一遍**留档核对**（[mergeTombstones]）——
+     * 被秒删/审核中的评论靠持久化留档长期补显，而不是 5 分钟窗口一过就凭空消失。
      */
     private fun mergeLocalReplies() {
         val list = replyList ?: return
         val merged = localReplies.mergeInto(list, System.currentTimeMillis())
-        if (merged.isEmpty()) return
+        val tombstonesChanged = mergeTombstones(list)
+        if (merged.isEmpty() && !tombstonesChanged) return
         for (reply in merged) {
             if (reply.rpid > 0) loadedRpids.add(reply.rpid)
         }
         replyAdapter?.notifyDataSetChanged()
+    }
+
+    /**
+     * 翻页路径的留档复活核对（反馈 #987）。
+     *
+     * <p>下拉刷新会走 [mergeTombstones] 全量核对，但翻页不会：被留档的评论如果恰好在
+     * 这一页里「复活」（审核通过后放出），不核对的话列表会同时出现幽灵条目和服务端
+     * 真身两行，要等下次下拉刷新才纠正。这里对翻页新拿到的条目做增量核对。
+     *
+     * <p>只做「撤销留档 + 摘幽灵」，不补显——补显在 [mergeTombstones] 里。
+     * 必须在主线程调用（与翻页 runOnUiThread 的约定一致）。
+     *
+     * @param incoming 本页从服务端拿到的条目（已滤掉别处删除）
+     */
+    private fun revokeTombstonesIfVisible(incoming: List<Reply>) {
+        if (incoming.isEmpty() || account <= 0L) return
+        val records = ReplyTombstoneStore.list(account, aid, replyType)
+        if (records.isEmpty()) return
+        val recorded = HashSet<Long>(records.size * 2)
+        for (record in records) recorded.add(record.rpid)
+        val list = replyList ?: return
+        var changed = false
+        for (item in incoming) {
+            if (item.rpid <= 0 || !recorded.contains(item.rpid)) continue
+            ReplyTombstoneStore.remove(account, aid, replyType, item.rpid)
+            val index = list.indexOfFirst { it.presenceStatus != null && it.rpid == item.rpid }
+            if (index >= 0) {
+                list.removeAt(index)
+                changed = true
+            }
+        }
+        if (changed) replyAdapter?.notifyDataSetChanged()
+    }
+
+    /**
+     * 留档核对与幽灵条目补显（反馈 #987「被秒删的评论要能显示」）。
+     *
+     * 每次刷新拿到服务端列表后逐条核对当前账号在该评论区的留档：
+     * - **评论回来了**（审核通过/此前误判）：撤销留档（复活），并把上一轮补显的幽灵条目摘掉，
+     *   让真正的服务端条目接管——否则同一 rpid 会出现「幽灵 + 真身」两行；
+     * - **评论还没回来**：把留档以幽灵条目补回列表顶部，带上状态角标
+     *   （审核中/仅自己可见/已删除…，文案见 [ReplyPresence.statusText]）。
+     *
+     * 留档**只对本机当前账号生效**（uid 维度），换账号不显示别人的留档。
+     *
+     * @return 列表是否被改动过（调用方据此决定要不要 notifyDataSetChanged）
+     */
+    private fun mergeTombstones(list: MutableList<Reply>): Boolean {
+        if (account <= 0L) return false
+        val records = ReplyTombstoneStore.list(account, aid, replyType)
+        if (records.isEmpty()) return false
+        var changed = false
+        // 幽灵条目的 sender 统一取一次当前账号（留档都是「我发的评论」）
+        var ghostSender: UserInfo? = null
+        for (record in records) {
+            val ghostIndex = list.indexOfFirst { it.presenceStatus != null && it.rpid == record.rpid }
+            if (ReplyApi.containsReplyId(list, record.rpid)) {
+                // 复活：撤销留档；幽灵条目还在列表就摘掉（服务端真身已经在了）
+                ReplyTombstoneStore.remove(account, aid, replyType, record.rpid)
+                if (ghostIndex >= 0) {
+                    list.removeAt(ghostIndex)
+                    changed = true
+                }
+                continue
+            }
+            if (ghostIndex >= 0) continue // 本轮已经补显过（fallback 重拉等路径会重复进来）
+            val sender = ghostSender ?: run {
+                val info = UserInfo()
+                for (accountInfo in AccountManager.getAccounts()) {
+                    if (accountInfo.mid == account) {
+                        info.name = accountInfo.name
+                        info.avatar = accountInfo.avatar
+                        break
+                    }
+                }
+                if (info.name.isNullOrEmpty()) info.name = "我"
+                ghostSender = info
+                info
+            }
+            val ghost = Reply()
+            ghost.rpid = record.rpid
+            ghost.oid = record.oid
+            ghost.ctime = record.postTime / 1000
+            ghost.pubTime = UiText.of("刚刚 · ") + ReplyPresence.statusText(record.status)
+            ghost.message = record.message
+            ghost.presenceStatus = record.status
+            ghost.forceDelete = true
+            ghost.sender = sender
+            list.add(0, ghost)
+            changed = true
+        }
+        return changed
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -429,6 +528,9 @@ class ReplyFragment : RefreshListFragment() {
                         }
                         // 服务端快照先入库（供其它页面合并），再把已在别处删掉的条目挡在列表外
                         ReplyStateStore.instance.observeReplies(list, account, replyType, aid, read)
+                        // 反馈 #987：翻页路径的留档复活核对——被留档的评论恰好在其他页「复活」时，
+                        // 不核对就会出现「幽灵条目 + 服务端真身」两行并存，要等下次刷新才纠正
+                        revokeTombstonesIfVisible(list)
                         val visible = ArrayList<Reply>(list.size)
                         for (item in list) {
                             if (item == null) continue

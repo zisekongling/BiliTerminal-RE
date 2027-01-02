@@ -54,6 +54,17 @@ public class Reply implements Serializable {
     public long root;
     public long parent;
     public boolean forceDelete;
+    /**
+     * 评论可见性留档状态（反馈 #987「被秒删的评论要能显示」）。
+     *
+     * <p>非 null 表示这一行是**本机留档补显的幽灵条目**——评论已发出（服务端确认过 rpid），
+     * 但公开列表查不到，由 {@code ReplyTombstoneStore} 留档后补回列表。取值为
+     * {@code ReplyPresence} 的状态常量（normal/invisible/shadow_banned/deleted/not_found/
+     * under_review/unknown），界面据此渲染状态角标。
+     *
+     * <p>正常从服务端列表解析出来的评论恒为 null，序列化（Serializable）兼容性不受影响。
+     */
+    public String presenceStatus;
     public String ofBvid = "";
     /**
      * 发布时间戳（**秒**，即服务端 {@code ctime} 原值）。
