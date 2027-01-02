@@ -12,6 +12,12 @@
 
 ## 1. 当前版本状态
 
+- **反馈 #522 修复：Toy / WebView 页渲染进程终止导致「应用已停止运行」（L0 已验，L2 待真机人工）**：
+  - **根因链**：Android 8.0+ 的 WebView 默认把页面放在独立渲染进程里；渲染进程崩溃或被系统 LMK 回收时，宿主 `WebViewClient` 若没实现 `onRenderProcessGone` 并返回 true，应用会被系统直接停止（无 Java 堆栈、无崩溃报告）。反馈设备（Android 8.1 / API 27 / armeabi-v7a / 2GB / 240×296，SC9820E）正是「32 位 + 老内核 + 低内存」的高风险区间，内置玩具页（私有侧 ToyWebActivity）这类重 H5 页面一加载就容易触发。反编译 26.12.07.1 / 26.12.14.2 / 26.12.29.1 三版 APK 确认全仓（含公开侧）都没有 `onRenderProcessGone` 实现。
+  - **公开侧改法**：新增 `util/WebViewCompatPolicy.kt`（纯逻辑风险判定：无 WebView 包 / API<26 / Chrome 主版本 < 83 / 32 位且系统 ≤8.1 / 低内存 32 位任一命中即判风险）、`util/WebViewDeviceProfile.kt`（采集 SDK、64 位、lowRam、WebView 包与内核版本，全程吞异常）、`util/WebViewRenderGuard.kt`（渲染进程终止的统一处置：W 级日志 + SharedPreferences 诊断计数 + 安全销毁失效实例）；`CaptchaWebViewActivity` 与 `BrowserLoginActivity` 的 WebViewClient 补 `onRenderProcessGone`（销毁 + 提示不可用 + 结束页面，验证码页照旧回 `RESULT_UNAVAILABLE`）；`OptionalFeatures.openToyFromUrl` 在内置实现在场时先判 `toyEmbeddedWebViewAllowed(context)`，风险设备直接退回系统浏览器，并新增同名门面方法供私有玩具页在「去游玩」前直接调用（同模块直连，不走反射）。
+  - **私有侧待改（另出交接单，不进公开仓）**：`ToyWebActivity` 的 `WebViewClient` 与 `onCreateWindow` 弹窗 WebView 补 `onRenderProcessGone`（处置 + 原生兜底页，崩溃场景不自动重载同一 URL）；`ToyDetailFragment.play()` 启动内置页前先问 `OptionalFeatures.toyEmbeddedWebViewAllowed`；`KazumiWebViewCapability` 与 Toy 页合并为「只建一次 WebView」，去掉主线程先探后建的双初始化。
+  - **L0**：本机补装 Android SDK 34（JDK 20）后 `./gradlew :app:verifyVersionConsistency :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1` → BUILD SUCCESSFUL（8m46s）；standard 单测 **5983 例 / 0 失败 / 0 错误 / 0 跳过**（含新增 `WebViewCompatPolicyTest` 10/10），`scripts/ci/regression.py` 核对 5983 个通过用例；双 flavor Debug APK 均产出（standard/coexist × 4 ABI）。**未验证（L2，交人工）**：SC9820E / Android 8.1 真机上玩具深链改走系统浏览器、内置验证码页在渲染进程被杀后不再带崩应用；`chrome://crash` 注入实验验证 Toy 页兜底；低内存设备 `isLowRamDevice` 命中率。
+
 - **反馈 #782 候选修复：用户主页首屏并发与可选公告拖垮动态页（L0 部分通过，L2 待真机人工）**：
   - **根因链**：`UserInfoActivity` 用 `offscreenPageLimit = fragmentList.size` 预建全部五个页签，各页签创建后立即发首屏请求；动态页自己又会依次请求资料卡、空间公告、空间资料和空间动态。空间公告只是附加文字，失败却会中断 `getUserInfo`，导致动态列表请求尚未发出就进入 `loadFail(e)`；`IOException` 被统一显示成「网络错误」。与此同时，其它预加载页签的失败也会通过全局提示冒到正在看的动态页上；匿名抽查公开接口显示 UP 主与多位评论者的公告、空间动态接口本身都能正常返回，代码也没有按搜索来源或评论者身份分流。
   - **改法**：纳入 PR #263 的公告容错（公告超时、IO、坏 JSON 只省略公告；主资料卡与动态失败仍照常上报）；新增 `ProfileLoadGate` 与 `UserProfileListFragment`，五个主页页签只在首次真正可见时放行首屏请求，切走再切回不自动重拉、下拉刷新不变；列表基类拆出 `announceLoadFailure`，隐藏或已划走的页签不再弹全局错误提示。

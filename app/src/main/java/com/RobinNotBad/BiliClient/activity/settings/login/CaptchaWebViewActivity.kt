@@ -12,11 +12,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.RenderProcessGoneDetail
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.util.CaptchaParamPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.WebViewRenderGuard
 import org.json.JSONObject
 
 class CaptchaWebViewActivity : BaseActivity() {
@@ -314,6 +316,24 @@ class CaptchaWebViewActivity : BaseActivity() {
 
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             return false
+        }
+
+        /**
+         * 反馈 #522：Android 8.0+ 渲染进程被系统回收或 native 崩溃时，不处理会直接把
+         * 整个应用停掉。这里销毁失效实例、提示不可用并结束页面，让上层退回扫码/密码登录。
+         */
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            if (view == null || detail == null) return true
+            WebViewRenderGuard.handle("CaptchaWebView", view, detail)
+            if (this@CaptchaWebViewActivity.webView === view) {
+                this@CaptchaWebViewActivity.webView = null
+            }
+            if (!isFinishing) {
+                MsgUtil.showMsgLong(getString(R.string.msg_long_captchawebviewactivity_001))
+                setResult(RESULT_UNAVAILABLE)
+                finish()
+            }
+            return true
         }
     }
 

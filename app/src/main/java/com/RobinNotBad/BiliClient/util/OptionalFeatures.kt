@@ -447,6 +447,9 @@ object OptionalFeatures {
      * **绝不写 Cookie / SESSDATA 等凭证**（口径见 docs/agents/security.md）。
      */
     fun openToyFromUrl(context: Context, url: String): Boolean {
+        // 反馈 #522：低端 32 位 / 旧 WebView 设备上，内置玩具页的渲染进程退出后未处理会
+        // 直接把应用停掉。内置实现在场时先判设备风险，命中就让调用方退回系统浏览器。
+        if (available && !toyEmbeddedWebViewAllowed(context)) return false
         val result = try {
             holder?.getMethod("openToyFromUrl", Context::class.java, String::class.java)
                 ?.invoke(null, context, url) as? Boolean ?: false
@@ -467,6 +470,22 @@ object OptionalFeatures {
                 " 私有注入=" + (if (available) "在场" else "不在场") +
                 " 结果=" + result)
         return result
+    }
+
+    /**
+     * 反馈 #522：当前设备是否适合用内置 WebView 承载玩具页。
+     *
+     * `false` 时调用方应改走系统浏览器，不要启动内置玩具 WebView 页面。
+     * 判定为纯逻辑（[WebViewCompatPolicy]），设备画像由 [WebViewDeviceProfile] 采集；
+     * 这里直接读、不走反射，私有玩具页在「去游玩」前也可以直接调用。
+     */
+    fun toyEmbeddedWebViewAllowed(context: Context): Boolean {
+        val profile = WebViewDeviceProfile.collect(context)
+        val allowed = !WebViewCompatPolicy.shouldPreferExternalBrowser(profile)
+        if (!allowed) {
+            Logu.w("toy", "内置 WebView 不宜承载玩具页：" + WebViewDeviceProfile.describe(profile))
+        }
+        return allowed
     }
 
     /**
