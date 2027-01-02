@@ -35,10 +35,16 @@ class SeriesCardAdapter(
         // VideoCard 构造器的第 3 个参数 view（播放量），于是 ▷ 图标旁显示的是 ▷2、▷8
         // 这类视频数，用户当成"看不到具体播放量"。改为：播放量位传空串（showVideoCard
         // 对空 view 会整行隐藏），视频数并入副标题行——「共N个视频 · 简介」。
-        val countText = UiText.fmt("共%1\$s个视频", series.total)
-        val intro = series.intro?.takeIf { it.isNotBlank() }
-        val subtitle = if (intro != null) UiText.fmt("%1\$s · %2\$s", countText, intro) else countText
-        val videoCard = VideoCard(series.title, subtitle, "", series.cover, 0, "", "series")
+        // 拼接判据抽在 [seriesSubtitle]（companion 纯函数），单测见 SeriesCardSubtitleTest。
+        val videoCard = VideoCard(
+            series.title,
+            seriesSubtitle(UiText.fmt("共%1\$s个视频", series.total), series.intro),
+            "",
+            series.cover,
+            0,
+            "",
+            "series"
+        )
         holder.showVideoCard(videoCard, context)
 
         holder.itemView.setOnClickListener {
@@ -58,5 +64,30 @@ class SeriesCardAdapter(
 
     override fun getItemCount(): Int {
         return seasonList.size
+    }
+
+    companion object {
+        /**
+         * 反馈 #1015：合集卡片的副标题判据，抽成纯函数便于单测。
+         *
+         * 规则：
+         * - 计数段（调用方传入 `UiText.fmt("共%1\$s个视频", series.total)` 的结果）
+         *   与简介段都非空白才用「 · 」连接，任一为空白就不出现孤立分隔符；
+         * - 两段全空时返回空串——`VideoCardHolder.showVideoCard` 对空 upName 会整行隐藏，
+         *   不会留一条空行。
+         *
+         * 注意这里不做 trim：简介按接口原文显示，与旧行为一致。
+         *
+         * @param countText 计数段文案（「共N个视频」），可能为空串
+         * @param intro     合集简介，可能为 null（Java 字段，Kotlin 视作平台类型）
+         */
+        @JvmStatic
+        fun seriesSubtitle(countText: String, intro: String?): String {
+            val parts = listOfNotNull(
+                countText.takeIf { it.isNotBlank() },
+                intro?.takeIf { it.isNotBlank() }
+            )
+            return if (parts.isEmpty()) "" else parts.joinToString(" · ")
+        }
     }
 }

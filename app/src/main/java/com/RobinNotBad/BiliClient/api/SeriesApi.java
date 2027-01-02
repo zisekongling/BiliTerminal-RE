@@ -201,7 +201,11 @@ public class SeriesApi {
         series.cover = meta.optString("cover", "");
         series.mid = meta.getLong("mid");
         series.intro = meta.getString("description");
-        series.total = meta.getString("total");
+        // total 是合集内视频个数（反馈 #1015），用 optString 而不是 getString：
+        // 真实接口下发的是数字（"total": 10），Android 平台的 org.json.getString
+        // 恰好能容错，但 Maven 版 org.json（单测）对数字直接抛
+        // "not a string"——optString 两边一致（数字转字符串），不靠平台运气。
+        series.total = meta.optString("total", "0");
 
         return series;
     }
