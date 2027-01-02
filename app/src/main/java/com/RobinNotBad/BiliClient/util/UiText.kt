@@ -954,6 +954,9 @@ object UiText {
         // 黑名单 / 小黑屋（26.12.12）：菜单名与页面标题共用同一条资源
         "黑名单" to R.string.pagename_black_list,
         "小黑屋" to R.string.pagename_blackroom,
+        // 反馈 #1015：合集列表卡片与详情头部显示「共N个视频」——series.total 是视频数
+        // 不是播放量，不再顶到 ▷ 播放量图标旁（SeriesCardAdapter / SeriesInfoActivity）
+        "共%1\$s个视频" to R.string.uitext_seriesinfoactivity_002,
 // @INSERT
     )
 

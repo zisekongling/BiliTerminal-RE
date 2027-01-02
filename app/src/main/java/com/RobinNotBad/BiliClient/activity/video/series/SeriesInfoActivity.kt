@@ -244,7 +244,11 @@ class SeriesInfoActivity : RefreshListActivity() {
                 val activity = context as SeriesInfoActivity
                 holder.name.text = activity.seriesName
                 holder.desc.text = activity.seriesIntro.ifEmpty { UiText.of("这里没有简介哦") }
-                holder.playTimes.text = "共${activity.seriesTotal}"
+                // 反馈 #1015：seriesTotal 是视频个数不是播放量，不再顶着 ▷ 图标显示；
+                // 隐藏布局里的 playView 播放图标（布局被收藏夹详情复用，那边是真播放量，不能动布局），
+                // 文案改成「共N个视频」。
+                holder.playView.visibility = View.GONE
+                holder.playTimes.text = UiText.fmt("共%1\$s个视频", activity.seriesTotal)
                 // 26.11.21（崩溃 #390）：这里原来是 Glide.with(context)，而 context 就是本页 Activity。
                 // 页面已经 finish 时 Glide 4 会直接抛 IllegalArgumentException（You cannot start a load for
                 // a destroyed activity）——第一次 bind 就可能赶上（从详情页返回、列表在 onDestroy 后还刷新一次）。
@@ -273,6 +277,8 @@ class SeriesInfoActivity : RefreshListActivity() {
             val name: TextView = itemView.findViewById(R.id.name)
             val desc: TextView = itemView.findViewById(R.id.desc)
             val playTimes: TextView = itemView.findViewById(R.id.playTimes)
+            // 反馈 #1015：合集的"总数"是视频数不是播放量，本页要把 ▷ 图标藏掉
+            val playView: ImageView = itemView.findViewById(R.id.playView)
             val cover: ImageView = itemView.findViewById(R.id.img_cover)
         }
     }
