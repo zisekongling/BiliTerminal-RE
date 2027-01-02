@@ -12,6 +12,13 @@
 
 ## 1. 当前版本状态
 
+- **27.01.02 收藏夹「缓存全部视频」：整夹批量缓存不再受"已加载前 20 条"限制（反馈 #969）**：
+  - **根因**：夹内多选的下载只认**已加载进列表**的内容（`x/v3/fav/resource/list` 每页固定 20 条），没翻到的视频永远进不了多选集合，用户看到"只能缓存前 20 个、其余不支持"。26.11.26 的「全选整个收藏夹」已把删除/移动/复制升级为整夹全量（走 `getFolderAllIds`），**下载有意保留老口径**（确认框补差额提示），但用户诉求仍是整夹能下——本次把下载也补成整夹口径。
+  - **改法（6 处）**：新增 `util/FavoriteFolderCachePolicy.kt`（纯函数：从 `getFolderAllIds` 的全量 `FavId` 里只留 type=2 视频、id>0、去重保序，音频/合集计数进差额）；`VideoBatchDialog` 抽出 `chooseQuality` 并新增 `chooseDownload(ids, note)` 入口（复用既有 confirm 的防重 / 进度 / 汇总 / 风控码中断 / 账号变更守卫，确认框追加差额说明）；收藏夹管理页 `activity_favorite_folder_edit.xml` 在「批量删除内容」上方新增「缓存全部视频」卡片（只动管理页布局，不碰 `list_multi_entry_bar` 共享布局——下载列表/历史页也在用它）；`FavoriteFolderEditActivity.setupContentManagement` 接线 `confirmCacheAll()`（进度框后台取全量 id → 策略过滤 → 空提示「没有可缓存的视频」/失败提示与「没登录」区分 → 选清晰度 → 二次确认带差额 → 逐条入队）；strings.xml 新增 5 条文案；新增 `FavoriteFolderCachePolicyTest` 6 例。
+  - **关键取舍**：下载链路 `VideoBatchGateway.enqueue` 只需要 aid（标题封面它自己按 aid 取详情），所以「下载需要标题与封面」不再是整夹化的阻碍；音频/合集的 id 空间与视频不同，塞给下载链路只会逐条判失败白打请求，故本地剔除并如实提示差额；逐条请求的 -352/-412 等风控码由 `VideoBatch` 的 `stopCodes` 中断兜底。
+  - **验证（L0，本机补装 Android SDK 34 + Gradle 8.14.5 + JDK 20 实跑）**：`:app:compileStandardDebugKotlin` BUILD SUCCESSFUL（52 任务，无新增警告）；`:app:testStandardDebugUnitTest` 定向跑 `FavoriteFolderCachePolicyTest` **6/6**、`VideoBatchTest` 8/8、`FavoriteApiTest` 34/34、`FavoriteAggregatePolicyTest` 15/15 全过；`:app:compileCoexistDebugKotlin` 通过。**未验证（L2，交人工）**：真机走完整链路（长按收藏夹 → 管理页 → 缓存全部视频 → 选清晰度 → 确认），核对超过 20 条的收藏夹确实整夹入队、差额文案正确、入队后下载服务正常拉起；圆屏/方屏管理页新卡片排版。
+  - **边界**：夹内多选的下载动作仍属可选私有功能（不在开源仓），其"只认已加载内容"的口径未动；本入口是与之互补的公开实现，语义与 26.11.26 删除/移动/复制的整夹口径对齐。
+
 - **反馈 #782 候选修复：用户主页首屏并发与可选公告拖垮动态页（L0 部分通过，L2 待真机人工）**：
   - **根因链**：`UserInfoActivity` 用 `offscreenPageLimit = fragmentList.size` 预建全部五个页签，各页签创建后立即发首屏请求；动态页自己又会依次请求资料卡、空间公告、空间资料和空间动态。空间公告只是附加文字，失败却会中断 `getUserInfo`，导致动态列表请求尚未发出就进入 `loadFail(e)`；`IOException` 被统一显示成「网络错误」。与此同时，其它预加载页签的失败也会通过全局提示冒到正在看的动态页上；匿名抽查公开接口显示 UP 主与多位评论者的公告、空间动态接口本身都能正常返回，代码也没有按搜索来源或评论者身份分流。
   - **改法**：纳入 PR #263 的公告容错（公告超时、IO、坏 JSON 只省略公告；主资料卡与动态失败仍照常上报）；新增 `ProfileLoadGate` 与 `UserProfileListFragment`，五个主页页签只在首次真正可见时放行首屏请求，切走再切回不自动重拉、下拉刷新不变；列表基类拆出 `announceLoadFailure`，隐藏或已划走的页签不再弹全局错误提示。
