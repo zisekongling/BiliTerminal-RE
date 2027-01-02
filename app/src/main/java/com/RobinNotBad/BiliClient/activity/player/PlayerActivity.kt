@@ -58,6 +58,7 @@ import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
+import com.RobinNotBad.BiliClient.player.SurfaceLossTicket
 import com.RobinNotBad.BiliClient.player.SwipeSeekPlayheadPolicy
 import com.RobinNotBad.BiliClient.player.ViewPointSkip
 import com.RobinNotBad.BiliClient.player.VideoFreezeDetector
@@ -422,6 +423,16 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var isInForeground: Boolean = false
     internal var surfaceDetached: Boolean = false
     internal var pausedByBackground: Boolean = false
+
+    /** 播放器实例代际：每次 [createIjkPlayerOrBail] 成功创建实例时 +1，用于把掉面恢复票据绑定到具体实例。 */
+    internal var playerGeneration: Long = 0L
+
+    /**
+     * 真实掉面恢复票据（反馈 #751）：`onSurfaceLost` 且当前播放器代际确实挂过 Surface 时由
+     * `PlayerSurfaceBinder.captureSurfaceLossTicket` 记录；`onSurfaceReattached` 按
+     * `SurfaceLossRecoveryPolicy` 消费。播放器换代（`playUrlOnUi` 等）即作废。
+     */
+    internal var surfaceLossTicket: SurfaceLossTicket? = null
     internal var liveWentBackground: Boolean = false
     internal var liveReconnectDeferred: Boolean = false
     internal var liveReconnectGeneration: Int = 0

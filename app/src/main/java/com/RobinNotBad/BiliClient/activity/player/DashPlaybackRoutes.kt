@@ -359,7 +359,10 @@ internal fun PlayerActivity.fetchPairs(original: String, before: IjkMediaPlayer)
     }
 }
 
-internal fun PlayerActivity.resetDashState() = vodRouting.reset()
+internal fun PlayerActivity.resetDashState() {
+    surfaceLossTicket = null
+    vodRouting.reset()
+}
 
 internal fun PlayerActivity.resolveSupportedQuality(target: Int): Int {
     val known = DashRoutingPolicy.confirmedQualities(vodRouting.heights.keys, vodRouting.quality.servedMuxed)

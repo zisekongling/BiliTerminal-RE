@@ -191,15 +191,27 @@ internal fun PlayerActivity.onResumeImpl(callSuper: () -> Unit) {
             reconnectLiveAfterBackground("回前台重连")
         }
         ForegroundResumeAction.REPAINT_PAUSED -> {
+            if (!isPlaying && !isLiveMode) surfaceLossTicket = null
             postPausedRepaint("TextureView回前台")
         }
         ForegroundResumeAction.RESUME_VOD -> {
-            // 反馈 #524：只是被退后台/被别的页面盖住而暂停 → 回前台自动续播，
-            // 并挂一个「迟迟没画面就重建」的看门狗，别停在黑屏。
-            playerResume()
-            armVodResumeWatchdog()
+            // 反馈 #751：surfaceCreated 先于 onResume 到达时票据处于 HOLD_FOR_RESUME，
+            // 这里已完成否决与音频焦点判定；若命中 DASH 兼容窗口恢复则直接重开窗口，不再先 start 旧解码器。
+            if (!surfaceDetached &&
+                consumeSurfaceLossTicket(playIntentOverride = true) ==
+                com.RobinNotBad.BiliClient.player.SurfaceLossAction.RESTART_DASH_WINDOW
+            ) {
+                // 已发起窗口重建，onPreparedImpl 会重新申请焦点并起播。
+            } else {
+                // 反馈 #524：只是被退后台/被别的页面盖住而暂停 → 回前台自动续播，
+                // 并挂一个「迟迟没画面就重建」的看门狗，别停在黑屏。
+                playerResume()
+                armVodResumeWatchdog()
+            }
         }
-        ForegroundResumeAction.NONE -> Unit
+        ForegroundResumeAction.NONE -> {
+            if (!isPlaying && !isLiveMode) surfaceLossTicket = null
+        }
     }
     if (PlayerBackgroundAudioPolicy.shouldRestoreVideoOnForeground(
             switchedByBackground = autoAudioOnlyForBackground,
@@ -273,6 +285,8 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
     saveLocalProgressNow("销毁兜底")
     savePlaySessionNow("销毁兜底")
     destroyed = true
+    // 页面销毁：掉面票据随播放器代际一起作废（反馈 #751）。
+    surfaceLossTicket = null
     runCatching { speakerWarnDialog?.dismiss() }
     speakerWarnDialog = null
     awaitingSpeakerConfirm = false
