@@ -69,6 +69,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresh
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresher
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.TerminalContext
@@ -1311,7 +1312,8 @@ class MenuActivity : BaseActivity() {
             val intent = Intent()
             intent.setClass(this@MenuActivity, btnNames[name]!!.second)
             intent.putExtra("from", name)
-            if (name == "short_video") {
+            val backToMenu = SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_TO_MENU, false)
+            if (MenuConfig.opensAsMenuChild(name, backToMenu)) {
                 // 保留原主页和当前菜单实例。普通返回、系统滑退和播放页自己 finish 都自然回菜单。
                 intent.putExtra(EXTRA_MENU_CHILD, true)
                 intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)

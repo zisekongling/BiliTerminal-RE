@@ -500,6 +500,14 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
     releaseAudioTrack()
     vodRouting.detach()
     ijkPlayer!!.setOnPreparedListener(this)
+    // #39 部分流在 prepared 后才给出真实宽高。沿用同一套旋转、圆屏与缩放布局。
+    ijkPlayer!!.setOnVideoSizeChangedListener { owner, width, height, _, _ ->
+        if (!destroyed && !isFinishing && owner === ijkPlayer && !isAudioOnlyMode && !isLocalAudioFile &&
+            PlayerScreenMetricsPolicy.shouldResizeOnVideoSize(
+                isPrepared, width, height, srcVideoWidth, srcVideoHeight
+            )
+        ) changeVideoSize()
+    }
     // 任何一次新的载入（切P / 切清晰度 / 出错重试）都要清掉上一次的错误态，
     // 否则重试后 controlVideo() 仍会认为处于错误态而再次走重新载入分支。
     playerError = false

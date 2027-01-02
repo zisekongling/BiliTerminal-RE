@@ -64,6 +64,8 @@ class VideoInfoActivity : BaseActivity() {
         const val STATE_DETAIL_GENERATION = "video_info.detail_generation"
     }
 
+    internal var cardVideo: com.RobinNotBad.BiliClient.activity.reply.ReplyCard.Video? = null
+        private set
     private var aid: Long = 0
     private var bvid: String? = null
     private val observedCommentMode = MutableLiveData<Pair<Long, ReplySectionMode>>()
@@ -157,6 +159,9 @@ class VideoInfoActivity : BaseActivity() {
             if (refreshIfStale()) return@observe
             result.onSuccess { videoInfo ->
                 aid = videoInfo.aid
+                cardVideo = aid.takeIf { it > 0 }?.let {
+                    com.RobinNotBad.BiliClient.activity.reply.ReplyCard.Video(it, videoInfo.title, videoInfo.cover)
+                }
                 bvid = videoInfo.bvid
                 fragmentList = ArrayList(3)
                 contentFragment = VideoInfoFragment.newInstance(videoInfo.aid, bvid!!)

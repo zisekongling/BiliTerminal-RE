@@ -5,6 +5,11 @@ import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
+import androidx.fragment.app.FragmentActivity
+import com.RobinNotBad.BiliClient.activity.reply.replyCardColors
+import com.RobinNotBad.BiliClient.activity.reply.ReplyCard
+import com.RobinNotBad.BiliClient.activity.reply.ReplyCardExport
+import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -725,7 +730,7 @@ class ReplyAdapter(
         val danger: Boolean,
         val run: () -> Unit
     ) {
-        enum class Kind { COPY, TOP, UNTOP, DELETE, EXTRA }
+        enum class Kind { COPY, IMAGE, TOP, UNTOP, DELETE, EXTRA }
     }
 
     /**
@@ -743,6 +748,11 @@ class ReplyAdapter(
      * [OptionalFeatures.replyReportLabel] 门面。私有注入不在场时本项根本不出现，
      * 公开构建的行为与引入私有功能之前完全一致。
      */
+    private fun videoForCard(reply: Reply) = ReplyCard.videoFor(
+        replyType == ReplyApi.REPLY_TYPE_VIDEO && !reply.isDynamic, oid, reply.oid,
+        (context as? VideoInfoActivity)?.cardVideo ?: (context as? ReplyInfoActivity)?.cardVideo()
+    )
+
     private fun showManageMenu(reply: Reply) {
         val actions = ArrayList<ManageAction>()
         // 复制项受 copy_enable 约束，正文为空时也不列（点了只会看到一个空界面）。
@@ -753,6 +763,18 @@ class ReplyAdapter(
                 context.getString(R.string.uitext_dynamicholder_013), false) {
                 StringUtil.openCopyPage(context, content)
             })
+        val body = (if (reply.isTop) content.removePrefix(ReplyApi.TOP_TIP) else content).trim()
+        if (context is FragmentActivity && body.isNotEmpty()) {
+            actions.add(ManageAction(ManageAction.Kind.IMAGE, context.getString(R.string.reply_card_action), false) {
+                val date = if (reply.ctime > 0) java.text.SimpleDateFormat("yyyy 年 M 月 d 日", java.util.Locale.CHINA)
+                    .format(java.util.Date(reply.ctime * 1000L)) else ""
+                ReplyCardExport.choose(context, ReplyCard(
+                    reply.sender?.name.orEmpty().ifBlank { context.getString(R.string.reply_card_anonymous) },
+                    date, reply.likeCount, body, reply.sender?.avatar, videoForCard(reply),
+                    replyCardColors(context)
+                ))
+            })
+        }
         // 置顶只对一级评论有意义：服务端对楼中楼置顶会回 12030。楼中楼现在也能长按进面板，
         // 必须在这里挡住，否则会给出一个点了必然失败的入口。
         if (isManager && reply.root == 0L) {
@@ -786,7 +808,6 @@ class ReplyAdapter(
         }
 
         // 只剩「复制文字」一项时，不必弹一个只有单选项的菜单——直接进复制界面。
-        // 公开构建里别人评论正是这个组合，行为与引入私有功能之前一致；
         // 动态那条 `DynamicHolder.showManageMenu` 也在用同一套判据。
         if (actions.size == 1 && actions[0].kind == ManageAction.Kind.COPY) {
             actions[0].run()
@@ -1087,6 +1108,10 @@ class ReplyAdapter(
         intent.putExtra("type", replyType)
         intent.putExtra("up_mid", up_mid)
         intent.putExtra("is_manager", isManager)
+        videoForCard(reply)?.let {
+            intent.putExtra("reply_card_title", it.title)
+            intent.putExtra("reply_card_cover", it.cover)
+        }
         // 评论里的时间戳：本页有视频上下文（时长 + 起播回调都在）才能把"有时长"带进楼层页。
         // 楼层页据此自己按 aid 取一次视频信息、接上"从该秒起播"；没有上下文的场景
         // （动态、消息、番剧的评论区）不传，楼层页行为与从前完全一致。

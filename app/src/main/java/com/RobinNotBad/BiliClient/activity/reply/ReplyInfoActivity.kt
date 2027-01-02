@@ -67,6 +67,13 @@ class ReplyInfoActivity : BaseActivity() {
      */
     private var commentVideoInfo: VideoInfo? = null
 
+    internal fun cardVideo(): ReplyCard.Video? {
+        if (oid <= 0 || type != ContentType.Video) return null
+        val info = commentVideoInfo?.takeIf { it.aid == oid }
+        return ReplyCard.Video(oid, info?.title ?: intent.getStringExtra("reply_card_title"),
+            info?.cover ?: intent.getStringExtra("reply_card_cover"))
+    }
+
     /**
      * 接上「评论里的时间戳可点」——与视频详情页同一份口径（时长按第 1P、起播走 seekToMs）。
      *

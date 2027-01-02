@@ -13,6 +13,27 @@ import org.junit.Test
  * 因为那是设计稿唯一标注过的参考尺寸，其它形态都是从这个基准推出去的。
  */
 class PlayerNewUiFormSpecTest {
+    @Test
+    fun unavailableGroupUsesPlayableOverflow() {
+        val items = PlayerNewUiFormSpec.moreKeys(listOf("page"), { listOf("page", "speed", "speed") }) {
+            it != "page"
+        }
+        assertEquals(listOf(listOf("speed")), PlayerNewUiGeometry.pages(items, 9))
+    }
+
+    @Test
+    fun usableGroupKeepsItsOrderAndDoesNotMixInDefaults() {
+        val items = PlayerNewUiFormSpec.moreKeys(listOf("speed", "page", "lock"), { error("意外回退") }) {
+            it != "page"
+        }
+        assertEquals(listOf("speed", "lock"), items)
+    }
+
+    @Test
+    fun noAvailableKeysLeavesPanelClosed() {
+        assertTrue(PlayerNewUiFormSpec.moreKeys(emptyList(), { listOf("page") }) { false }.isEmpty())
+    }
+
 
     private val watch = PlayerNewUiFormSpec.WATCH
     private val phone = PlayerNewUiFormSpec.PHONE

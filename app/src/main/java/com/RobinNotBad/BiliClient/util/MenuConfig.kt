@@ -83,6 +83,11 @@ object MenuConfig {
      */
     fun keepsPreviousPage(key: String): Boolean = key == SHORT_LINK || key in OPTIONAL_ITEMS
 
+    // 系统右滑可直接结束 Activity，不能依赖 onBackPressed 临时重建父菜单。
+    // 搜索和短视频从菜单进入时作为子页。其余栏目遵循「主界面返回菜单」设置。
+    fun opensAsMenuChild(key: String, backToMenu: Boolean): Boolean =
+        key == "short_video" || key == "search" || (backToMenu && !keepsPreviousPage(key))
+
     /**
      * 动作项「退出」的菜单 key：不是页面（点了直接收摊），但和页面项一样进菜单配置——
      * 能排序、能关掉。26.11.02 之前它是硬编码在菜单最下方的一枚固定按钮。

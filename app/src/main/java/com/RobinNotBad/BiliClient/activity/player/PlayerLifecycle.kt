@@ -84,7 +84,11 @@ internal fun PlayerActivity.onPauseImpl(callSuper: () -> Unit) {
             // 后台启动限制的豁免范围内；退到完全后台后再起会被平台直接拒绝。
             // 暂停态不必起服务：没有声音要保活，通知也无事可报；若起了，onResume 会立刻
             // PlaybackService.stop 掉，等于白起白停一次（还闪一下通知）。
-            PlaybackService.start(this, this)
+            if (!PlaybackService.start(this, this)) {
+                pausedByBackground = wasPlayingBeforePause
+                playerPause(byBackgroundPolicy = true)
+                return
+            }
             // 可选「切后台自动转听视频」：停掉视频解码，节省后台熄屏解码功耗，回前台再恢复画面
             if (PlayerBackgroundAudioPolicy.shouldSwitchToAudioOnBackground(
                     autoAudioEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BG_AUTO_AUDIO, true),

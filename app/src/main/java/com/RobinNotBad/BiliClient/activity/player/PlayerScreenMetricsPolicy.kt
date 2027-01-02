@@ -113,4 +113,10 @@ object PlayerScreenMetricsPolicy {
         cachedWidth > 0 && cachedHeight > 0 -> Size(cachedWidth, cachedHeight)
         else -> null
     }
+
+    // prepared 前的尺寸由 onPrepared 读取。重复通知不能覆盖用户刚调整的画面位置。
+    fun shouldResizeOnVideoSize(
+        prepared: Boolean, width: Int, height: Int, cachedWidth: Int, cachedHeight: Int
+    ): Boolean = prepared && width > 0 && height > 0 &&
+        (width != cachedWidth || height != cachedHeight)
 }

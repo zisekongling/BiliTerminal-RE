@@ -12,6 +12,31 @@ import org.junit.Test
  * 这里只钉纯函数，不证明通知真的挂出来/收回去——那要到真机上看（见 l2-pending）。
  */
 class PlaybackNotificationPolicyTest {
+    @Test fun serviceRejectionDoesNotRetryOrKeepPlaying() {
+        for (failure in listOf(IllegalStateException(), SecurityException())) {
+            var attempts = 0
+            var rejected: Exception? = null
+            assertFalse(PlaybackNotificationPolicy.tryStartService({
+                attempts++
+                throw failure
+            }) { rejected = it })
+            assertEquals(1, attempts)
+            assertEquals(failure, rejected)
+        }
+    }
+
+    @Test fun noComponentMeansNoKeepAlive() {
+        assertFalse(PlaybackNotificationPolicy.tryStartService({ false }) { throw it })
+    }
+
+    @Test fun repeatedHomeAcceptedOncePerRequest() {
+        var starts = 0
+        repeat(20) {
+            assertTrue(PlaybackNotificationPolicy.tryStartService({ starts++; true }) { throw it })
+        }
+        assertEquals(20, starts)
+    }
+
 
     @Test
     fun `后台播放开关关着时一律暂停`() {

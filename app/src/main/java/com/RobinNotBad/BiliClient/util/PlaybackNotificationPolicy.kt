@@ -58,6 +58,15 @@ object PlaybackNotificationPolicy {
         return if (canKeepAlive) BackgroundAction.KEEP_ALIVE else BackgroundAction.KEEP
     }
 
+    /** Home 期间只申请一次普通服务。被拒后不再新建限时前台启动请求。 */
+    internal fun tryStartService(request: () -> Boolean, onRejected: (Exception) -> Unit): Boolean =
+        try {
+            request()
+        } catch (e: Exception) {
+            onRejected(e)
+            false
+        }
+
     /** 播放页是否该挂「音乐播放」媒体控件通知。 */
     fun shouldPostMediaControl(notificationEnabled: Boolean): Boolean = notificationEnabled
 }
