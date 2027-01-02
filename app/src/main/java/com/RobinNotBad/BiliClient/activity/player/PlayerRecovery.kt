@@ -11,6 +11,8 @@ import com.RobinNotBad.BiliClient.api.LiveApi
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.player.LiveRefreshPolicy
+import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
+import com.RobinNotBad.BiliClient.player.MuxedRecovery
 import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import com.RobinNotBad.BiliClient.player.PlayerLineFailoverPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
@@ -621,6 +623,7 @@ internal fun PlayerActivity.retryAfterPlayerError(resumePositionMs: Long = video
  * 「错误码：-10000」。空地址在这里就拦下，改成能看懂的引导。
  */
 internal fun PlayerActivity.startPrepare(url: String?) {
+    if (vodRouting.pendingMuxedStart != null && vodRouting.pendingMuxedStart === vodRouting.proxy) return
     markPlayStart()
     if (!PlayerErrorPolicy.isBlankUrl(url)) {
         val u = url!!
@@ -645,7 +648,9 @@ internal fun PlayerActivity.startPrepare(url: String?) {
  * 播放解决」说明这类错误多半只是分配到的线路没给数据，重新取流换个节点就恢复了。所以这里：
  * 记错误态（controlVideo 见到它会把「点播放」当重试）→ 有预算就静默重试 → 预算用完才弹引导。
  */
-internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResourceFailure: Boolean = false) {
+internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResourceFailure: Boolean = false,
+                                          afterSameQualityFailed: Boolean = false, allowAutoRecovery: Boolean = true,
+                                          sourceRejectedBeforePrepare: Boolean = false) {
     runOnUiThread { dismissPrepareTimeout() }
     // IJK 出错后可能连续回调：UI 停止每次都做，但「重试 / 引导」的决策只做第一次
     val firstError = !playerError
@@ -706,8 +711,9 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResou
 
     // 错误码 10000：当前清晰度这条流在这台设备上放不了（部分手表会这样），换一档通常就正常。
     // 同一档重试或换线救不回来，所以不占普通重试预算，直接自动降一档清晰度续播。
-    if (!nativeResourceFailure && PlayerErrorPolicy.shouldAutoSwitchQuality(
-            what, extra, isOnlineVideo, isLiveMode, isAudioOnlyMode, autoQualityFallbackUsed
+    if (allowAutoRecovery && !nativeResourceFailure && PlayerErrorPolicy.shouldAutoSwitchQuality(
+            what, extra, isOnlineVideo, isLiveMode, isAudioOnlyMode, autoQualityFallbackUsed,
+            afterSameQualityFailed, sourceRejectedBeforePrepare
         )) {
         val next = PlayerErrorPolicy.nextLowerQuality(availableQualities(), currentQuality)
         if (next > 0) {
@@ -721,8 +727,12 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResou
         }
     }
 
-    val canAutoRetry = !nativeResourceFailure && PlayerErrorPolicy.isRetryableKind(kind) &&
-        PlayerErrorPolicy.shouldAutoRetry(isOnlineVideo, autoRetryUsed)
+    // Both the fresh exact-quality safe MP4 and same-grade DASH budget have
+    // already been spent on an explicitly rejected startup source. Do not route
+    // it into legacy generic refetch/direct retries (or a synthetic -10000).
+    val canAutoRetry = allowAutoRecovery && !nativeResourceFailure && PlayerErrorPolicy.isRetryableKind(kind) &&
+        PlayerErrorPolicy.shouldAutoRetry(isOnlineVideo, autoRetryUsed,
+            rejectedGateBudgetSpent = sourceRejectedBeforePrepare && afterSameQualityFailed)
     if (canAutoRetry) {
         autoRetryUsed++
         autoRetryBaselineMs = video_now.toLong()
@@ -738,8 +748,8 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResou
 
 /** 当前视频可选的清晰度档位：优先用已解析到的 DASH 档位，其次用接口给的列表。 */
 private fun PlayerActivity.availableQualities(): List<Int> {
-    val heights = vodRouting.heights.keys
-    if (heights.isNotEmpty()) return heights.toList()
+    val known = DashRoutingPolicy.confirmedQualities(vodRouting.heights.keys, vodRouting.quality.servedMuxed)
+    if (known.isNotEmpty()) return known
     return qnValueList?.toList().orEmpty()
 }
 
@@ -770,32 +780,54 @@ private fun PlayerActivity.autoRetryAfterPlayerError(attempt: Int, kind: PlayerE
     val token = ++vodRouting.recoveryToken
     val before = ijkPlayer
     val source = vodRequest()
-    val candidates = videoUrlCandidates.toList()
+    // 正式代理逐跳验证。旧通用探测会自动跟重定向，既重复请求也可能绕过本次拒绝。
+    val protectedRelay = nativeVod()
+    val recoveryKey = muxedRecoveryKey(source)
+    val securityRejected = protectedRelay && vodRouting.muxedRecovery.hasRejection(recoveryKey)
+    val blocked = vodRouting.muxedRecovery.rejectedSnapshot(recoveryKey)
+    val candidates = videoUrlCandidates.filter { blocked.isEmpty() || MuxedRecovery.allowed(it, blocked) }
     val tried = videoLineTried.toMutableSet()
     val deadHosts = videoDeadHosts.toSet()
     val canSwap = PlayerLineFailoverPolicy.shouldSwitchLine(attempt, candidates, tried, deadHosts)
     fun valid() = !destroyed && !isFinishing && before === ijkPlayer && token == vodRouting.recoveryToken &&
         source == vodRequest() && video_url.orEmpty() == failedUrl
+    if (protectedRelay && !sameVodAccount(source)) {
+        showErrorGuide(PlayerErrorPolicy.Kind.SOURCE_REJECTED, 1, -13)
+        return
+    }
     CenterThreadPool.run {
         try {
-            val alternative = if (canSwap) workingLine(candidates, tried, deadHosts) else null
+            val alternative = when {
+                !canSwap -> null
+                protectedRelay -> candidates.getOrNull(PlayerLineFailoverPolicy.pickNext(candidates, tried, deadHosts))
+                else -> workingLine(candidates, tried, deadHosts)
+            }
             if (alternative != null) {
                 runOnUiThread {
-                    if (!valid()) return@runOnUiThread
+                    if (!valid() || protectedRelay && !sameVodAccount(source)) return@runOnUiThread
                     videoLineTried.addAll(tried)
                     MsgUtil.showMsg(UiText.of(getString(R.string.player_port_line_switching)))
                     playUrlOnUi(alternative, null, "换线")
                 }
                 return@run
             }
+            // 安全拒绝后的专用阶梯已消费同档刷新/DASH预算；通用重取不能绕过预算。
+            if (securityRejected) {
+                runOnUiThread {
+                    if (valid()) showErrorGuide(kind, 1, -10000)
+                }
+                return@run
+            }
             Thread.sleep(PlayerErrorPolicy.retryDelayMs(attempt))
+            if (protectedRelay && !sameVodAccount(source)) return@run
             val data = source.playerData()
-            PlayerApi.getNativeVod(data, false)
-            val fresh = data.videoUrlCandidates.orEmpty()
+            PlayerApi.getNativeVodForPlayback(data, false)
+            val fresh = data.videoUrlCandidates.orEmpty().filter { blocked.isEmpty() || MuxedRecovery.allowed(it, blocked) }
             val index = PlayerLineFailoverPolicy.pickAfterRefetch(fresh, deadHosts)
-            val url = fresh.getOrNull(index) ?: data.videoUrl.orEmpty()
+            val url = fresh.getOrNull(index) ?: data.videoUrl?.takeIf { blocked.isEmpty() ||
+                it == DashRoutingPolicy.DASH_ONLY_SOURCE || MuxedRecovery.allowed(it, blocked) }.orEmpty()
             runOnUiThread {
-                if (!valid()) return@runOnUiThread
+                if (!valid() || protectedRelay && !sameVodAccount(source)) return@runOnUiThread
                 if (PlayerErrorPolicy.isBlankUrl(url)) {
                     showErrorGuide(PlayerErrorPolicy.Kind.NO_URL, 0, 0)
                 } else {

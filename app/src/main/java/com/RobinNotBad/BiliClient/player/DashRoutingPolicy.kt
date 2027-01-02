@@ -8,8 +8,8 @@ import com.RobinNotBad.BiliClient.model.DashVideoStream
  * DASH 选流规则（纯函数，便于单测）。
  *
  * 口径（用户 26.12.16 定的）：
- * - 1080P（qn=80）及以上走 DASH 双流；
- * - 720P（qn=64）及以下走合流 MP4。
+ * - 普通 1080P 及以下：完整同档合流优先，其次同档 DASH；
+ * - 高帧率及更高档位用 DASH；显式禁用与用户设置的门槛仍优先。
  *
  * 另外这里收拢「用户选的清晰度这一条视频没有」时的就近回退：以前把不存在的 qn 原样丢给取流，
  * 服务端返回空地址，播放器就报 -10000。
@@ -19,8 +19,8 @@ object DashRoutingPolicy {
     /** 走 DASH 的最低清晰度：80 = 1080P。 */
     const val DASH_MIN_QN = 80
 
-    /** 合流 MP4 能稳定给的最高清晰度：64 = 720P。 */
-    const val MUXED_MAX_QN = 64
+    /** 允许向合流接口请求到普通 1080P；返回档位和完整性仍须核实。 */
+    const val MUXED_MAX_QN = 80
 
     data class DecoderOptions(val frameDrop: Long, val mediaCodecSync: Long, val followVideo: Boolean = false)
 
@@ -40,6 +40,25 @@ object DashRoutingPolicy {
 
     @JvmStatic
     fun muxedRequestQn(requested: Int): Int = minOf(requested, MUXED_MAX_QN)
+
+    /** 内部占位符：该点播没有可作为完整视频的 MP4，仅能解析经过授权的双轨清单。 */
+    const val DASH_ONLY_SOURCE = "rebili:dash-only"
+
+    @JvmStatic
+    fun completeMuxed(format: String?, segmentCount: Int, url: String?): Boolean {
+        if (segmentCount != 1 || url.isNullOrBlank()) return false
+        val name = format.orEmpty().trim()
+        return if (name.isNotEmpty()) name.startsWith("mp4", ignoreCase = true)
+        else url.substringBefore('?').substringBefore('#').endsWith(".mp4", ignoreCase = true)
+    }
+
+    /** 手动设过的起用门槛、总开关与远端熔断优先；默认策略只在同档完整合流不可用时补 DASH。 */
+    fun wantsDash(requested: Int, served: Int, usableMuxed: Boolean, enabled: Boolean, threshold: Int,
+                  explicitThreshold: Boolean): Boolean {
+        if (!enabled || requested <= 0) return false
+        if (explicitThreshold) return requested >= threshold
+        return requested > MUXED_MAX_QN || !usableMuxed || served != requested
+    }
 
     /**
      * 播放器报完播时，位置是否仍明显停在片尾之前。
@@ -126,6 +145,10 @@ object DashRoutingPolicy {
         }
         return out.toList()
     }
+
+    /** DASH 的真实轨道清单不包含仅以合流交付的档位；只并入实际交付过的合流，不提升菜单声明为实测。 */
+    fun confirmedQualities(dash: Collection<Int>, muxed: Int): List<Int> =
+        if (dash.isEmpty()) emptyList() else (dash + muxed).filter { it > 0 }.distinct().sortedDescending()
 
     /** 清晰度显示名：B 站 qn 的口径。 */
     fun qnName(qn: Int, height: Int = 0): String = when (qn) {

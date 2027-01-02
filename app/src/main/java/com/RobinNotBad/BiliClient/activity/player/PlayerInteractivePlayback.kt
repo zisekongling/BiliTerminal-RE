@@ -291,7 +291,7 @@ private fun PlayerActivity.installStoryPage(
                 }
             }
 
-            PlayerApi.getNativeVod(playerData, false)
+            PlayerApi.getNativeVodForPlayback(playerData, false)
             if (playerData.videoUrl.isNullOrBlank()) {
                 reportInteractionNavigationFailure(origin, "未取得互动视频播放地址")
                 return@run

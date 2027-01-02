@@ -565,6 +565,21 @@ public class PlayerApi {
         else getVideo(playerData, false, resolvePageProgress, muxedQn);
     }
 
+    public static void getNativeVodForPlayback(PlayerData data, boolean progress) throws JSONException, IOException {
+        try {
+            getNativeVod(data, progress);
+            if (!data.incompleteMuxed) return;
+        } catch (NoPlayUrlException e) {
+            // 只有响应没有合流时才改取官方双轨；风控、付费、地域与其它非零业务错误原样上抛。
+            if (e.code != 0) throw e;
+        }
+        if (!com.RobinNotBad.BiliClient.player.DashSettings.INSTANCE.enabled())
+            throw new NoPlayUrlException("没有可播放的完整合流视频");
+        data.videoUrl = DashRoutingPolicy.DASH_ONLY_SOURCE;
+        data.servedMuxedQn = 0;
+        data.videoUrlCandidates = new ArrayList<>();
+    }
+
     private static void getVideo(PlayerData playerData, boolean download, boolean resolvePageProgress, int muxedQn)
             throws JSONException, IOException {
         // 如果上一次获取在十分钟内就无需再次获取了
@@ -616,6 +631,8 @@ public class PlayerApi {
                 DownloadUrlCandidates.of(playerData.videoUrl, firstDurl.backupUrls));
         // data.quality 才是服务端实际给出的档位（请求 1080P、稿件最高 720P 时这里会是 64）。
         playerData.servedMuxedQn = data.optInt("quality", 0);
+        playerData.incompleteMuxed = !DashRoutingPolicy.completeMuxed(
+                data.optString("format", ""), durl.length(), playerData.videoUrl);
         // 只有成功拿到地址才记缓存时间：失败请求若也写时间戳，10 分钟内重试会被直接跳过，
         // 弱网/WBI 风控的偶发失败就变成「这个视频十分钟都打不开」。
         playerData.timeStamp = System.currentTimeMillis();
@@ -723,6 +740,8 @@ public class PlayerApi {
                 DownloadUrlCandidates.of(playerData.videoUrl, firstBangumiDurl.backupUrls));
         // 同 getVideo：记录实际返回档位，播放器据此决定合流 MP4 还是 DASH。
         playerData.servedMuxedQn = data.optInt("quality", 0);
+        playerData.incompleteMuxed = !DashRoutingPolicy.completeMuxed(
+                data.optString("format", ""), durl.length(), playerData.videoUrl);
 
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
         if (segmentsOnly) {

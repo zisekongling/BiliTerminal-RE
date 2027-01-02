@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.player.BangumiProgressStore
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
 import com.RobinNotBad.BiliClient.player.MuxedRoute
+import com.RobinNotBad.BiliClient.player.muxedPlaybackMirrors
 import com.RobinNotBad.BiliClient.player.muxedRoute
 import com.RobinNotBad.BiliClient.player.canRelayLiveFlv
 import com.RobinNotBad.BiliClient.player.secureVodOrigin
@@ -429,6 +430,7 @@ private fun PlayerActivity.setOnlineSource(mp: IjkMediaPlayer, url: String) {
             setDashSource(mp, route)
             return
         } catch (e: Exception) {
+            if (!canUseMuxedSource(url) || mustUseDash()) throw e
             Logu.w("播放", "DASH>代理失败 ${e.javaClass.simpleName}")
             vodRouting.detach()
             streamInfo = getString(R.string.player_dash_proxy_failed)
@@ -437,10 +439,12 @@ private fun PlayerActivity.setOnlineSource(mp: IjkMediaPlayer, url: String) {
         }
     }
     vodRouting.route = null
+    if (url == DashRoutingPolicy.DASH_ONLY_SOURCE) throw IOException("没有完整合流")
     setMuxedOrDirectSource(mp, url)
 }
 
 private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: String) {
+    if (nativeVod() && !isAudioOnlyMode && !canUseMuxedSource(url)) throw IOException("合流不可用")
     // 反馈 #893/#904：直播不走 nativeVod，旧版 IJK HTTPS 直连因此绕开应用层 TLS。
     // 官方 FLV 通过独立的实时转发模式，不复用点播 Range/长度逻辑；HLS 暂保留原直连。
     if (isLiveMode && canRelayLiveFlv(url)) {
@@ -461,7 +465,9 @@ private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: Strin
     if (route != MuxedRoute.DIRECT) {
         try {
             val origin = if (route == MuxedRoute.RELAY_ONLY) secureVodOrigin(url) else url
-            val proxy = DashPlaybackProxy(listOf(origin), emptyList(), 0,
+            val sources = if (route == MuxedRoute.RELAY_WITH_FALLBACK)
+                muxedPlaybackMirrors(origin, videoUrlCandidates) else listOf(origin)
+            val proxy = DashPlaybackProxy(sources, emptyList(), 0,
                 SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), muxed = true, cacheDir = cacheDir)
             vodRouting.proxy = proxy
             mp.setDataSource(proxy.url())
@@ -489,6 +495,7 @@ internal fun PlayerActivity.initialPositionMs(): Long = when {
 }
 
 internal fun PlayerActivity.MPPrepare(nowurl: String) {
+    if (vodRouting.pendingMuxedStart != null && vodRouting.pendingMuxedStart === vodRouting.proxy) return
     // 新建加载前中止上一次暂停重绘与残留缓冲计数，避免超时回调或进度判定误伤新实例
     videoFreezeDetector.onNewSource()
     cancelPausedSurfaceRepaint(restoreVolume = false)
@@ -653,9 +660,17 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
         // 必须返回 true 阻断该改判；错误态与后续处置都在 handlePlayerError 里。
         if (vodRouting.owner === failedPlayer && vodRouting.route != null && !isFinishing) {
             Logu.w("播放", "DASH>播放失败 what=$what extra=$extra 轨道=${vodRouting.route?.tracks?.label} 兼容=${vodRouting.route?.compat}")
-            retryDashOrReturnToMuxed("DASH $what/$extra 回退合流")
+            retryDashOrReturnToMuxed("DASH $what/$extra 回退合流", what, extra)
         } else if (!isAudioOnlyMode && vodRouting.proxy?.muxed == true && video_url == nowurl && vodRouting.bypassRelayFor != nowurl && !isFinishing) {
             // Non-seekable origin or another proxy failure: try the same real MP4 directly once.
+            val allowDirect = vodRouting.proxy?.canFallbackMuxedDirect == true
+            if (tryExactDashAfterMuxedFailure(nowurl, allowDirect, what, extra)) return@setOnErrorListener true
+            if (!allowDirect) {
+                // 回环拒绝了此源的重定向；交给已有恢复流程，不能改走权限更宽的 native 重试。
+                Logu.w("ijk-proxy", "MP4 secure relay failure: native direct blocked")
+                handlePlayerError(what, extra)
+                return@setOnErrorListener true
+            }
             vodRouting.bypassRelayFor = nowurl
             playUrlOnUi(nowurl, null, "合流直连", resolved = true)
         } else handlePlayerError(what, extra)
@@ -771,6 +786,66 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
     // 避免 SurfaceView 路径下暂停/纯音频/播完时仍被 IJK 强行锁住亮屏。
     ijkPlayer!!.setScreenOnWhilePlaying(false)
     val preparingPlayer = ijkPlayer ?: return
+    val proxy = vodRouting.proxy
+    if (dashVod() && proxy?.muxed == true) {
+        vodRouting.pendingMuxedStart = proxy
+        val account = vodRequest()
+        val token = vodRouting.prepareToken
+        val navigation = vodRouting.navigationToken
+        CenterThreadPool.run {
+            val result = proxy.prepareMuxedStartup()
+            runOnUiThread {
+                // Identity-based ownership: detach()/reset() closes the in-flight call. A
+                // late probe result must never touch the next player or change its quality.
+                if (destroyed || isFinishing || ijkPlayer !== preparingPlayer || video_url != nowurl ||
+                    vodRouting.proxy !== proxy || vodRouting.pendingMuxedStart !== proxy ||
+                    token != vodRouting.prepareToken || navigation != vodRouting.navigationToken) return@runOnUiThread
+                vodRouting.pendingMuxedStart = null
+                if (account != vodRequest() || !sameVodAccount(account)) {
+                    vodRouting.detach()
+                    handlePlayerError(1, -13, allowAutoRecovery = false)
+                    return@runOnUiThread
+                }
+                when (result) {
+                    DashPlaybackProxy.MuxedStartupResult.READY -> {
+                        Logu.i("ijk-proxy", "MP4 startup probe: ready before IJK")
+                        startNativePrepare(preparingPlayer)
+                    }
+                    DashPlaybackProxy.MuxedStartupResult.CANCELLED -> Unit
+                    DashPlaybackProxy.MuxedStartupResult.REJECTED,
+                    DashPlaybackProxy.MuxedStartupResult.TLS_FAILED,
+                    DashPlaybackProxy.MuxedStartupResult.UNAVAILABLE -> {
+                        val allowed = result.allowsDirectFallback
+                        // Report the real preflight source refusal or IO failure. TLS must
+                        // never be retried by giving the same unverified URL to native.
+                        val extra = if (result == DashPlaybackProxy.MuxedStartupResult.REJECTED) -13
+                            else android.media.MediaPlayer.MEDIA_ERROR_IO
+                        Logu.w("ijk-proxy", when (result) {
+                            DashPlaybackProxy.MuxedStartupResult.REJECTED ->
+                                "MP4 startup probe: redirect rejected before IJK"
+                            DashPlaybackProxy.MuxedStartupResult.TLS_FAILED ->
+                                "MP4 startup probe: TLS failed before IJK"
+                            else -> "MP4 startup probe: unavailable before IJK"
+                        })
+                        proxy.close()
+                        if (tryExactDashAfterMuxedFailure(nowurl, allowed, 1, extra,
+                                sourceRejectedBeforePrepare = !allowed)) return@runOnUiThread
+                        if (allowed && canUseMuxedSource(nowurl)) {
+                            vodRouting.bypassRelayFor = nowurl
+                            playUrlOnUi(nowurl, null, "合流直连", resolved = true)
+                        } else handlePlayerError(1, extra, afterSameQualityFailed = true,
+                            sourceRejectedBeforePrepare = !allowed)
+                    }
+                }
+            }
+        }
+        return
+    }
+    startNativePrepare(preparingPlayer)
+}
+
+private fun PlayerActivity.startNativePrepare(preparingPlayer: IjkMediaPlayer) {
+    if (destroyed || isFinishing || ijkPlayer !== preparingPlayer) return
     OptionalFeatures.interactionMediaEvent(this, preparingPlayer, 0)
     if (!com.RobinNotBad.BiliClient.player.submitNativePrepare(
             submit = { preparingPlayer.prepareAsync() },
@@ -1200,7 +1275,7 @@ private fun PlayerActivity.hardwareDecodeEnabled(): Boolean = SharedPreferencesU
 internal fun PlayerActivity.showQualitySelectorCard() {
     // 只列这条视频真正支持的分辨率（26.12.16 用户要求）。
     // 合流提供的画质可能只到 720P，优先使用本片真实的 DASH 档位。
-    val supported = vodRouting.heights.keys
+    val supported = DashRoutingPolicy.confirmedQualities(vodRouting.heights.keys, vodRouting.quality.servedMuxed)
     val nameList = ArrayList<String>()
     val valueList = ArrayList<Int>()
     if (supported.isNotEmpty()) {
@@ -1304,12 +1379,19 @@ internal fun PlayerActivity.switchQuality(requestedQuality: Int, onUnavailable: 
     if (wantsDash) DashPreloadManager.prepare(request)
     CenterThreadPool.run {
         try {
-            PlayerApi.getNativeVod(playerData, false)
+            PlayerApi.getNativeVodForPlayback(playerData, false)
             val url = playerData.videoUrl?.takeIf { it.isNotBlank() } ?: throw IOException("缺少合流地址")
-            val selection = if (wantsDash) resolveDash(request) else null
+            val usable = url != DashRoutingPolicy.DASH_ONLY_SOURCE
+            val needDash = wantsDash && request.wantsDash(playerData.servedMuxedQn, usable)
+            val selection = if (needDash) resolveDash(request) else null
             runOnUiThread {
                 if (!valid()) return@runOnUiThread
                 val route = selectDash(request, url, selection)
+                if (route == null && (!usable || (needDash && newQuality > DashRoutingPolicy.MUXED_MAX_QN))) {
+                    MsgUtil.showMsg(UiText.of("没有对应画质的可用流"))
+                    onUnavailable?.invoke()
+                    return@runOnUiThread
+                }
                 playUrlOnUi(url, playerData, "切换清晰度", route, resolved = true)
             }
         } catch (e: Exception) {

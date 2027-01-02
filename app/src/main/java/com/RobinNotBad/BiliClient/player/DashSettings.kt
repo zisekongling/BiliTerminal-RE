@@ -17,11 +17,11 @@ object DashSettings {
     const val KEY_THRESHOLD_QN = "player_dash_threshold_qn"
     /** 首选 HEVC（默认 false = 首选 AVC，兼容性更好）。 */
     const val KEY_PREFER_HEVC = "player_dash_prefer_hevc"
-    /** 起播时对主/备 CDN 做首包 TTFB 竞速。默认开。 */
+    /** 沿用原 key：开启则按同网络已验证播放历史排序，关闭则保留服务端原序。 */
     const val KEY_CDN_RACE = "player_dash_cdn_race"
-    /** 中途切流阈值（KB/s）：低于它并连续两个窗口就换下一个 CDN。默认 200。 */
+    /** 兼容已存档及旧云控字段。主动换线阈值不再用于播放。 */
     const val KEY_SWITCH_KBPS = "player_dash_switch_kbps"
-    /** 被拉黑节点的拉黑时长（秒）。默认 300。 */
+    /** 兼容已存档及旧云控字段；新评分使用有界衰减，不再主动拉黑。 */
     const val KEY_BLACKLIST_SEC = "player_dash_blacklist_sec"
 
     @Volatile
@@ -52,6 +52,9 @@ object DashSettings {
         return DashCloudPolicy.resolvedEnabled(cloud, hasLocal, local)
     }
 
+    fun hasThresholdOverride(): Boolean =
+        storedThresholdQn() != null || currentConfig().defaults.thresholdQn != DashCloudPolicy.DEFAULT_THRESHOLD_QN
+
     fun thresholdQn(): Int {
         val cloud = currentConfig()
         return storedThresholdQn() ?: cloud.defaults.thresholdQn
@@ -66,7 +69,7 @@ object DashSettings {
         )
     }
 
-    fun cdnRace(): Boolean {
+    fun cdnPreference(): Boolean {
         val cloud = currentConfig()
         return DashCloudPolicy.resolvedBoolean(
             SharedPreferencesUtil.contains(KEY_CDN_RACE),
@@ -74,6 +77,9 @@ object DashSettings {
             cloud.defaults.cdnRace
         )
     }
+
+    /** Binary/source compatibility: the old toggle now means passive preference. */
+    fun cdnRace(): Boolean = cdnPreference()
 
     fun switchKbps(): Int {
         val cloud = currentConfig()

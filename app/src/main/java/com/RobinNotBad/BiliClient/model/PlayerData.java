@@ -27,6 +27,8 @@ public class PlayerData implements Parcelable {
      * 若不随 Intent 带过来就会把请求档位误当实际档位。没有取过流时为 0。
      */
     public int servedMuxedQn = 0;
+    /** 已核验的接口响应不是单段完整 MP4；预取与实际开播可能跨 Parcel。 */
+    public boolean incompleteMuxed = false;
     public String[] qnStrList;
     public int[] qnValueList;
     public long aid;
@@ -186,6 +188,7 @@ public class PlayerData implements Parcelable {
         seekToMs = in.readInt();
         muteOnStart = in.readInt() != 0;
         servedMuxedQn = in.readInt();
+        incompleteMuxed = in.readInt() != 0;
         // dashData不序列化，下载时会重新获取
     }
 
@@ -244,6 +247,7 @@ public class PlayerData implements Parcelable {
         dest.writeInt(muteOnStart ? 1 : 0);
         // 实际给出的清晰度与 timeStamp 配套；预取缓存命中时起播页不会再调取流接口
         dest.writeInt(servedMuxedQn);
+        dest.writeInt(incompleteMuxed ? 1 : 0);
         // dashData不序列化，下载时会重新获取
     }
 

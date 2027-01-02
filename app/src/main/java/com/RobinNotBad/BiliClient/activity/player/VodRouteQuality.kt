@@ -8,6 +8,8 @@ import com.RobinNotBad.BiliClient.player.DashPreload
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.DashTracks
 import com.RobinNotBad.BiliClient.player.VodRequest
+import com.RobinNotBad.BiliClient.player.MuxedRecovery
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
@@ -33,6 +35,7 @@ internal class VodRoutingState {
     var route: DashRoute? = null
     var proxy: DashPlaybackProxy? = null
     var owner: IjkMediaPlayer? = null
+    var pendingMuxedStart: DashPlaybackProxy? = null
     var audioFollower: DashAudioFollower? = null
     private var lastFallback: QualityFallback? = null
 
@@ -48,6 +51,10 @@ internal class VodRoutingState {
     }
 
     private data class QualityFallback(val aid: Long, val cid: Long, val requested: Int, val actual: Int)
+    // 同一视频、同一账号、同一请求档内才共享；不能跨分 P、原生播放器重绑误清或重复兜底。
+    var muxedRescueAttempt: Pair<VodRequest, String>? = null
+    val muxedRecovery = MuxedRecovery()
+    val accountGeneration = NetWorkUtil.getAccountGeneration()
     var bypassRelayFor: String? = null
     var heldDemandEof = false
     // 直到当前替换实例准备完成。期间的暂停与最新用户定位不可被恢复开始时的旧快照覆盖。
@@ -67,6 +74,7 @@ internal class VodRoutingState {
     fun detach() {
         heldDemandEof = false
         owner = null
+        pendingMuxedStart = null
         audioFollower = null
         proxy?.close()
         proxy = null
@@ -86,6 +94,8 @@ internal class VodRoutingState {
         navigationToken++
         invalidate()
         detach()
+        muxedRescueAttempt = null
+        muxedRecovery.clear()
         bypassRelayFor = null
         resolvedUrl = null
         heights = emptyMap()

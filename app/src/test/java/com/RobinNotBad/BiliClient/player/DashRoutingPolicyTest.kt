@@ -120,7 +120,7 @@ class DashRoutingPolicyTest {
 
     @Test fun muxed720ResponseDoesNotPreventHighDashAndLowDashDoesNotReclassifyTheMux() {
         val state = VodRouteQuality(requested = 80, servedMuxed = 64)
-        assertEquals(64, DashRoutingPolicy.muxedRequestQn(state.requested))
+        assertEquals(80, DashRoutingPolicy.muxedRequestQn(state.requested))
         val streams = DashData().apply { videoStreams = listOf(video(32), video(80)) }
         assertEquals(80, DashRoutingPolicy.pickDashVideo(streams, state.requested, false, true, 80)?.id)
         streams.videoStreams = listOf(video(32))
