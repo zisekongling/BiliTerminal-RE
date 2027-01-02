@@ -13,7 +13,6 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import tv.danmaku.ijk.media.player.IjkLibLoader
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.util.zip.ZipFile
 
@@ -88,9 +87,6 @@ object IjkNativeLibs {
 
     /** 自愈解压目录（相对 `filesDir`）：`ijk-libs/<abi>/libijk*.so`。 */
     private const val EXTRACT_DIR_NAME = "ijk-libs"
-
-    /** 三件套都解压完才写的完成标记（下次起播直接复用，不再读安装包）。 */
-    private const val EXTRACT_MARKER = ".complete"
 
     @Volatile
     private var loadState = STATE_UNLOADED
@@ -334,53 +330,10 @@ object IjkNativeLibs {
         return if (file.isFile) file else null
     }
 
-    /**
-     * 把安装包里 `lib/<abi>/` 下的三件套解压到 `filesDir/ijk-libs/<abi>/`。
-     *
-     * 三条纪律：
-     * - **先写 `.tmp` 再改名**：中途被杀不会留下半个 `.so` 让下一次 `System.load` 报坏文件；
-     * - **校验大小**：解压出来的长度必须等于 zip 条目长度，否则删掉重来；
-     * - **完成标记**：三件都写完才建 [EXTRACT_MARKER]，下次起播直接复用，不再读安装包。
-     *
-     * 目标是应用私有目录（`/data/user/0/<pkg>/files/...`），可读可执行，符合 `System.load` 的要求。
-     */
     private fun extractNativeLibs(context: Context, abi: String): File {
-        val dir = File(File(context.filesDir, EXTRACT_DIR_NAME), abi)
-        val marker = File(dir, EXTRACT_MARKER)
-        val reusable = marker.isFile && NATIVE_LIBS.all { name ->
-            File(dir, name).let { it.isFile && it.length() > 0L }
-        }
-        if (reusable) return dir
-        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) {
-            throw IOException("创建解压目录失败：${dir.absolutePath}")
-        }
-        marker.delete()
         val apk = apkFile(context) ?: throw IOException("取不到安装包路径（applicationInfo.sourceDir）")
-        ZipFile(apk).use { zip ->
-            for (name in NATIVE_LIBS) {
-                val entry = zip.getEntry("lib/$abi/$name")
-                    ?: throw IOException("安装包里没有 lib/$abi/$name")
-                val tmp = File(dir, "$name.tmp")
-                zip.getInputStream(entry).use { input ->
-                    FileOutputStream(tmp).use { output -> input.copyTo(output) }
-                }
-                if (tmp.length() != entry.size) {
-                    val actual = tmp.length()
-                    tmp.delete()
-                    throw IOException("解压不完整：$name 实际 $actual 字节，应为 ${entry.size} 字节")
-                }
-                tmp.setReadable(true, false)
-                tmp.setExecutable(true, false)
-                val target = File(dir, name)
-                if (target.exists() && !target.delete()) throw IOException("覆盖旧文件失败：$name")
-                if (!tmp.renameTo(target)) {
-                    tmp.delete()
-                    throw IOException("重命名失败：$name")
-                }
-            }
-        }
-        marker.createNewFile()
-        return dir
+        val dir = File(File(context.filesDir, EXTRACT_DIR_NAME), abi)
+        return IjkLibraryCache.extract(apk, abi, dir)
     }
 
     /**

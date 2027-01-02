@@ -60,6 +60,7 @@ import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
 import com.RobinNotBad.BiliClient.player.SwipeSeekPlayheadPolicy
 import com.RobinNotBad.BiliClient.player.ViewPointSkip
+import com.RobinNotBad.BiliClient.player.VideoFreezeDetector
 import com.RobinNotBad.BiliClient.player.VodPrepareTimeoutPolicy
 import com.RobinNotBad.BiliClient.service.PlaybackService
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
@@ -466,6 +467,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var firstFrameSeen = false
     internal var firstFrameStartPosition: Int? = null
     internal var firstFrameRetryUsed = false
+    /** 播放中「音频还在走、画面已停」的缺帧看门狗（反馈 #889），状态全在纯类里。 */
+    internal val videoFreezeDetector = VideoFreezeDetector()
     internal var danmakuPausedForBackground: Boolean = false
     internal var autoAudioOnlyForBackground: Boolean = false
     internal var pendingInternalResumeMs: Long = -1L

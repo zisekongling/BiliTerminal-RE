@@ -547,9 +547,7 @@ class AudioPlayerActivity : BaseActivity() {
             lh.adapter.setActiveIndex(idx)
             // 手动翻看歌词期间不抢滚动，松手 2 秒后由 followResume 追回当前句
             if (idx >= 0 && pager.currentItem == PAGE_LYRICS && lh.isFollowingActiveLine()) {
-                val lm = lh.recycler.layoutManager as? LinearLayoutManager
-                val centerOffset = (lh.recycler.height * 0.36f).toInt().coerceAtLeast(16)
-                lm?.scrollToPositionWithOffset(idx, centerOffset)
+                lh.followLayout.follow(idx)
             }
         }
     }
@@ -2043,6 +2041,10 @@ class AudioPlayerActivity : BaseActivity() {
 
         // 手动翻看歌词期间暂停自动跟行；停止操作 2 秒后自动恢复跟随当前句
         private var manualScrolling = false
+        val followLayout = LyricFollowLayoutManager(this@AudioPlayerActivity) { position ->
+            !manualScrolling && lyricHolder === this && pager.currentItem == PAGE_LYRICS &&
+                position == lastActiveLyricIndex
+        }
         private val followResume = Runnable {
             if (!manualScrolling) return@Runnable
             manualScrolling = false
@@ -2086,7 +2088,7 @@ class AudioPlayerActivity : BaseActivity() {
         }
 
         init {
-            recycler.layoutManager = LinearLayoutManager(this@AudioPlayerActivity)
+            recycler.layoutManager = followLayout
             recycler.adapter = adapter
             recycler.addOnScrollListener(followScrollListener)
             // 手指一按下就停跟，别等它真的滚起来（否则第一帧仍会被拉回中线）

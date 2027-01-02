@@ -31,6 +31,8 @@ import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.MultiPageProgressStore
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
+import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
+import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerBufferPolicy
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
 import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
@@ -77,6 +79,7 @@ internal fun PlayerActivity.createIjkPlayerOrBail(): IjkMediaPlayer? {
     listenVideoPreparation.clear()
     firstFrameSeen = false
     firstFrameStartPosition = null
+    videoFreezeDetector.onPlayerReplaced()
     if (!IjkNativeLibs.ensureLoaded(this)) {
         bailOnNativeFailure()
         return null
@@ -487,6 +490,8 @@ internal fun PlayerActivity.initialPositionMs(): Long = when {
 
 internal fun PlayerActivity.MPPrepare(nowurl: String) {
     // 新建加载前中止上一次暂停重绘与残留缓冲计数，避免超时回调或进度判定误伤新实例
+    videoFreezeDetector.onPrepare(com.RobinNotBad.BiliClient.player.VideoFreezeDetector.Content(
+        aid, cid, epid, currentPageIndex, localMediaDir?.path))
     cancelPausedSurfaceRepaint(restoreVolume = false)
     cancelLivePrepareWatchdog()
     cancelVodResumeWatchdog()
@@ -496,6 +501,14 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
     releaseAudioTrack()
     vodRouting.detach()
     ijkPlayer!!.setOnPreparedListener(this)
+    // #39 部分流在 prepared 后才给出真实宽高。沿用同一套旋转、圆屏与缩放布局。
+    ijkPlayer!!.setOnVideoSizeChangedListener { owner, width, height, _, _ ->
+        if (!destroyed && !isFinishing && owner === ijkPlayer && !isAudioOnlyMode && !isLocalAudioFile &&
+            PlayerScreenMetricsPolicy.shouldResizeOnVideoSize(
+                isPrepared, width, height, srcVideoWidth, srcVideoHeight
+            )
+        ) changeVideoSize()
+    }
     // 任何一次新的载入（切P / 切清晰度 / 出错重试）都要清掉上一次的错误态，
     // 否则重试后 controlVideo() 仍会认为处于错误态而再次走重新载入分支。
     playerError = false
@@ -801,6 +814,7 @@ internal fun PlayerActivity.controlVideoImpl() {
         autoRetryUsed = 0
         autoQualityFallbackUsed = 0
         retryGuideShown = false
+        videoFreezeDetector.onNewSource()
         retryAfterPlayerError()
         autohideReset()
         return
@@ -995,7 +1009,7 @@ internal fun PlayerActivity.playerResume(fromUser: Boolean = false) {
     }
     // 恢复播放前重新申请焦点（暂停时已放弃）；被拒绝也照常播，
     // 焦点只决定「别人出声时我们让不让路」，不该成为播放的前置条件。
-    requestAudioFocusForPlayback()
+    syncAudioFocusForOutput(starting = true)
     // 已经在播了（用户自己点的播放，或焦点恢复触发的续播），不再需要「回来续播」标记
     resumeOnFocusGain = false
     // 已经在播了，「用户/别的应用主动暂停过」也就翻篇了：下一次退后台/回前台按正常判据走
@@ -1017,6 +1031,22 @@ internal fun PlayerActivity.playerResume(fromUser: Boolean = false) {
     }
 }
 
+/** 只按播放器实际下发的软件增益决定是否占焦点；整机媒体音量仍由系统与用户管理。 */
+internal fun PlayerActivity.syncAudioFocusForOutput(
+    percent: Int = PlaybackVolumeMode.effectivePercent(this, volumeGainPercent),
+    starting: Boolean = false
+) {
+    if (destroyed) return
+    if (PlayerVolumePolicy.isMuted(percent)) {
+        resumeOnFocusGain = false
+        abandonAudioFocus()
+    } else if (starting || (isPrepared && isPlaying && !awaitingSpeakerConfirm && audioFocusListener == null)) {
+        // 已在播时从静音改回有声也须申请；初始化、暂停和外放确认弹窗不能因为调音就抢焦点。
+        // 收到拒绝后保留原来的起播策略，不随滑条每一格重试。
+        requestAudioFocusForPlayback()
+    }
+}
+
 /**
  * 申请音频焦点（幂等：播放器重建会重复走到这里）。
  *
@@ -1031,8 +1061,11 @@ private fun PlayerActivity.requestAudioFocusForPlayback(): Boolean {
     if (hasAudioFocus) return true
     val manager = audioManager ?: return false
     try {
-        val listener = audioFocusListener ?: AudioManager.OnAudioFocusChangeListener { change ->
-            handleAudioFocusChange(change)
+        val listener = audioFocusListener ?: object : AudioManager.OnAudioFocusChangeListener {
+            override fun onAudioFocusChange(change: Int) {
+                // 已放弃的请求仍可能有回调在主线程排队。不能误暂停静音画面或把旧焦点还给新会话。
+                if (audioFocusListener === this) handleAudioFocusChange(change)
+            }
         }.also { audioFocusListener = it }
         val result = manager.requestAudioFocus(
             listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN
@@ -1058,11 +1091,16 @@ private fun PlayerActivity.requestAudioFocusForPlayback(): Boolean {
  *    → 不续播，也不去申请焦点；
  * 2. 真申请一次焦点，被拒（通话中、别的应用长期占用）→ 不续播，保持暂停。
  *
- * 返回 true 时焦点已经到手，[playerResume] 里的重复申请会直接短路。
+ * 本应用输出已静音时不打扰别的应用，可直接恢复无声画面；有声返回 true 时焦点已经到手。
  */
 @Suppress("DEPRECATION")
 internal fun PlayerActivity.probeAudioFocusForAutoResume(): Boolean {
     if (destroyed) return false
+    val percent = PlaybackVolumeMode.effectivePercent(this, volumeGainPercent)
+    if (PlayerVolumePolicy.isMuted(percent)) {
+        syncAudioFocusForOutput(percent)
+        return true
+    }
     val manager = audioManager ?: return false
     val otherAudioActive = try {
         manager.isMusicActive
@@ -1242,7 +1280,7 @@ internal fun PlayerActivity.showQualitySelectorCard() {
     }
 }
 
-internal fun PlayerActivity.switchQuality(requestedQuality: Int, onUnavailable: (() -> Unit)? = null) {
+internal fun PlayerActivity.switchQuality(requestedQuality: Int, userSelected: Boolean = true, onUnavailable: (() -> Unit)? = null) {
     if (!isOnlineVideo) {
         onUnavailable?.invoke()
         return
@@ -1275,6 +1313,7 @@ internal fun PlayerActivity.switchQuality(requestedQuality: Int, onUnavailable: 
                 if (!valid()) return@runOnUiThread
                 val route = selectDash(request, url, selection)
                 playUrlOnUi(url, playerData, "切换清晰度", route, resolved = true)
+                if (userSelected) videoFreezeDetector.onNewSource()
             }
         } catch (e: Exception) {
             runOnUiThread {
@@ -1359,7 +1398,7 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     vodRouting.pauseOnPrepared = false
 
     // 起播即申请音频焦点（幂等：切清晰度/重试会重建播放器再走一次本回调）；待外放确认时暂不申请。
-    if (!holdStart) requestAudioFocusForPlayback()
+    if (!holdStart) syncAudioFocusForOutput(starting = true)
 
     // 静音起播只说一次：否则用户只会以为播放器坏了。
     showSilentStartHintIfNeeded()

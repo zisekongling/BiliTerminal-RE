@@ -9,6 +9,13 @@ import android.view.KeyEvent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity
+import com.RobinNotBad.BiliClient.activity.player.applyVolumeGain
+import com.RobinNotBad.BiliClient.activity.player.playerPause
+import com.RobinNotBad.BiliClient.activity.player.playerResume
+import com.RobinNotBad.BiliClient.activity.player.probeAudioFocusForAutoResume
+import com.RobinNotBad.BiliClient.model.PlayerData
+import com.RobinNotBad.BiliClient.player.AudioOutputPolicy
+import com.RobinNotBad.BiliClient.player.SilentPlayPolicy
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import java.io.File
@@ -51,6 +58,36 @@ class PlayerHeadsetButtonDeviceTest {
         }
     }
 
+    /** 真实离线播放器：静音准备/重建、暂停续播、调回有声、重新静音；不改变整机媒体音量。 */
+    @Test fun silentPlaybackDoesNotRequestFocusUntilUnmuted() = withVideo(false, muted = true) { scene ->
+        repeat(2) { round ->
+            awaitNativeState(scene, true)
+            scene.onActivity { a ->
+                assertEquals(0, a.volumeGainPercent)
+                assertNull(a.audioFocusListener)
+                assertFalse(a.hasAudioFocus)
+                a.playerPause()
+                assertTrue(a.probeAudioFocusForAutoResume())
+                a.playerResume()
+                assertNull(a.audioFocusListener)
+
+                a.volumeGainPercent = 30
+                a.applyVolumeGain()
+                val old = requireNotNull(a.audioFocusListener)
+                a.applyVolumeGain()
+                assertSame(old, a.audioFocusListener)
+                a.volumeGainPercent = 0
+                a.applyVolumeGain()
+                assertNull(a.audioFocusListener)
+                old.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+                old.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+                assertFalse(a.hasAudioFocus)
+                assertTrue(a.isPlaying)
+            }
+            if (round == 0) scene.recreate()
+        }
+    }
+
     private fun awaitNativeState(scene: ActivityScenario<PlayerActivity>, playing: Boolean) {
         val end = SystemClock.uptimeMillis() + if (playing) 12_000L else 2_000L
         do {
@@ -64,18 +101,24 @@ class PlayerHeadsetButtonDeviceTest {
         fail("普通播放器与实际解码状态未到 playing=$playing")
     }
 
-    private fun withVideo(session: Boolean, check: (ActivityScenario<PlayerActivity>) -> Unit) {
+    private fun withVideo(session: Boolean, muted: Boolean = false, check: (ActivityScenario<PlayerActivity>) -> Unit) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("cleanTestDevice") == "yes")
         val inst = InstrumentationRegistry.getInstrumentation()
         val prefs = SharedPreferencesUtil.getSharedPreferences()
         val keys = mapOf(SharedPreferencesUtil.PLAYER_MEDIA_SESSION_ENABLE to session,
             SettingsKeys.KEY_BINDING_ENABLE to false, SettingsKeys.PLAYER_SPEAKER_WARN to false)
-        val old = prefs.all.filterKeys { it in keys }
+        val stringKeys = if (muted) mapOf(SettingsKeys.PLAYER_MUTE_MODE to SilentPlayPolicy.MODE_GAIN,
+            SettingsKeys.AUDIO_OUTPUT to AudioOutputPolicy.MODE_NORMAL) else emptyMap()
+        val old = prefs.all.filterKeys { it in keys || it in stringKeys }
         val file = File.createTempFile("bt-755-", ".mp4", inst.targetContext.cacheDir)
         try {
-            assertTrue(prefs.edit().apply { keys.forEach { (k, v) -> putBoolean(k, v) } }.commit())
+            assertTrue(prefs.edit().apply {
+                keys.forEach { (k, v) -> putBoolean(k, v) }
+                stringKeys.forEach { (k, v) -> putString(k, v) }
+            }.commit())
             inst.context.assets.open("fixture_watch_bars_silent.mp4").use { src -> file.outputStream().use { src.copyTo(it) } }
             val intent = Intent(inst.targetContext, PlayerActivity::class.java).putExtra("url", file.path)
+                .putExtra(PlayerData.EXTRA_START_MUTED, muted)
                 .putExtra("title", "耳机播放暂停测试").putExtra("external_read_only", true)
             val scene = ActivityScenario.launch<PlayerActivity>(intent)
             try {
@@ -88,6 +131,7 @@ class PlayerHeadsetButtonDeviceTest {
         } finally {
             assertTrue(prefs.edit().apply {
                 keys.keys.forEach { k -> (old[k] as? Boolean)?.let { putBoolean(k, it) } ?: remove(k) }
+                stringKeys.keys.forEach { k -> (old[k] as? String)?.let { putString(k, it) } ?: remove(k) }
             }.commit())
             file.delete()
         }

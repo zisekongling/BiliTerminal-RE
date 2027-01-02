@@ -167,10 +167,7 @@ internal class LocalCacheSelectionBarMotion(
     fun handleScrollStateChanged(newState: Int, canScrollUp: () -> Boolean) {
         if (newState != RecyclerView.SCROLL_STATE_IDLE) return
         if (!isCollapsed || !isBarActive()) return
-        val nowMs = SystemClock.uptimeMillis()
-        if (ScrollRetractDecider.shouldIgnoreScrollEvent(selectionBarAnimator != null, nowMs, cooldownUntilMs)) {
-            return
-        }
+        // 防抖只用于 onScrolled 的合成位移。回顶后的 IDLE 可能是最后一次回调，不能丢。
         if (!canScrollUp()) {
             selectionBarAccum = 0
             animateSelectionBar(collapse = false)
@@ -183,6 +180,12 @@ internal class LocalCacheSelectionBarMotion(
         val natural = naturalSelectionBarHeight()
         if (natural <= 0) return
 
+        // 回顶可打断尚未结束的收起，从当前帧折返，避免先闪到底再弹回。
+        val startFraction = when {
+            selectionBarAnimator != null -> 1f - multiSelectBar.alpha
+            collapse -> 0f
+            else -> 1f
+        }
         // 先摘掉引用再 cancel：cancel() 会同步回调旧动画的 onAnimationEnd
         stopSelectionBarAnimator()
         isCollapsed = collapse
@@ -191,7 +194,7 @@ internal class LocalCacheSelectionBarMotion(
             multiSelectBar.visibility = View.VISIBLE
         }
 
-        val animator = ValueAnimator.ofFloat(if (collapse) 0f else 1f, if (collapse) 1f else 0f)
+        val animator = ValueAnimator.ofFloat(startFraction, if (collapse) 1f else 0f)
         animator.duration = BAR_ANIM_MS
         animator.addUpdateListener { animation ->
             val fraction = animation.animatedValue as Float
