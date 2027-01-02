@@ -21,6 +21,7 @@ class ReplyCardTest {
         val availableEmotes = mutableSetOf<String>()
         val drawnAssets = mutableListOf<Triple<String, Boolean, List<Int>>>()
         val drawnText = mutableListOf<String>()
+        val metricRuns = mutableListOf<Triple<String, Int, Int>>()
         override fun hasEmote(url: String) = url in availableEmotes
         override fun asset(url: String, emote: Boolean, x: Int, y: Int, w: Int, h: Int): Boolean {
             assertTrue(x >= 92 && x + w <= 986)
@@ -34,6 +35,7 @@ class ReplyCardTest {
         override fun image(avatar: Boolean, x: Int, y: Int, w: Int, h: Int, radius: Int) = false
         override fun text(value: String, x: Int, baseline: Int, size: Int, color: Int, bold: Boolean) {
             drawnText.add(value)
+            if (value.contains("人赞过") || value.endsWith("条回复")) metricRuns.add(Triple(value, x, size))
             if (!bold && x == 92) {
                 assertTrue(baseline < height - 410)
                 body.add(value)
@@ -82,6 +84,33 @@ class ReplyCardTest {
         val url = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(
             RGBLuminanceSource(246, 246, other.pixels)))).text
         assertEquals(video.url, url)
+    }
+
+    @Test fun rootAndThreadReplyCountsShowAlongsideLikesWithoutChangingQr() {
+        val baseline = Page()
+        card("原评论").draw(baseline)
+        val root = Page()
+        card("原评论").copy(replies = ReplyCard.ReplyCount(24)).draw(root)
+        assertTrue(root.drawnText.contains("24 条回复"))
+        assertTrue(root.drawnText.contains("♥  3 人赞过"))
+        assertArrayEquals(baseline.pixels, root.pixels)
+        val child = Page()
+        card("楼中楼").copy(replies = ReplyCard.ReplyCount(24, entireThread = true)).draw(child)
+        assertTrue(child.drawnText.contains("楼层共 24 条回复"))
+        val zero = Page()
+        card("暂时无人回复").copy(replies = ReplyCard.ReplyCount(0)).draw(zero)
+        assertTrue(zero.drawnText.contains("0 条回复"))
+        val unknown = Page()
+        card("未知").copy(replies = ReplyCard.ReplyCount(-1)).draw(unknown)
+        assertTrue(unknown.drawnText.none { it.endsWith("条回复") })
+    }
+
+    @Test fun maximumCountsKeepMetricsSeparatedAndInsideCard() {
+        val page = Page()
+        card("正文").copy(likes = Int.MAX_VALUE, replies = ReplyCard.ReplyCount(Int.MAX_VALUE, true)).draw(page)
+        val (left, right) = page.metricRuns
+        assertTrue(left.second + page.width(left.first, left.third, true) + 30 <= right.second)
+        assertTrue(right.second + page.width(right.first, right.third, true) <= 986)
     }
 
     @Test fun themesChangeInkAndBackgroundButNotVideo() {

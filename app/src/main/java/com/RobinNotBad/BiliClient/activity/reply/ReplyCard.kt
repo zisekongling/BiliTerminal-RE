@@ -13,8 +13,16 @@ internal data class ReplyCard(
     val name: String, val date: String, val likes: Int, val body: String,
     val avatar: String?, val video: Video?, val colors: CardColors,
     val emotes: List<Emote> = emptyList(), val pictures: List<String> = emptyList(),
-    val comment: DeepLinkRoute.Target.VideoComment? = null
+    val comment: DeepLinkRoute.Target.VideoComment? = null,
+    val replies: ReplyCount? = null
 ) {
+    /** 服务端 rcount 是回复条数，不是去重后的用户人数。楼中楼只能展示已知的整楼总数。 */
+    data class ReplyCount(val count: Int, val entireThread: Boolean = false) {
+        fun label(): String? = count.takeIf { it >= 0 }?.let {
+            if (entireThread) "楼层共 $it 条回复" else "$it 条回复"
+        }
+    }
+
     data class Emote(val name: String, val url: String, val size: Int)
 
     data class Video(val aid: Long, val title: String?, val cover: String?) {
@@ -206,7 +214,21 @@ internal data class ReplyCard(
                 p.text(p.missingImage(), x + 14, y + imageHeight / 2, 26, grey)
             }
         }
-        p.text("♥  ${likes.coerceAtLeast(0)} 人赞过", 94, bottom - 20, 32, accent, true)
+        val likeLabel = "♥  ${likes.coerceAtLeast(0)} 人赞过"
+        val replyLabel = replies?.label()
+        var metricSize = 32
+        // 两个超大计数也要留白，不让回复数与点赞数重叠或挤进二维码。
+        if (replyLabel != null) {
+            while (metricSize > 20 &&
+                p.width(likeLabel, metricSize, true) + p.width(replyLabel, metricSize, true) + 32 > 892) {
+                metricSize -= 2
+            }
+        }
+        p.text(likeLabel, 94, bottom - 20, metricSize, accent, true)
+        if (replyLabel != null) {
+            val right = 986 - kotlin.math.ceil(p.width(replyLabel, metricSize, true)).toInt()
+            p.text(replyLabel, right, bottom - 20, metricSize, accent, true)
+        }
         val v = video ?: return
         p.box(76, bottom, 928, 280, if (roles == null) 31 else 36, colors.panel)
         val cover = p.image(false, 100, bottom + 50, 320, 180, 16)

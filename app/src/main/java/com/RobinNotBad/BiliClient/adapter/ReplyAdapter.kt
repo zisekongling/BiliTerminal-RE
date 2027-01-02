@@ -740,6 +740,15 @@ class ReplyAdapter(
         (context as? VideoInfoActivity)?.cardVideo ?: (context as? ReplyInfoActivity)?.cardVideo()
     )
 
+    private fun replyCountForCard(reply: Reply): ReplyCard.ReplyCount? {
+        if (reply.root < 0L) return null
+        val root = if (reply.root == 0L) reply else replyList.firstOrNull {
+            it.rpid == reply.root && it.root == 0L && it.oid == reply.oid
+        } ?: return null
+        val count = root.childCount.takeIf { it >= 0 } ?: return null
+        return ReplyCard.ReplyCount(count, entireThread = reply.root > 0L)
+    }
+
     private fun showManageMenu(reply: Reply) {
         val actions = ArrayList<ManageAction>()
         // 复制项受 copy_enable 约束，正文为空时也不列（点了只会看到一个空界面）。
@@ -769,7 +778,8 @@ class ReplyAdapter(
                         ?.let { video ->
                             com.RobinNotBad.BiliClient.util.DeepLinkRoute.Target.VideoComment(
                                 video.aid, if (reply.root > 0) reply.root else reply.rpid, reply.rpid)
-                        }
+                        },
+                    replies = replyCountForCard(reply)
                 ))
             })
         }
