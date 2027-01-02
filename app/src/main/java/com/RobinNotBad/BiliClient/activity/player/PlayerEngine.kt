@@ -1032,7 +1032,10 @@ internal fun PlayerActivity.playerPause(abandonFocus: Boolean = true, byBackgrou
     // 已经暂停，回前台续播的出帧看门狗没有意义（重挂 Surface 时会另走暂停态重绘）
     cancelVodResumeWatchdog()
     if (vodRouting.demandHandoffPending) vodRouting.pauseOnPrepared = true
-    if (!byBackgroundPolicy) autoResumeVetoed = true
+    if (!byBackgroundPolicy) {
+        autoResumeVetoed = true
+        surfaceLossTicket = null
+    }
     if (isBuffering) hideBufferingOverlay(resumeDanmaku = false)
     isPlaying = false
     isBuffering = false

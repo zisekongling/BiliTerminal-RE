@@ -60,18 +60,16 @@ class PlayerSurfaceBinder(
      */
     private var surfaceAlive = false
 
+    /** 跟踪 Surface 代际、真实掉面代际与最近一次 attach 快照（主线程读写）。 */
+    private val generationTracker = SurfaceGenerationTracker()
+
     /** 每生成一块新的可用 Surface +1（surfaceCreated / onSurfaceTextureAvailable；bind 时已可用也计一次）。主线程读写。 */
-    var surfaceGeneration: Long = 0L
-        private set
+    val surfaceGeneration: Long
+        get() = generationTracker.surfaceGeneration
 
     /** 每发生一次真实的 Surface 销毁 +1（surfaceDestroyed / onSurfaceTextureDestroyed）；[release] 清理不计。 */
-    var lossGeneration: Long = 0L
-        private set
-
-    /** 最近一次成功 attach 的（播放器代际, Surface 代际, 当时 lossGeneration）快照。 */
-    private var attachedPlayerGeneration: Long = -1L
-    private var attachedSurfaceGeneration: Long = -1L
-    private var attachedLossGeneration: Long = -1L
+    val lossGeneration: Long
+        get() = generationTracker.lossGeneration
     // 回调和播放看门狗都在主线程；不复制像素、不分配对象、不为统计唤醒另一个线程。
     private var textureSerial = 0L
     internal val presentedTextureSerial: Long get() = if (surfaceAlive && textureView != null) textureSerial else -1L
@@ -88,7 +86,7 @@ class PlayerSurfaceBinder(
     private val textureListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
             surfaceAlive = true
-            surfaceGeneration++
+            generationTracker.noteSurfaceAvailable()
             deliver(SurfaceTarget.Texture(obtainTextureSurface(st)))
         }
 
@@ -100,7 +98,7 @@ class PlayerSurfaceBinder(
             // 纹理即将销毁：先标记失活并让播放器松手，再放掉我们自己包出来的 Surface。
             // 返回 true 表示由框架释放 SurfaceTexture 本身
             surfaceAlive = false
-            lossGeneration++
+            generationTracker.noteSurfaceLost()
             onSurfaceLost()
             releaseTextureSurface()
             return true
@@ -114,7 +112,7 @@ class PlayerSurfaceBinder(
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
             surfaceAlive = true
-            surfaceGeneration++
+            generationTracker.noteSurfaceAvailable()
             deliver(SurfaceTarget.Holder(holder))
         }
 
@@ -123,7 +121,7 @@ class PlayerSurfaceBinder(
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             Logu.v("surface", "Holder没了")
             surfaceAlive = false
-            lossGeneration++
+            generationTracker.noteSurfaceLost()
             onSurfaceLost()
         }
     }
@@ -132,7 +130,7 @@ class PlayerSurfaceBinder(
     fun bindTextureView(view: TextureView) {
         textureView = view
         surfaceAlive = view.isAvailable && view.surfaceTexture != null
-        if (surfaceAlive) surfaceGeneration++
+        if (surfaceAlive) generationTracker.noteSurfaceAvailable()
         view.surfaceTextureListener = textureListener
     }
 
@@ -140,7 +138,7 @@ class PlayerSurfaceBinder(
     fun bindSurfaceView(view: SurfaceView) {
         surfaceView = view
         surfaceAlive = view.holder.surface?.isValid == true
-        if (surfaceAlive) surfaceGeneration++
+        if (surfaceAlive) generationTracker.noteSurfaceAvailable()
         view.holder.addCallback(surfaceCallback)
     }
 
@@ -163,36 +161,27 @@ class PlayerSurfaceBinder(
 
     /** attach 成功后记录：这块 Surface 属于哪个播放器代际（主线程调用）。 */
     fun noteAttached(playerGeneration: Long) {
-        attachedPlayerGeneration = playerGeneration
-        attachedSurfaceGeneration = surfaceGeneration
-        attachedLossGeneration = lossGeneration
+        generationTracker.noteAttached(playerGeneration)
     }
 
     /** 该播放器代际 attach 之后是否发生过真实掉面（`release` 清理不算）。 */
     fun hasRealLossFor(playerGeneration: Long): Boolean =
-        playerGeneration == attachedPlayerGeneration && lossGeneration > attachedLossGeneration
+        generationTracker.hasRealLossFor(playerGeneration)
 
     /** 真实掉面时生成票据；未 attach 过、代际不符或没有真实掉面时返回 null。 */
-    fun captureSurfaceLossTicket(playerGeneration: Long, play: Boolean): SurfaceLossTicket? =
-        if (hasRealLossFor(playerGeneration)) {
-            SurfaceLossTicket(playerGeneration, attachedSurfaceGeneration, play)
-        } else {
-            null
-        }
+    fun captureSurfaceLossTicket(playerGeneration: Long): SurfaceLossTicket? =
+        generationTracker.captureTicket(playerGeneration)
 
     /** 当前是否有可用 Surface，且代际晚于票据记录的那一代（掉面前那块）。 */
     fun isUsableFor(knownSurfaceGeneration: Long?): Boolean =
-        surfaceAlive && currentTarget() != null &&
-            (knownSurfaceGeneration == null || surfaceGeneration > knownSurfaceGeneration)
+        generationTracker.isUsableFor(surfaceAlive && currentTarget() != null, knownSurfaceGeneration)
 
     /** 解绑并停止回调，供 `onDestroy` 调用。 */
     fun release() {
         awaiting = false
         surfaceAlive = false
         // release() 是页面销毁时的清理，不是真实掉面：不计 lossGeneration，也不允许再开票据。
-        attachedPlayerGeneration = -1L
-        attachedSurfaceGeneration = -1L
-        attachedLossGeneration = -1L
+        generationTracker.clearAttachment()
         textureView?.surfaceTextureListener = null
         surfaceView?.holder?.removeCallback(surfaceCallback)
         mainHandler.removeCallbacksAndMessages(null)
