@@ -35,6 +35,20 @@ internal data class ReplyCard(
             if (!isVideo || oid <= 0 || (commentOid > 0 && commentOid != oid)) return null
             return info?.takeIf { it.aid == oid } ?: Video(oid, null, null)
         }
+
+        fun imageColumns(count: Int): Int = when (count) {
+            1 -> 1
+            2 -> 2
+            else -> 3
+        }
+
+        /** 单张附图在卡片中的绘制尺寸（px）；Glide 解码按此取值以控制手表端内存峰值。 */
+        fun imageSlotSize(count: Int): Pair<Int, Int> {
+            val cols = imageColumns(count)
+            val width = (894 - (cols - 1) * 12) / cols
+            val height = if (cols == 1) 380 else 230
+            return width to height
+        }
     }
 
     /** Android 画布与离线出图测试共享坐标、断行、二维码和所有文案。 */
@@ -257,22 +271,6 @@ internal data class ReplyCard(
                 if (x > start) p.box(741 + start, bottom + 17 + y, x - start, 1, 0, 0x000000)
                 x++
             }
-        }
-    }
-
-    companion object {
-        fun imageColumns(count: Int): Int = when (count) {
-            1 -> 1
-            2 -> 2
-            else -> 3
-        }
-
-        /** 单张附图在卡片中的绘制尺寸（px）；Glide 解码按此取值以控制手表端内存峰值。 */
-        fun imageSlotSize(count: Int): Pair<Int, Int> {
-            val cols = imageColumns(count)
-            val width = (894 - (cols - 1) * 12) / cols
-            val height = if (cols == 1) 380 else 230
-            return width to height
         }
     }
 }
