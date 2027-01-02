@@ -753,6 +753,15 @@ class ReplyAdapter(
         (context as? VideoInfoActivity)?.cardVideo ?: (context as? ReplyInfoActivity)?.cardVideo()
     )
 
+    private fun replyCountForCard(reply: Reply): ReplyCard.ReplyCount? {
+        if (reply.root < 0L) return null
+        val root = if (reply.root == 0L) reply else replyList.firstOrNull {
+            it.rpid == reply.root && it.root == 0L && it.oid == reply.oid
+        } ?: return null
+        val count = root.childCount.takeIf { it >= 0 } ?: return null
+        return ReplyCard.ReplyCount(count, entireThread = reply.root > 0L)
+    }
+
     private fun showManageMenu(reply: Reply) {
         val actions = ArrayList<ManageAction>()
         // 复制项受 copy_enable 约束，正文为空时也不列（点了只会看到一个空界面）。
@@ -764,14 +773,26 @@ class ReplyAdapter(
                 StringUtil.openCopyPage(context, content)
             })
         val body = (if (reply.isTop) content.removePrefix(ReplyApi.TOP_TIP) else content).trim()
-        if (context is FragmentActivity && body.isNotEmpty()) {
+        if (context is FragmentActivity && (body.isNotEmpty() || !reply.pictureList.isNullOrEmpty())) {
             actions.add(ManageAction(ManageAction.Kind.IMAGE, context.getString(R.string.reply_card_action), false) {
                 val date = if (reply.ctime > 0) java.text.SimpleDateFormat("yyyy 年 M 月 d 日", java.util.Locale.CHINA)
                     .format(java.util.Date(reply.ctime * 1000L)) else ""
-                ReplyCardExport.choose(context, ReplyCard(
+                ReplyCardExport.preview(context, ReplyCard(
                     reply.sender?.name.orEmpty().ifBlank { context.getString(R.string.reply_card_anonymous) },
                     date, reply.likeCount, body, reply.sender?.avatar, videoForCard(reply),
-                    replyCardColors(context)
+                    replyCardColors(context),
+                    reply.emoteList.orEmpty().mapNotNull {
+                        val name = it.name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                        val url = it.url?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                        ReplyCard.Emote(name, url, it.size)
+                    },
+                    reply.pictureList.orEmpty().toList(),
+                    videoForCard(reply)?.takeIf { reply.oid == it.aid && reply.rpid > 0 && reply.root >= 0 }
+                        ?.let { video ->
+                            com.RobinNotBad.BiliClient.util.DeepLinkRoute.Target.VideoComment(
+                                video.aid, if (reply.root > 0) reply.root else reply.rpid, reply.rpid)
+                        },
+                    replies = replyCountForCard(reply)
                 ))
             })
         }

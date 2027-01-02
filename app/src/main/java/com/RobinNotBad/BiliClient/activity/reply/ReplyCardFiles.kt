@@ -1,34 +1,47 @@
 package com.RobinNotBad.BiliClient.activity.reply
 
 import java.io.File
+import java.io.OutputStream
 
-/** 只向接收方交付已完整写好的文件。公开相册发布后无需保留私有副本。 */
+/** 生成一次，查看、分享、保存均借用同一张原图。退出或取消选文件时接收方可能仍在读取。 */
 internal object ReplyCardFiles {
     const val DIRECTORY = "terminal/reply-cards"
-    enum class Destination { SHARE, GALLERY, DOCUMENT }
+    private val fileName = Regex("ReBili-[0-9A-Za-z_-]+\\.png")
 
-    fun destination(save: Boolean, sdk: Int) = when {
-        !save -> Destination.SHARE
-        sdk >= 29 -> Destination.GALLERY
-        else -> Destination.DOCUMENT
+    fun useGallery(sdk: Int) = sdk >= 29
+
+    /** 查看器只接收内部文件名，不能通过 Intent 指定任意路径或网址。 */
+    fun resolve(cache: File, name: String?): File? {
+        if (name == null || !fileName.matches(name)) return null
+        val file = File(File(cache, DIRECTORY), name)
+        return file.takeIf { it.isFile && it.length() > 0 }
     }
 
-    fun stage(cache: File, destination: Destination, write: (File) -> Unit, publish: (File) -> String?): File {
+    fun stage(cache: File, write: (File) -> Unit): File {
         val dir = File(cache, DIRECTORY)
         check(dir.isDirectory || dir.mkdirs())
-        // 分享面板返回时目标应用可能还在读文件，次日再次生成时清理。
         val cutoff = System.currentTimeMillis() - 86400000L
-        dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        dir.listFiles()?.filter { fileName.matches(it.name) && it.lastModified() < cutoff }
+            ?.forEach { it.delete() }
         val png = File.createTempFile("ReBili-", ".png", dir)
-        var keep = false
+        var complete = false
         try {
             write(png)
             check(png.length() > 0)
-            if (destination == Destination.GALLERY) checkNotNull(publish(png))
-            keep = destination != Destination.GALLERY
+            complete = true
             return png
         } finally {
-            if (!keep) png.delete()
+            if (!complete) png.delete()
+        }
+    }
+
+    fun publish(file: File, insert: (File) -> String?) {
+        checkNotNull(insert(file))
+    }
+
+    fun copyDocument(file: File, open: () -> OutputStream?) {
+        file.inputStream().use { input ->
+            checkNotNull(open()).use { output -> input.copyTo(output) }
         }
     }
 }

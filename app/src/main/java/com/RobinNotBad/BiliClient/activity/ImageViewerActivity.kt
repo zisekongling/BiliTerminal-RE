@@ -17,6 +17,9 @@ import android.widget.TextView
 import androidx.viewpager.widget.ViewPager
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.activity.reply.ReplyCardActions
+import com.RobinNotBad.BiliClient.activity.reply.ReplyCardExport
+import com.RobinNotBad.BiliClient.activity.reply.ReplyCardFiles
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerViewAdapter
 import com.RobinNotBad.BiliClient.ui.widget.BigImageView
 import com.RobinNotBad.BiliClient.ui.widget.PhotoViewpager
@@ -258,6 +261,7 @@ class ImageViewerActivity : BaseActivity() {
 
     private lateinit var viewPager: PhotoViewpager
     private lateinit var imageList: ArrayList<String>
+    private var replyCard: File? = null
 
     /**
      * 下载入口的一次性闸门。
@@ -298,7 +302,16 @@ class ImageViewerActivity : BaseActivity() {
         setContentView(R.layout.activity_image_viewer)
         val intent = intent
         // 本页面 exported=false，只被应用内入口拉起；但历史上有过空 Intent 进来，缺参数时退出而非崩溃
-        val urls = intent.getStringArrayListExtra("imageList")
+        val urls = if (intent.hasExtra(ReplyCardExport.EXTRA_CARD)) {
+            val file = ReplyCardFiles.resolve(cacheDir, intent.getStringExtra(ReplyCardExport.EXTRA_CARD))
+            if (file == null) {
+                MsgUtil.showMsgLong(getString(R.string.reply_card_missing))
+                finish()
+                return
+            }
+            replyCard = file
+            arrayListOf(file.name)
+        } else intent.getStringArrayListExtra("imageList")
         if (urls.isNullOrEmpty()) {
             MsgUtil.showMsgLong(UiText.of("未收到图片数据"))
             finish()
@@ -318,8 +331,25 @@ class ImageViewerActivity : BaseActivity() {
         // 又把唯一入口挡住了，所以改成单击直接开始下载（失败提示由 DownloadActivity 负责）。
         val download = findViewById<ImageButton>(R.id.btn_download)
         // 记下布局里的原始右边距：圆屏适配把按钮挪到正中后，切回方屏要按这个值还原
-        downloadEndMarginPx = (download.layoutParams as RelativeLayout.LayoutParams).marginEnd
+        val bar = findViewById<View>(R.id.image_actions)
+        downloadEndMarginPx = (bar.layoutParams as RelativeLayout.LayoutParams).marginEnd
+        val actions = replyCard?.let { file ->
+            val cardActions = ReplyCardActions(this, file)
+            download.alpha = 1f
+            download.contentDescription = getString(R.string.reply_card_save)
+            findViewById<ImageButton>(R.id.btn_share).apply {
+                visibility = View.VISIBLE
+                setOnClickListener { cardActions.share() }
+            }
+            // 给二维码和长图底部留出完整的可见空间。
+            (viewPager.layoutParams as RelativeLayout.LayoutParams).addRule(RelativeLayout.ABOVE, bar.id)
+            cardActions
+        }
         download.setOnClickListener {
+            if (actions != null) {
+                actions.save()
+                return@setOnClickListener
+            }
             if (downloadLaunched) return@setOnClickListener
             val position = viewPager.currentItem
             if (position !in imageList.indices) return@setOnClickListener
@@ -427,14 +457,19 @@ class ImageViewerActivity : BaseActivity() {
         // onCreate 里缺参数提前 return 时，这个方法仍可能被 onStart 调到
         if (!::titleView.isInitialized || !::imageList.isInitialized) return
         roundLayout = RoundScreenCompat.isImageRoundEnabled(this)
-        pageCountView.visibility = if (roundLayout) View.GONE else View.VISIBLE
-        titleView.text = if (roundLayout) pageLabel(viewPager.currentItem)
-        else getString(R.string.pagename_image_viewer)
+        val card = replyCard != null
+        pageCountView.visibility = if (roundLayout || card) View.GONE else View.VISIBLE
+        titleView.text = when {
+            card -> getString(R.string.reply_card_title)
+            roundLayout -> pageLabel(viewPager.currentItem)
+            else -> getString(R.string.pagename_image_viewer)
+        }
         pageCountView.text = pageLabel(viewPager.currentItem)
 
-        val download = findViewById<ImageButton>(R.id.btn_download)
-        val lp = download.layoutParams as? RelativeLayout.LayoutParams ?: return
-        if (roundLayout) {
+        val bar = findViewById<View>(R.id.image_actions)
+        val lp = bar.layoutParams as? RelativeLayout.LayoutParams ?: return
+        if (card) lp.bottomMargin = ((if (roundLayout) 10 else 1) * resources.displayMetrics.density).toInt()
+        if (roundLayout || card) {
             lp.removeRule(RelativeLayout.ALIGN_PARENT_END)
             lp.removeRule(RelativeLayout.ALIGN_PARENT_RIGHT)
             lp.addRule(RelativeLayout.CENTER_HORIZONTAL)
@@ -447,7 +482,7 @@ class ImageViewerActivity : BaseActivity() {
             lp.marginEnd = downloadEndMarginPx
             lp.rightMargin = downloadEndMarginPx
         }
-        download.layoutParams = lp
+        bar.layoutParams = lp
     }
 
     /** 「第 x/N 张」文案；越界的位置按第一张兜底，避免出现「第 0/N 张」。 */
@@ -458,6 +493,7 @@ class ImageViewerActivity : BaseActivity() {
 
     /** 翻页时更新页数：圆屏写到顶栏标题，方屏写到左下角标签。 */
     private fun updatePageLabel(position: Int) {
+        if (replyCard != null) return
         if (roundLayout) titleView.text = pageLabel(position)
         else pageCountView.text = pageLabel(position)
     }
@@ -512,6 +548,16 @@ class ImageViewerActivity : BaseActivity() {
      * 开销是 O(1)。
      */
     private fun probePage(page: ImagePage, index: Int) {
+        // 评论 PNG 已在本地，跳过远程请求，仍按原有尺寸策略选择整图或分块。
+        replyCard?.let { file ->
+            CenterThreadPool.run {
+                val bounds = readImageBounds(file)
+                CenterThreadPool.runOnUiThread {
+                    if (!isFinishing && !isDestroyed) onProbed(page, index, file, bounds)
+                }
+            }
+            return
+        }
         val request = try {
             Glide.with(this).asFile()
                 .load(GlideUtil.model(GlideUtil.url_zoom(imageList[index])))
@@ -657,10 +703,12 @@ class ImageViewerActivity : BaseActivity() {
         page.photoLoadStarted = true
         page.photoCleared = false
         try {
+            val local = replyCard
             val builder = Glide.with(this).asDrawable()
-                .load(GlideUtil.model(GlideUtil.url_zoom(imageList[index])))
+                .load(local ?: GlideUtil.model(GlideUtil.url_zoom(imageList[index])))
                 .transition(GlideUtil.getTransitionOptions())
-                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                .diskCacheStrategy(if (local == null) DiskCacheStrategy.AUTOMATIC else DiskCacheStrategy.NONE)
+            if (local != null) builder.skipMemoryCache(true)
             if (!fallback) {
                 builder.override(Target.SIZE_ORIGINAL)
             }
@@ -703,6 +751,15 @@ class ImageViewerActivity : BaseActivity() {
      * 文案按图源分两种（[ImageViewerFailureText]），并顺手把 URL 与失败原因写进日志，方便用户报障时对账。
      */
     private fun showFailure(page: ImagePage, index: Int, cause: Throwable?) {
+        if (replyCard != null) {
+            page.container.post {
+                if (!isFinishing && !isDestroyed) {
+                    MsgUtil.showMsgLong(getString(R.string.reply_card_missing))
+                    finish()
+                }
+            }
+            return
+        }
         val url = imageList.getOrNull(index)
         Logu.w(
             "image-viewer",

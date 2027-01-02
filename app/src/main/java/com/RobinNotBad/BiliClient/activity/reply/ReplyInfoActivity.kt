@@ -2,11 +2,20 @@ package com.RobinNotBad.BiliClient.activity.reply
 
 import com.RobinNotBad.BiliClient.util.UiText
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.widget.TextView
+import androidx.core.view.doOnPreDraw
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -21,18 +30,50 @@ import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CommentTimeJump
+import com.RobinNotBad.BiliClient.util.DeepLinkRoute
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.ReplyState
 import com.RobinNotBad.BiliClient.util.ReplyStateStore
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.LandscapeContent
 import com.RobinNotBad.BiliClient.util.TerminalContext
+import com.google.android.material.color.MaterialColors
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
 import java.util.Collections
 import java.util.HashSet
 
 class ReplyInfoActivity : BaseActivity() {
+
+    companion object {
+        internal const val EXTRA_SHARED_REPLY = "shared_reply_rpid"
+        private const val LOOKUP_BUDGET_MS = 8_000L
+    }
+
+    private var sharedTarget: DeepLinkRoute.Target.VideoComment? = null
+    private var sharedFlash: ValueAnimator? = null
+    private var flashGeneration = 0
+    private var flashAlpha = 0
+
+    // Draw over the current matching holder, never mutate a recyclable row's background.
+    private val flashDecoration = object : RecyclerView.ItemDecoration() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val bounds = RectF()
+        override fun onDrawOver(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+            if (flashAlpha <= 0) return
+            val position = sharedAdapterPosition() ?: return
+            val holder = parent.findViewHolderForAdapterPosition(position) ?: return
+            if (holder.bindingAdapterPosition != position) return
+            val row = holder.itemView
+            if (!row.isShown) return
+            bounds.set(row.left + row.translationX, row.top + row.translationY,
+                row.right + row.translationX, row.bottom + row.translationY)
+            paint.color = MaterialColors.getColor(parent, com.google.android.material.R.attr.colorPrimary)
+            paint.alpha = flashAlpha
+            val radius = 7f * resources.displayMetrics.density
+            canvas.drawRoundRect(bounds, radius, radius, paint)
+        }
+    }
 
     private var oid: Long = 0
     private var rpid: Long = 0
@@ -131,6 +172,10 @@ class ReplyInfoActivity : BaseActivity() {
         } catch (e: ContentType.TerminalIllegalTypeCodeException) {
             throw RuntimeException(e)
         }
+        val sharedRpid = intent.getLongExtra(EXTRA_SHARED_REPLY, 0L)
+        if (type == ContentType.Video && oid > 0 && rpid > 0 && sharedRpid > 0) {
+            sharedTarget = DeepLinkRoute.Target.VideoComment(oid, rpid, sharedRpid)
+        }
         up_mid = intent.getLongExtra("up_mid", -1)
         isManager = intent.getBooleanExtra("is_manager", false)
 
@@ -139,35 +184,68 @@ class ReplyInfoActivity : BaseActivity() {
 
         refreshLayout = findViewById(R.id.swipeRefreshLayout)
         recyclerView = findViewById(R.id.recyclerView)
+        recyclerView.layoutManager = CustomLinearManager(this)
         emptyTip = findViewById(R.id.emptyTip)
-        refreshLayout.setOnRefreshListener { refresh() }
+        replyList = ArrayList()
+        refreshLayout.setOnRefreshListener { if (!refreshing) refresh() }
 
         // 评论里的时间戳：从视频详情页进来时上游才会带上「有时长」这个标记，
         // 本页据此接上"从该秒起播"；没有视频上下文的入口不传，时间戳照旧是普通文字。
         // 放在视图初始化之后调，缓存命中时 LiveData 是同步投递的，别让回调先摸到空的 recyclerView
         val commentVideoDuration = intent.getIntExtra(CommentTimeJump.EXTRA_VIDEO_DURATION, 0)
-        if (commentVideoDuration > 0 && type == ContentType.Video) {
+        if ((commentVideoDuration > 0 || sharedTarget != null) && type == ContentType.Video) {
             bindCommentTimeJump()
         }
 
         setPageName(UiText.of("评论详情"))
-        ReplyReturnTopAction.bindDetail(this, recyclerView)
+        if (sharedTarget != null) {
+            recyclerView.addItemDecoration(flashDecoration)
+            ReplyReturnTopAction.bindDetail(this, recyclerView) {
+                TerminalContext.getInstance().enterVideoDetailPage(this, oid)
+            }
+        } else {
+            ReplyReturnTopAction.bindDetail(this, recyclerView)
+        }
 
         LandscapeContent.applyTo(recyclerView)
+        recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                super.onScrollStateChanged(recyclerView, newState)
+            }
 
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                super.onScrolled(recyclerView, dx, dy)
+                val manager = recyclerView.layoutManager as LinearLayoutManager
+                val lastItemPosition = manager.findLastVisibleItemPosition()
+                val itemCount = manager.itemCount
+                if (itemCount > 0 && lastItemPosition >= (itemCount - 3) && dy > 0 && !refreshing && !bottom) {
+                    refreshing = true
+                    CenterThreadPool.run { continueLoading() }
+                }
+            }
+        })
+
+        refreshing = true
         refreshLayout.isRefreshing = true
         TerminalContext.getInstance().getReply(type, oid, rpid).observe(this) { rootReplyResult ->
-            replyList = ArrayList()
             rootReplyResult.onSuccess { rootReply ->
+                if (!validSharedRoot(rootReply)) {
+                    onPullDataFailed(IllegalStateException("评论与分享地址不匹配"))
+                    return@onSuccess
+                }
                 val read = ReplyStateStore.instance.beginRead()
                 val fetched = ArrayList<Reply>()
-                val future = CenterThreadPool.supplyAsyncWithFuture { ReplyApi.getReplies(oid, rpid, page, type, sort, fetched) }
-                CenterThreadPool.observe(future, { result ->
-                    if (result != -1) {
+                val future = CenterThreadPool.supplyAsyncWithFuture { fetchInitialReplies(rootReply, fetched) }
+                CenterThreadPool.observe(future, loaded@{ initial ->
+                    if (isFinishing || isDestroyed) return@loaded
+                    val result = initial.status
+                    page = initial.lastPage
+                    if (result != -1 || sharedTarget != null) {
                         ReplyStateStore.instance.observeReplies(listOf(rootReply), account, type.typeCode, oid, read)
                         val visible = ArrayList<Reply>()
                         visible.add(rootReply)
                         if (rootReply.rpid > 0) loadedRpids.add(rootReply.rpid)
+                        ReplyApi.filterDuplicateReplies(fetched, loadedRpids)
                         for (item in fetched) {
                             if (item == null) continue
                             // 已在别处被删除的楼中楼不再显示（本地删除优先于服务端列表）
@@ -183,29 +261,14 @@ class ReplyInfoActivity : BaseActivity() {
                         // 评论里的时间戳：从视频详情页进来时才有，建完 adapter 立刻接上
                         applyCommentTimeJump()
                         setOnSortSwitch()
-                        recyclerView.layoutManager = CustomLinearManager(this)
                         recyclerView.adapter = replyAdapter
-                        recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                                super.onScrollStateChanged(recyclerView, newState)
-                            }
-
-                            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                                super.onScrolled(recyclerView, dx, dy)
-                                val manager = recyclerView.layoutManager as LinearLayoutManager
-                                val lastItemPosition = manager.findLastVisibleItemPosition()
-                                val itemCount = manager.itemCount
-                                if (lastItemPosition >= (itemCount - 3) && dy > 0 && !refreshing && !bottom) {
-                                    refreshing = true
-                                    CenterThreadPool.run { continueLoading() }
-                                }
-                            }
-                        })
+                        refreshing = false
                         refreshLayout.isRefreshing = false
                         updateEmptyTip()
-                        if (result == 1) {
-                            bottom = true
-                        }
+                        bottom = result != 0
+                        focusSharedReply()
+                    } else {
+                        onPullDataFailed(IllegalStateException("评论加载失败"))
                     }
                 }, { error -> onPullDataFailed(Exception(error)) })
             }.onFailure { error -> onPullDataFailed(Exception(error)) }
@@ -216,13 +279,111 @@ class ReplyInfoActivity : BaseActivity() {
         // 必须摘监听：Store 是进程内单例，留着这个 Activity 就回收不掉，
         // 回调里再碰已销毁的 view 会崩
         ReplyStateStore.instance.removeListener(storeListener)
+        flashGeneration++
+        sharedFlash?.cancel()
+        sharedFlash = null
+        flashAlpha = 0
         super.onDestroy()
     }
 
     private fun onPullDataFailed(e: Exception) {
-        MsgUtil.err(e)
+        if (isFinishing || isDestroyed) return
+        if (sharedTarget != null) {
+            MsgUtil.showMsgLong(getString(R.string.reply_card_target_unavailable))
+        } else {
+            MsgUtil.err(e)
+        }
+        refreshing = false
         refreshLayout.isRefreshing = false
         updateEmptyTip()
+    }
+
+    private fun validSharedRoot(reply: Reply): Boolean =
+        sharedTarget?.let { reply.oid == it.aid && reply.rpid == it.root && reply.root == 0L } ?: true
+
+    /**
+     * 优先从已经获取的楼层或 seek_rpid 响应精确找目标；必要时有限翻页。
+     * 不相信服务端一定返回了目标，必须核对 oid、root、rpid 三者。
+     * 保留第一页以及实际成功加载的后续页，下次滚动从最后一页继续。
+     */
+    private fun fetchInitialReplies(rootReply: Reply, output: ArrayList<Reply>): SharedReplyLookup.Result {
+        val target = sharedTarget
+        val deadline = SystemClock.elapsedRealtime() + LOOKUP_BUDGET_MS
+        val status = try {
+            ReplyApi.getReplies(oid, rpid, 1, type, sort, output)
+        } catch (e: Exception) {
+            if (target == null) throw e
+            -1
+        }
+        if (target == null || target.rpid == target.root) return SharedReplyLookup.Result(status, 1)
+        fun matches(reply: Reply) = target.matches(reply.oid, reply.root, reply.rpid)
+        return SharedReplyLookup.locate(
+            status, output, rootReply.childMsgList.orEmpty(), ::matches,
+            { !isFinishing && !isDestroyed && !Thread.currentThread().isInterrupted &&
+                SystemClock.elapsedRealtime() < deadline },
+            seek = {
+                // seek_rpid 有时只定位根评论；只接受与分享链接三种 ID 都吻合的回复。
+                try {
+                    val candidates = ArrayList<Reply>()
+                    val lookup = ReplyApi.getRepliesLazy(oid, target.rpid, "", type.typeCode, 2, candidates)
+                    if (lookup.first == ReplyApi.PAGE_ERROR) null
+                    else candidates.firstOrNull(::matches) ?: candidates.asSequence()
+                        .filter { it.oid == target.aid && it.rpid == target.root && it.root == 0L }
+                        .flatMap { it.childMsgList.orEmpty().asSequence() }
+                        .firstOrNull(::matches)
+                } catch (_: Exception) { null }
+            },
+            loadPage = { number, more ->
+                try { ReplyApi.getReplies(oid, rpid, number, type, sort, more) }
+                catch (_: Exception) { -1 }
+            }
+        )
+    }
+
+    private fun sharedAdapterPosition(): Int? {
+        val target = sharedTarget ?: return null
+        val index = replyList?.indexOfFirst { target.matches(it.oid, it.root, it.rpid) } ?: -1
+        return SharedReplyLookup.adapterPosition(index)
+    }
+
+    private fun focusSharedReply() {
+        if (sharedTarget == null) return
+        val position = sharedAdapterPosition()
+        flashGeneration++
+        sharedFlash?.cancel()
+        flashAlpha = 0
+        recyclerView.invalidate()
+        if (position == null) {
+            MsgUtil.showMsgLong(getString(R.string.reply_card_target_unavailable))
+            return
+        }
+        (recyclerView.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(position, 0)
+        val generation = flashGeneration
+        // Wait for the scroll/layout to bind the target, so no other row flashes for an instant.
+        recyclerView.doOnPreDraw {
+            if (generation != flashGeneration || isFinishing || isDestroyed) return@doOnPreDraw
+            val current = sharedAdapterPosition() ?: return@doOnPreDraw
+            if (recyclerView.findViewHolderForAdapterPosition(current) == null) return@doOnPreDraw
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = SharedReplyLookup.FLASH_DURATION_MS
+                repeatCount = SharedReplyLookup.FLASH_COUNT - 1
+                repeatMode = ValueAnimator.RESTART
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    flashAlpha = SharedReplyLookup.flashAlpha(it.animatedValue as Float)
+                    recyclerView.postInvalidateOnAnimation()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        flashAlpha = 0
+                        recyclerView.invalidate()
+                        if (sharedFlash === animation) sharedFlash = null
+                    }
+                })
+            }
+            sharedFlash = animator
+            animator.start()
+        }
     }
 
     /**
@@ -315,17 +476,25 @@ class ReplyInfoActivity : BaseActivity() {
     @SuppressLint("NotifyDataSetChanged")
     private fun refresh() {
         page = 1
+        refreshing = true
         refreshLayout.isRefreshing = true
         // 整表刷新：上一轮的 rpid 全部作废，否则第一页会被自己历史记录判成"重复"
         loadedRpids.clear()
 
         TerminalContext.getInstance().getReply(type, oid, rpid).observe(this) { rootReplyResult ->
             rootReplyResult.onSuccess { rootReply ->
+                if (!validSharedRoot(rootReply)) {
+                    onPullDataFailed(IllegalStateException("评论与分享地址不匹配"))
+                    return@onSuccess
+                }
                 val read = ReplyStateStore.instance.beginRead()
                 val list = ArrayList<Reply>()
-                val future = CenterThreadPool.supplyAsyncWithFuture { ReplyApi.getReplies(oid, rpid, page, type, sort, list) }
-                CenterThreadPool.observe(future, { result ->
-                    if (result != -1) {
+                val future = CenterThreadPool.supplyAsyncWithFuture { fetchInitialReplies(rootReply, list) }
+                CenterThreadPool.observe(future, loaded@{ initial ->
+                    if (isFinishing || isDestroyed) return@loaded
+                    val result = initial.status
+                    page = initial.lastPage
+                    if (result != -1 || sharedTarget != null) {
                         runOnUiThread {
                             ReplyStateStore.instance.observeReplies(listOf(rootReply), account, type.typeCode, oid, read)
                             val visible = ArrayList<Reply>(list.size + 1)
@@ -348,12 +517,14 @@ class ReplyInfoActivity : BaseActivity() {
                             }
                             // 刷新拿回来的是服务端顺序，但用户可能正选着「热度排序」，要重排一次
                             applySort()
+                            refreshing = false
                             refreshLayout.isRefreshing = false
                             updateEmptyTip()
+                            bottom = result != 0
+                            focusSharedReply()
                         }
-                        if (result == 1) {
-                            bottom = true
-                        } else bottom = false
+                    } else {
+                        onPullDataFailed(IllegalStateException("评论加载失败"))
                     }
                 }, { error ->
                     this.onPullDataFailed(Exception(error))

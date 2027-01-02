@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.reply
 
+import com.RobinNotBad.BiliClient.util.DeepLinkRoute
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -10,8 +11,20 @@ import java.util.Locale
 /** 只传公开字段。禁止把带属地的 pubTime、原始 Intent、请求 URL 拼入卡片。 */
 internal data class ReplyCard(
     val name: String, val date: String, val likes: Int, val body: String,
-    val avatar: String?, val video: Video?, val colors: CardColors
+    val avatar: String?, val video: Video?, val colors: CardColors,
+    val emotes: List<Emote> = emptyList(), val pictures: List<String> = emptyList(),
+    val comment: DeepLinkRoute.Target.VideoComment? = null,
+    val replies: ReplyCount? = null
 ) {
+    /** 服务端 rcount 是回复条数，不是去重后的用户人数。楼中楼只能展示已知的整楼总数。 */
+    data class ReplyCount(val count: Int, val entireThread: Boolean = false) {
+        fun label(): String? = count.takeIf { it >= 0 }?.let {
+            if (entireThread) "楼层共 $it 条回复" else "$it 条回复"
+        }
+    }
+
+    data class Emote(val name: String, val url: String, val size: Int)
+
     data class Video(val aid: Long, val title: String?, val cover: String?) {
         init { require(aid > 0) }
         val url get() = "https://www.bilibili.com/video/av$aid/"
@@ -32,6 +45,9 @@ internal data class ReplyCard(
         fun text(value: String, x: Int, baseline: Int, size: Int, color: Int, bold: Boolean = false)
         fun logo(x: Int, y: Int, side: Int)
         fun image(avatar: Boolean, x: Int, y: Int, w: Int, h: Int, radius: Int): Boolean
+        fun hasEmote(url: String): Boolean = false
+        fun asset(url: String, emote: Boolean, x: Int, y: Int, w: Int, h: Int): Boolean = false
+        fun missingImage(): String = "图片加载失败"
     }
 
     class TooLong : Exception()
@@ -58,6 +74,63 @@ internal data class ReplyCard(
         return rows
     }
 
+    private data class Run(val text: String, val emote: Emote? = null)
+    private data class Row(val runs: List<Run>, val height: Int)
+
+    private fun emoteSide(emote: Emote, size: Int) = size * emote.size.coerceIn(1, 2)
+
+    // 表情作为不可拆分的行内元素。加载失败时保留原文字并使用正常换行。
+    private fun richRows(page: Page, size: Int): List<Row> {
+        val available = emotes.filter { it.name.isNotEmpty() && page.hasEmote(it.url) }
+            .distinctBy { it.name }.sortedByDescending { it.name.length }
+        if (available.isEmpty()) return lines(page, size).map { Row(listOf(Run(it)), size + 17) }
+        val result = mutableListOf<Row>()
+        val source = body.replace("\r\n", "\n").replace('\r', '\n')
+        for (line in source.split('\n')) {
+            val iterator = BreakIterator.getCharacterInstance(Locale.CHINA).apply { setText(line) }
+            val runs = mutableListOf<Run>()
+            var width = 0f
+            var rowHeight = size + 17
+            var text = ""
+            fun flushText() {
+                if (text.isNotEmpty()) {
+                    runs.add(Run(text))
+                    width += page.width(text, size, false)
+                    text = ""
+                }
+            }
+            fun finish() {
+                flushText()
+                result.add(Row(runs.toList(), rowHeight))
+                runs.clear()
+                width = 0f
+                rowHeight = size + 17
+            }
+            var pos = 0
+            while (pos < line.length) {
+                val emoji = available.firstOrNull { line.startsWith(it.name, pos) }
+                if (emoji != null) {
+                    flushText()
+                    val side = emoteSide(emoji, size)
+                    if (runs.isNotEmpty() && width + side > 894) finish()
+                    runs.add(Run(emoji.name, emoji))
+                    width += side
+                    rowHeight = maxOf(rowHeight, side + 17)
+                    pos += emoji.name.length
+                } else {
+                    val end = iterator.following(pos).takeIf { it != BreakIterator.DONE } ?: line.length
+                    val next = line.substring(pos, end)
+                    if ((runs.isNotEmpty() || text.isNotEmpty()) &&
+                        width + page.width(text + next, size, false) > 894) finish()
+                    text += next
+                    pos = end
+                }
+            }
+            finish()
+        }
+        return result
+    }
+
     fun draw(p: Page) {
         if (body.length > 4096) throw TooLong()
         val ink = colors.ink
@@ -78,12 +151,19 @@ internal data class ReplyCard(
         }
 
         var size = 47
-        var rows = lines(p, size)
+        var rows = richRows(p, size)
         val extra = if (video == null) 0 else 296
-        fun height() = maxOf(1080, 464 + extra + rows.size * (size + 17))
+        if (pictures.size > 9) throw TooLong()
+        val imageColumns = if (pictures.size == 1) 1 else if (pictures.size == 2) 2 else 3
+        val imageWidth = (894 - (imageColumns - 1) * 12) / imageColumns
+        val imageHeight = if (imageColumns == 1) 380 else 230
+        val galleryHeight = if (pictures.isEmpty()) 0 else
+            ((pictures.size + imageColumns - 1) / imageColumns) * (imageHeight + 12) + 20
+        fun contentHeight() = rows.sumOf { it.height } + galleryHeight
+        fun height() = maxOf(1080, 464 + extra + contentHeight())
         if (height() > 3200) {
             size = 34
-            rows = lines(p, size)
+            rows = richRows(p, size)
         }
         val h = height()
         if (h > 3200) throw TooLong()
@@ -106,9 +186,49 @@ internal data class ReplyCard(
         p.text(date, 220, 274, 28, grey)
         if (roles == null) p.text("“", 830, 305, 146, colors.tint, true)
         val bottom = h - 76 - extra
-        val first = 369 + (bottom - 438 - rows.size * (size + 17)).coerceAtLeast(0) / 2
-        rows.forEachIndexed { i, line -> p.text(line, 92, first + i * (size + 17), size, ink) }
-        p.text("♥  ${likes.coerceAtLeast(0)} 人赞过", 94, bottom - 20, 32, accent, true)
+        val first = 369 + (bottom - 438 - contentHeight()).coerceAtLeast(0) / 2
+        var baseline = first
+        rows.forEach { row ->
+            var x = 92f
+            val lineBaseline = baseline + row.height - size - 17
+            row.runs.forEach { run ->
+                val emote = run.emote
+                if (emote == null) {
+                    p.text(run.text, x.toInt(), lineBaseline, size, ink)
+                    x += p.width(run.text, size, false)
+                } else {
+                    val side = emoteSide(emote, size)
+                    if (!p.asset(emote.url, true, x.toInt(), lineBaseline - side + 5, side, side)) {
+                        p.text("…", x.toInt(), lineBaseline, size, grey)
+                    }
+                    x += side
+                }
+            }
+            baseline += row.height
+        }
+        pictures.forEachIndexed { i, url ->
+            val x = 92 + (i % imageColumns) * (imageWidth + 12)
+            val y = baseline - size + 4 + (i / imageColumns) * (imageHeight + 12)
+            p.box(x, y, imageWidth, imageHeight, 18, colors.panel)
+            if (!p.asset(url, false, x, y, imageWidth, imageHeight)) {
+                p.text(p.missingImage(), x + 14, y + imageHeight / 2, 26, grey)
+            }
+        }
+        val likeLabel = "♥  ${likes.coerceAtLeast(0)} 人赞过"
+        val replyLabel = replies?.label()
+        var metricSize = 32
+        // 两个超大计数也要留白，不让回复数与点赞数重叠或挤进二维码。
+        if (replyLabel != null) {
+            while (metricSize > 20 &&
+                p.width(likeLabel, metricSize, true) + p.width(replyLabel, metricSize, true) + 32 > 892) {
+                metricSize -= 2
+            }
+        }
+        p.text(likeLabel, 94, bottom - 20, metricSize, accent, true)
+        if (replyLabel != null) {
+            val right = 986 - kotlin.math.ceil(p.width(replyLabel, metricSize, true)).toInt()
+            p.text(replyLabel, right, bottom - 20, metricSize, accent, true)
+        }
         val v = video ?: return
         p.box(76, bottom, 928, 280, if (roles == null) 31 else 36, colors.panel)
         val cover = p.image(false, 100, bottom + 50, 320, 180, 16)
@@ -123,8 +243,10 @@ internal data class ReplyCard(
             p.text(firstLine, left, bottom + 120, 34, ink, true)
             p.text(short(title.drop(firstLine.length), 34, 728 - left), left, bottom + 163, 34, ink, true)
         }
-        p.text("使用哔哩终端扫码观看原视频", left, bottom + 210, if (cover) 22 else 30, grey)
-        val qr = QRCodeWriter().encode(v.url, BarcodeFormat.QR_CODE, 246, 246, mapOf(
+        val target = comment?.takeIf { it.aid == v.aid }
+        p.text(if (target != null) "使用哔哩终端扫码查看评论" else "使用哔哩终端扫码观看原视频",
+            left, bottom + 210, if (cover) 22 else 30, grey)
+        val qr = QRCodeWriter().encode(target?.url ?: v.url, BarcodeFormat.QR_CODE, 246, 246, mapOf(
             EncodeHintType.MARGIN to 4, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.Q
         ))
         p.box(741, bottom + 17, 246, 246, 0, 0xffffff)
