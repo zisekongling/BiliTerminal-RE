@@ -17,6 +17,7 @@ import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,7 +33,7 @@ internal object ReplyCardExport {
             if (!rendering.compareAndSet(false, true)) return@launch
             try {
                 MsgUtil.showMsg(app.getString(R.string.reply_card_generating))
-                val file = withContext(Dispatchers.IO) {
+                val file = runInterruptible(Dispatchers.IO) {
                     ReplyCardFiles.stage(app.cacheDir, ReplyCardBitmap(app, card)::write)
                 }
                 if (!activity.isFinishing && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {

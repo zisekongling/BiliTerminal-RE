@@ -751,14 +751,20 @@ class ReplyAdapter(
                 StringUtil.openCopyPage(context, content)
             })
         val body = (if (reply.isTop) content.removePrefix(ReplyApi.TOP_TIP) else content).trim()
-        if (context is FragmentActivity && body.isNotEmpty()) {
+        if (context is FragmentActivity && (body.isNotEmpty() || !reply.pictureList.isNullOrEmpty())) {
             actions.add(ManageAction(ManageAction.Kind.IMAGE, context.getString(R.string.reply_card_action), false) {
                 val date = if (reply.ctime > 0) java.text.SimpleDateFormat("yyyy 年 M 月 d 日", java.util.Locale.CHINA)
                     .format(java.util.Date(reply.ctime * 1000L)) else ""
                 ReplyCardExport.preview(context, ReplyCard(
                     reply.sender?.name.orEmpty().ifBlank { context.getString(R.string.reply_card_anonymous) },
                     date, reply.likeCount, body, reply.sender?.avatar, videoForCard(reply),
-                    replyCardColors(context)
+                    replyCardColors(context),
+                    reply.emoteList.orEmpty().mapNotNull {
+                        val name = it.name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                        val url = it.url?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                        ReplyCard.Emote(name, url, it.size)
+                    },
+                    reply.pictureList.orEmpty().toList()
                 ))
             })
         }

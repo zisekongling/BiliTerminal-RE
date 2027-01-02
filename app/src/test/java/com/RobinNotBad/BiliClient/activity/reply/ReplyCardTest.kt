@@ -18,11 +18,22 @@ class ReplyCardTest {
         val body = mutableListOf<String>()
         val pixels = IntArray(246 * 246) { -1 }
         var logo = false
+        val availableEmotes = mutableSetOf<String>()
+        val drawnAssets = mutableListOf<Triple<String, Boolean, List<Int>>>()
+        val drawnText = mutableListOf<String>()
+        override fun hasEmote(url: String) = url in availableEmotes
+        override fun asset(url: String, emote: Boolean, x: Int, y: Int, w: Int, h: Int): Boolean {
+            assertTrue(x >= 92 && x + w <= 986)
+            assertTrue(y > 280 && y + h < height - 370)
+            drawnAssets.add(Triple(url, emote, listOf(x, y, w, h)))
+            return emote || url != "missing"
+        }
         override fun width(text: String, size: Int, bold: Boolean) = text.length * size.toFloat()
         override fun start(height: Int) { this.height = height }
         override fun logo(x: Int, y: Int, side: Int) { logo = true }
         override fun image(avatar: Boolean, x: Int, y: Int, w: Int, h: Int, radius: Int) = false
         override fun text(value: String, x: Int, baseline: Int, size: Int, color: Int, bold: Boolean) {
+            drawnText.add(value)
             if (!bold && x == 92) {
                 assertTrue(baseline < height - 410)
                 body.add(value)
@@ -87,6 +98,40 @@ class ReplyCardTest {
     @Test(expected = ReplyCard.TooLong::class)
     fun excessiveHeightDoesNotProducePartialImage() {
         card("行\n".repeat(100)).draw(Page())
+    }
+
+    @Test fun inlineEmotesAndAttachmentsUseTheirOwnAssetsWithoutBreakingQr() {
+        val page = Page()
+        page.availableEmotes.add("smile")
+        card("你好[微笑]再见[微笑][未加载]").copy(
+            emotes = listOf(ReplyCard.Emote("[微笑]", "smile", 2),
+                ReplyCard.Emote("[未加载]", "missingEmote", 1)),
+            pictures = listOf("picture1", "picture2")
+        ).draw(page)
+        assertEquals(listOf("smile", "smile", "picture1", "picture2"), page.drawnAssets.map { it.first })
+        assertEquals(listOf(true, true, false, false), page.drawnAssets.map { it.second })
+        assertTrue(page.drawnText.joinToString("").contains("[未加载]"))
+        assertFalse(page.drawnText.joinToString("").contains("[微笑]"))
+        assertEquals("https://www.bilibili.com/video/av123456/", QRCodeReader().decode(
+            BinaryBitmap(HybridBinarizer(RGBLuminanceSource(246, 246, page.pixels)))).text)
+    }
+
+    @Test fun imageOnlyAndNinePicturesFitWithFailurePlaceholder() {
+        val page = Page()
+        card("").copy(pictures = listOf("missing") + (2..9).map { "picture$it" }).draw(page)
+        assertEquals(9, page.drawnAssets.size)
+        assertTrue(page.drawnText.contains("图片加载失败"))
+        assertTrue(page.height <= 3200)
+        assertEquals(3, page.drawnAssets.map { it.third[1] }.distinct().size)
+    }
+
+    @Test fun emoteAtLineBoundaryMovesAsOneElement() {
+        val page = Page()
+        page.availableEmotes.add("smile")
+        card("春".repeat(18) + "[笑]").copy(
+            emotes = listOf(ReplyCard.Emote("[笑]", "smile", 2))
+        ).draw(page)
+        assertEquals(92, page.drawnAssets.single().third[0])
     }
 
     @Test fun strictRolesReplaceGradientWithoutChangingTheQr() {
